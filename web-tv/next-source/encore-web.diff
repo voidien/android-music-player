@@ -5473,7 +5473,7 @@ index 000000000..fc5807809
 +  );
 +}
 diff --git a/packages/web/src/app/discover/page.tsx b/packages/web/src/app/discover/page.tsx
-index 92171a117..3f0a8ffcf 100644
+index 92171a117..d6cc28d1b 100644
 --- a/packages/web/src/app/discover/page.tsx
 +++ b/packages/web/src/app/discover/page.tsx
 @@ -13,9 +13,37 @@ import {
@@ -5522,7 +5522,7 @@ index 92171a117..3f0a8ffcf 100644
  
  const FILTERS: { value: ItemFilter | undefined; label: string }[] = [
    {
-@@ -108,6 +137,26 @@ const KINDS: { kind: Kind; label: string; collectionType: string }[] = [
+@@ -108,10 +137,41 @@ const KINDS: { kind: Kind; label: string; collectionType: string }[] = [
  /** Stands for "no filter" in the picker, which has no empty option. */
  const ALL = '\u0000all';
  
@@ -5549,7 +5549,22 @@ index 92171a117..3f0a8ffcf 100644
  function kindOf(view: BaseItemDto | undefined): Kind | undefined {
    return KINDS.find((k) => k.collectionType === view?.CollectionType)?.kind;
  }
-@@ -181,6 +230,199 @@ function GenreFilter({
+ 
++/** (Encore TV: Movies and Shows open on all of TMDB unless you picked another list there on this device; Anime keeps
++ * its own lists: the owner, 2026-12-16) */
++function tmdbFor(
++  views: BaseItemDto[],
++  kind: string | undefined
++): BaseItemDto | undefined {
++  if (!__ENCORE__) return undefined;
++  const type = kind === 'Movie' ? 'movie' : kind === 'Series' ? 'series' : '';
++  return type ? views.find((v) => v.Id === `view:${type}:tmdb`) : undefined;
++}
++
+ /**
+  * A catalog's genre extra is whatever filter it offers under that name: genres,
+  * but also years, services or languages. A few short options read as pills;
+@@ -181,6 +241,199 @@ function GenreFilter({
    );
  }
  
@@ -5749,7 +5764,7 @@ index 92171a117..3f0a8ffcf 100644
  /** Every catalog, whatever its type. */
  function CatalogPicker({
    views,
-@@ -225,15 +467,31 @@ export function DiscoverPage({
+@@ -225,15 +478,31 @@ export function DiscoverPage({
    const { client } = useSession();
    const views = useViews();
    const genres = useGenres(viewId);
@@ -5784,7 +5799,7 @@ index 92171a117..3f0a8ffcf 100644
    const [sortParam] = useSearchParam('sort');
    const kept = { filter: filterParam, sort: sortParam };
  
-@@ -251,11 +509,18 @@ export function DiscoverPage({
+@@ -251,11 +520,18 @@ export function DiscoverPage({
    );
    const offered = KINDS.filter(
      (k) =>
@@ -5806,7 +5821,7 @@ index 92171a117..3f0a8ffcf 100644
    const required = useFeature('genreRequired') && needsGenre(view);
    const opening = defaultGenre(genres.data?.Items, required);
    const pickable = React.useMemo(
-@@ -275,8 +540,12 @@ export function DiscoverPage({
+@@ -275,8 +551,12 @@ export function DiscoverPage({
      types: view && kindOf(view) === current ? libraryTypes(view) : current,
      genreId: genreItem?.Id,
      recursive: true,
@@ -5820,7 +5835,7 @@ index 92171a117..3f0a8ffcf 100644
    });
    const items = pages.data?.pages.flatMap((p) => p.Items ?? []) ?? [];
    // A catalog's total is a guess until it has been read to the end.
-@@ -287,8 +556,9 @@ export function DiscoverPage({
+@@ -287,8 +567,9 @@ export function DiscoverPage({
    const label = view ? libraryLabel(view) : undefined;
  
    React.useEffect(() => {
@@ -5832,7 +5847,7 @@ index 92171a117..3f0a8ffcf 100644
  
    // A genre carried from another catalog is dropped when this one lacks it.
    React.useEffect(() => {
-@@ -325,7 +595,27 @@ export function DiscoverPage({
+@@ -325,8 +606,34 @@ export function DiscoverPage({
     * there is one, else this catalog filtered when it holds both, else the one
     * of that type last browsed.
     */
@@ -5848,6 +5863,7 @@ index 92171a117..3f0a8ffcf 100644
 +      const previous = lastCatalog(next);
 +      const target =
 +        all.find((v) => v.Id === previous) ??
++        tmdbFor(all, next) ??
 +        all.find((v) => kindOf(v) === next) ??
 +        all.find((v) => !kindOf(v) && next !== 'BoxSet');
 +      if (target)
@@ -5859,9 +5875,15 @@ index 92171a117..3f0a8ffcf 100644
 +      return;
 +    }
      if (next === current) return;
++    // (the list last browsed there, else all of TMDB, before this catalog's own other kind)
++    const picked =
++      all.find((v) => v.Id === lastCatalog(next) && kindOf(v) === next) ??
++      tmdbFor(all, next);
++    if (picked) return open(picked.Id!, next);
      const sibling = all.find(
        (v) => v.Name === view?.Name && kindOf(v) === next && v.Id !== viewId
-@@ -349,7 +639,7 @@ export function DiscoverPage({
+     );
+@@ -349,7 +656,7 @@ export function DiscoverPage({
      [items.length, viewId, genre, current, filter]
    );
  
@@ -5870,7 +5892,7 @@ index 92171a117..3f0a8ffcf 100644
      <GenreFilter
        genres={pickable}
        withAll={withAll}
-@@ -391,14 +681,66 @@ export function DiscoverPage({
+@@ -391,14 +698,66 @@ export function DiscoverPage({
            }
            actions={
              <>
@@ -5944,7 +5966,7 @@ index 92171a117..3f0a8ffcf 100644
                {stock && (
                  <SortPicker
                    keys={LIBRARY_SORTS}
-@@ -411,24 +753,31 @@ export function DiscoverPage({
+@@ -411,24 +770,31 @@ export function DiscoverPage({
          />
  
          <div data-ui="discover-filters" className="flex flex-col gap-3">
@@ -5987,7 +6009,7 @@ index 92171a117..3f0a8ffcf 100644
            <LuffyError title={t`Could not load this catalog`} />
          ) : (
            <>
-@@ -446,10 +795,10 @@ export function DiscoverPage({
+@@ -446,10 +812,10 @@ export function DiscoverPage({
              )}
            </>
          )}
@@ -6000,7 +6022,7 @@ index 92171a117..3f0a8ffcf 100644
        </div>
      </PageBody>
    );
-@@ -458,8 +807,11 @@ export function DiscoverPage({
+@@ -458,8 +824,12 @@ export function DiscoverPage({
  /** Opens the catalog last browsed on this device, or the first one. */
  export function DiscoverIndex({ lastViewId }: { lastViewId: string | null }) {
    const views = useViews();
@@ -6009,6 +6031,7 @@ index 92171a117..3f0a8ffcf 100644
 +  const all = (views.data?.Items ?? []).filter((v) => !isYouTube(v));
 +  const target =
 +    all.find((v) => v.Id === lastViewId) ??
++    tmdbFor(all, 'Movie') ??
 +    all.find((v) => !isAnime(v)) ??
 +    all[0];
  

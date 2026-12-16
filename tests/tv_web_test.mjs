@@ -4185,6 +4185,33 @@ try {
       await dctx.close();
       await noError("Discover's own filters in the new look");
     }
+    {   // (0.2.403, the owner: "make the default list on Discover the TMDB one" for Movies and Shows, unless you picked
+      // another there on this device; Anime keeps its own lists)
+      const octx = await browser.newContext({ viewport: { width: 1280, height: 720 }, storageState: await ctx.storageState() });
+      await octx.route(/\/api\/tv\/addon\/discover\/options/, (r) => r.fulfill({ json: { types: [], genres: [{ id: 18, name: "Drama" }], match: ["all"],
+        services: [], region: "GB", my_services: [], sorts: [{ id: "popular", name: "Popular" }], ratings: [0], certs: [], languages: [],
+        runtimes: [], statuses: [], networks: [] } }).catch(() => {}));
+      await octx.route(/\/api\/tv\/addon\/discover\?/, (r) => r.fulfill({ json: { page: 1, more: false, items: [] } }).catch(() => {}));
+      // (a device that never picked a list: what the page remembers goes, once)
+      await octx.addInitScript(() => { localStorage.setItem("encore.newLook", "1");
+        if (!sessionStorage.getItem("roadie-fresh")) { localStorage.removeItem("aiostreams-web-catalog"); sessionStorage.setItem("roadie-fresh", "1"); } });
+      const op = await octx.newPage();
+      const at = (rx) => op.waitForFunction((src) => new RegExp(src).test(decodeURIComponent(location.hash)), rx.source, { timeout: 20000 }).then(() => true, () => false);
+      await op.goto(BASE + "/next/#/discover");
+      ok(await at(/^#\/discover\/view:movie:tmdb/), "the new look's Discover opens on all of TMDB's movies (" + decodeURIComponent(await op.evaluate(() => location.hash)) + ")");
+      const kinds = op.locator("[data-ui=pill-tabs][data-name=kind]");
+      await kinds.locator("[data-ui=pill-tab]", { hasText: /^Shows$/ }).click({ timeout: 15000 });
+      ok(await at(/^#\/discover\/view:series:tmdb/), "the new look's Discover: Shows opens on all of TMDB's shows (" + decodeURIComponent(await op.evaluate(() => location.hash)) + ")");
+      await op.goto(BASE + "/next/#/discover/view:movie:top");
+      await op.locator("[data-ui=pill-tabs][data-name=kind]").waitFor({ timeout: 20000 });
+      await op.waitForTimeout(800);
+      await op.goto(BASE + "/next/#/discover");
+      ok(await at(/^#\/discover\/view:movie:top/), "the new look's Discover: a list you picked opens instead (" + decodeURIComponent(await op.evaluate(() => location.hash)) + ")");
+      await kinds.locator("[data-ui=pill-tab]", { hasText: /^Anime$/ }).click({ timeout: 15000 });
+      ok(await at(/^#\/discover\/view:anime:all/), "the new look's Discover: Anime keeps its own lists");
+      await octx.close();
+      await noError("Discover opens on all of TMDB");
+    }
     {   // (0.2.383, the owner's d1 on the gaps page) nothing found to play in the new look: where else it streams, as
       // today's page (yours first, the others smaller, YouTube opens Encore's own, nothing known: Find where to watch it)
       const wctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, storageState: await ctx.storageState() });

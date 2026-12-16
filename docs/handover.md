@@ -607,6 +607,12 @@
   player always failed first and started again ~15 s back. `LivePatience.kt` (PlaybackService's source chain): plain
   HLS items get `DefaultHlsPlaylistTracker` with coefficient 8 (32 s), so the tuner's restart (old pieces, a
   discontinuity, numbered on) lands while the player still waits and it goes on forward. Needs TV app build 199.
+- **0.2.403 (the owner, 2026-12-16: "make the default list on Discover the TMDB one"; asked: Anime keeps AniList's
+  lists, and a list you picked there on this device still wins):** fork `encore-tv-ui-403`. app/discover/page.tsx
+  `tmdbFor(views, kind)`: `DiscoverIndex` opens the last list, else `view:movie:tmdb`, else the first; `switchKind`
+  (also from Anime) opens that kind's last list, else `view:{movie,series}:tmdb`, before a same-named sibling or an
+  untyped catalog filtered. Kids profiles never have the TMDB lists (the gate refuses discover/options). Check:
+  tv_web_test "(0.2.403, the owner".
 - **The briefing (memory `briefing-2026-12-13-solo5`):** first one batch, n5 (the new look built in GitHub's Checks,
   the Omen runs only git) + n4 (TV-size side-by-side pictures) + release.sh's batched-line fix; s1 (SSH to iota, this
   stretch only, read-only: Live now's log); then the gaps between today's page and the new look, YouTube first, found
