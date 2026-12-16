@@ -133,6 +133,11 @@
   extracted again): upstream's search waiting a second, player tooltips and WebGPU off on TVs (our TV counts:
   `currentHost().tv`), standard gamepads only, the video unloaded when the player closes, HDR subtitle brightness and
   a subtitle font of your own. `aioreleases.CUT_BASE` v2.39.2.
+- **0.2.343 (a gap found in 339's side-by-side pictures):** a movie's collection in the new look (fork
+  `encore-tv-ui-346`: `lib/encore/collection.ts` reads `api_tv_addon_collection`, `MovieCollection` in
+  `app/item/_components/movie-collection.tsx` above More like this): release order, or Story order where the titles
+  give one (kept per collection on the device, `encore.collectionOrder.<id>`, as today's), This one / ✓ Seen / Watch
+  next / the year under each card. tv_web_test before the 0.2.324 anime check.
 
 ## 2026-12-13 from 14:10 CST: a 4-hour /solo stretch (5): the new look built on GitHub, then the gaps
 
@@ -873,6 +878,7 @@
 - **0.2.340:** step 4: For you for movies and shows (today's Watch → For you) as Your list's For you filter, with Refresh and each pick's reason (`titlePicks`, `refreshTitlesForYou` in `lib/encore/router.ts`); fork `encore-tv-ui-343`. tv_web_test: what it's from, a pick saying why.
 - **0.2.341:** Live TV's tuner logs each ad break (`livetv.ff_note`, `Tuner._told`: the source's new part, clock evened out, pieces skipped, a list not read) and a tuner that stops or starts again, to find Rugrats' repeating seconds; the TV rail's Today's page is "Today's" (fork `encore-tv-ui-344`). tests/test_livetv_notes.py; tv_web_test: it fits at 70%.
 - **0.2.342:** the new look on AIOStreams' web app v2.39.2 (fork `encore-tv-ui-345`: search waits, tooltips and WebGPU off on TVs, standard gamepads, HDR subtitle brightness, own subtitle font); `aioreleases.CUT_BASE` v2.39.2 (the owner's AIOStreams swapped to the cut on v2.39.2, racknerd, 16:04).
+- **0.2.343:** the new look has a movie's collection under its page (fork `encore-tv-ui-346`: `MovieCollection`, `lib/encore/collection.ts`; release or story order kept per collection, This one / Seen / Watch next). tv_web_test.
 - **Where it stands (20:05, the end of the stretch):** released 0.2.161 – 0.2.174 (apps 1.0.187 – 1.0.189), each after a
   full local cycle (0.2.174: pytest 174, every suite, 711 page checks). Held: Xtream movies and series (main checkout,
   `roadie/still-watching-and-more`, until the owner has tried the new guide). Not tried on the box: the remote's arrows

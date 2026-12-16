@@ -3230,6 +3230,31 @@ try {
       }
       await page.goto(BASE + "/next/#/discover/view:anime:all");
     }
+    // (0.2.343) a movie's collection under its page, as today's: release order, this one marked, Story order (kept)
+    {
+      const names = () => page.$$eval("[data-ui=movie-collection] [data-ui=poster-card]", (cs) => cs.map((c) =>
+        (c.querySelector("[data-ui=poster-card-title]")?.textContent || "").replace("Test Saga: ", "") + "/" + (c.querySelector("[data-ui=poster-card-note]")?.textContent || "")).join("|"));
+      const shown = async (want) => { await waitFor(page, async () => {
+        window.scrollTo(0, document.body.scrollHeight); document.querySelector("main")?.scrollTo?.(0, 1e6);
+        return true; }); return waitFor(page, (w) => { const n = [...document.querySelectorAll("[data-ui=movie-collection] [data-ui=poster-card-title]")]
+          .map((e) => e.textContent.replace("Test Saga: ", "")).join("|"); if (n !== w) { window.scrollTo(0, document.body.scrollHeight); document.querySelector("main")?.scrollTo?.(0, 1e6); } return n === w && n; }, want, { timeout: 20000 })
+        .catch(async (e) => { console.log("collection shown:", await names().catch(() => "?")); throw e; }); };
+      await page.goto(BASE + "/next/#/item/movie:tt0000001");
+      await page.reload();
+      await shown("Episode III|Episode II|Episode I");
+      ok(/Test Saga Collection/.test(await page.locator("[data-ui=movie-collection]").innerText()) && (await names()).includes("Episode II/This one"),
+        "the new look: a movie's collection, in release order, this one marked (" + (await names()) + ")");
+      await page.locator("[data-ui=collection-order] [data-order=story]").click();
+      await shown("Episode I|Episode II|Episode III");
+      await page.reload();
+      await shown("Episode I|Episode II|Episode III");
+      ok(await page.locator("[data-ui=collection-order] [data-order=story][aria-pressed=true]").count() === 1,
+        "the new look: a movie's collection in Story order (where the titles give one), kept after a reload");
+      await page.locator("[data-ui=collection-order] [data-order=release]").click();
+      await shown("Episode III|Episode II|Episode I");
+      await noError("a movie's collection");
+      await page.goto(BASE + "/next/#/discover/view:anime:all");
+    }
     // (0.2.324) an anime you're watching says the episode you're on under its card, as today's Anime tab (Ep 3 / 4)
     {
       const subs = await page.waitForFunction(() => {

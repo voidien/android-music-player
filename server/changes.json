@@ -1,5 +1,13 @@
 [
  {
+  "version": "0.2.343",
+  "date": "2026-12-15",
+  "title": "The new look shows a movie's collection under its page, as today's",
+  "notes": [
+   "The new look: a movie's collection under its page, in release or story order"
+  ]
+ },
+ {
   "version": "0.2.342",
   "date": "2026-12-15",
   "title": "The new look has AIOStreams' newest web app fixes, and Server stats knows your AIOStreams is on v2.39.2",
@@ -357,14 +365,6 @@
   "title": "The new look's menu in the TV app on a TV",
   "notes": [
    "The new look in the Encore TV app on a TV: its menu down the side is back (You → Back to Encore TV is in it)"
-  ]
- },
- {
-  "version": "0.2.299",
-  "date": "2026-12-13",
-  "title": "The new look's SponsorBlock release check made steadier (nothing changes for you)",
-  "notes": [
-   "Nothing changes for you: one of the release checks is steadier"
   ]
  }
 ]
