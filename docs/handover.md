@@ -576,6 +576,15 @@
   components/shell/layout.tsx at sign-in, beside startDeviceSettings) tells the app on a phone `setKidAsks(true)` when
   the profile has kids profiles and isn't one (app-plan.ts `profile(true)`: afresh), else false; a TV's app is left
   alone. Check: tv_web_test "(0.2.398, parity)" (its `/api/me` answers given kids, then a kid's).
+- **0.2.399 (parity, the last of `to_build`):** fork `encore-tv-ui-399`. A Chromecast from the new look on a phone in
+  the app (today's `CastBackend` and `ChromeRun`): lib/encore/chromecast.ts runs the list (each YouTube video as
+  Encore's signed `/api/cast/link`, three queued ahead with `castQueueAdd`, moving on, SponsorBlock skips with Undo
+  from playback.ts `sponsorSkips`, the history); features/screens/screens.tsx offers "Chromecast…" (YouTube only, your
+  queue after it; films, shows and Live TV say they play on TVs running Encore TV); remote.tsx drives it as screen
+  "chromecast" (its state and commands this phone's own, its subtitles; no arrows, typing or sleep timer). And the
+  app's casting notification for any screen (`useCastNote`: `castState` while the remote's open, "null" after; its
+  buttons' "encore-cast" events drive it); unlike today's it goes when the remote closes. `to_build` is empty now.
+  Check: tv_web_test "(0.2.399, parity)".
 - **The briefing (memory `briefing-2026-12-13-solo5`):** first one batch, n5 (the new look built in GitHub's Checks,
   the Omen runs only git) + n4 (TV-size side-by-side pictures) + release.sh's batched-line fix; s1 (SSH to iota, this
   stretch only, read-only: Live now's log); then the gaps between today's page and the new look, YouTube first, found

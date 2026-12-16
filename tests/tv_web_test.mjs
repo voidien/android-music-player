@@ -3692,6 +3692,41 @@ try {
       await bctx.close();
       await noError("Add English audio in the Versions list");
     }
+    {   // (0.2.399, parity) the new look in the Encore TV app on a phone, as today's "Chromecast…": a YouTube video's Play on
+      // lists the Chromecast; picked, the app's chooser opens and the video goes there as Encore's signed link (from where
+      // you are), its remote opens and drives it (Pause through the app), and Stop casting ends it. A film can't go there
+      const cctx = await browser.newContext({ viewport: { width: 412, height: 860 }, storageState: await ctx.storageState() });
+      await cctx.addInitScript(FAKE);
+      await cctx.addInitScript(() => {
+        const log = window.__fake.log;
+        Object.assign(window.EncoreTVAndroid, { isTV: () => false, castState: (j) => log.push(["castState", j === "null" ? null : JSON.parse(j)]) });
+        localStorage.setItem("encore.newLook", "1");
+      });
+      const cp = await cctx.newPage();
+      await cp.goto(BASE + "/next/#/item/video:vvvvvvvvvv1");
+      await cp.locator("[data-ui=item-action][data-name=play-on]").first().click({ timeout: 20000 });
+      await cp.locator("[data-ui=dialog][data-name=screens] [data-name=chromecast]").first().click({ timeout: 15000 });
+      const load = await waitFor(cp, () => window.__fake.log.find((l) => l[0] === "castLoad")?.[1], null, { timeout: 20000 }).catch(() => null);
+      ok(await cp.evaluate(() => window.__fake.log.some((l) => l[0] === "castStart")) && /\/api\/cast\//.test(load?.url || "") && load?.video === true && /First Video/.test(load?.title || ""),
+        `the new look on a phone: Play on → Chromecast… opens the app's chooser and sends the video there as Encore's link (${JSON.stringify(load && { title: load.title, start: load.start, video: load.video })})`);
+      const remote = cp.locator("[data-name=screen-remote]");
+      ok(await remote.getByText("First Video").first().isVisible({ timeout: 10000 }).catch(() => false) && (await remote.locator("[data-ui=remote-pad]").count()) === 0,
+        "…its remote opens with what plays there (no arrows: a Chromecast has none)");
+      await remote.locator("[data-name=remote-play]").click();
+      ok(await waitFor(cp, () => window.__fake.log.some((l) => l[0] === "castPause"), null, { timeout: 8000 }).catch(() => false), "…and its Pause pauses the Chromecast");
+      // (the app's notification and lock screen while casting: what plays there, and its buttons drive it)
+      const note = await waitFor(cp, () => window.__fake.log.filter((l) => l[0] === "castState" && l[1]).at(-1)?.[1], null, { timeout: 8000 }).catch(() => null);
+      ok(note?.title === "First Video" && note?.screen === "Bedroom Chromecast", `…the app's notification shows what plays there (${JSON.stringify(note)?.slice(0, 160)})`);
+      await cp.evaluate(() => window.dispatchEvent(new CustomEvent("encore-cast", { detail: { cmd: "resume" } })));
+      ok(await waitFor(cp, () => window.__fake.log.some((l) => l[0] === "castPlay"), null, { timeout: 8000 }).catch(() => false), "…and its Play plays it there");
+      await remote.locator("[data-name=remote-stop]").click();
+      ok(await waitFor(cp, () => window.__fake.log.some((l) => l[0] === "castEnd"), null, { timeout: 8000 }).catch(() => false)
+        && await cp.locator("[data-name=screen-remote]").waitFor({ state: "detached", timeout: 8000 }).then(() => true, () => false),
+        "…and Stop casting ends it, the remote gone");
+      ok(await cp.evaluate(() => window.__fake.log.filter((l) => l[0] === "castState").at(-1)?.[1] === null), "…and the app's notification goes with it");
+      await cctx.close();
+      await noError("a Chromecast from a phone");
+    }
     {   // (0.2.398, parity) the new look in the Encore TV app on a phone, as today's `Kids.phoneAsks`: the app is told whether
       // this profile has kids profiles (their asks come as notifications, with Yes and No); a kids profile's own: no
       for (const [as, want] of [[{ kids: [{ id: 990, name: "Little one" }] }, true], [{ kid: { parent: "x", level: "little" } }, false]]) {

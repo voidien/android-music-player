@@ -48,22 +48,7 @@
   }
  },
  "to_build": {
-  "routes": {
-   "^/api/cast/link$": "casting a YouTube video to a Chromecast from the phone app"
-  },
-  "app": {
-   "castAvailable": "Chromecast from the phone app",
-   "castStart": "Chromecast",
-   "castLoad": "Chromecast",
-   "castPlay": "Chromecast",
-   "castPause": "Chromecast",
-   "castSeek": "Chromecast",
-   "castVolume": "Chromecast",
-   "castEnd": "Chromecast",
-   "castLeave": "Chromecast",
-   "castState": "Chromecast",
-   "castCaptions": "Chromecast",
-   "castQueueAdd": "Chromecast"
-  }
+  "routes": {},
+  "app": {}
  }
 }
