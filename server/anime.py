@@ -581,7 +581,8 @@ def send_dirty(uid):
 
 def pull(uid):
     """AniList's list into Encore's (on connecting, then when the Anime tab opens, at most every 15 min): for an anime
-    on both sides the one changed last wins; Encore's own ones go up to AniList."""
+    on both sides the one changed last wins (unless both say the same: nothing to send); Encore's own ones go up to
+    AniList."""
     tok, t = anilist_token(uid)
     if not tok:
         return
@@ -598,6 +599,12 @@ def pull(uid):
             aid = r["anilist_id"]
             seen.add(aid)
             alcache.put(("alcard", aid), r["card"])
+            if animelist.same(local.get(aid), r):
+                # AniList has what Encore has: nothing to send, whichever side's time is newer. (A save that changes
+                # nothing doesn't move AniList's updatedAt, so Encore's newer time won at every read and the same ~50
+                # were sent again each time: the owner's export, 0.2.349.)
+                app.store.set_anime_entry(uid, aid, local[aid], title_of(r["card"]), dirty=False, remote_id=r["remote_id"])
+                continue
             won, local_wins = animelist.merge(local.get(aid), r)
             if local_wins:
                 app.store.set_anime_entry(uid, aid, won, {}, dirty=True, remote_id=r["remote_id"])

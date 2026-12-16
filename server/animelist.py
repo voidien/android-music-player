@@ -4,6 +4,8 @@ An entry: {status, progress, score (0-100, AniList's POINT_100), rewatches, star
 Statuses are AniList's: CURRENT (Watching), PLANNING (Plan to watch), COMPLETED, PAUSED (On hold), DROPPED,
 REPEATING (Rewatching).
 """
+import time
+
 STATUSES = ("CURRENT", "PLANNING", "COMPLETED", "PAUSED", "DROPPED", "REPEATING")
 NAMES = {"CURRENT": "Watching", "PLANNING": "Plan to watch", "COMPLETED": "Completed", "PAUSED": "On hold",
          "DROPPED": "Dropped", "REPEATING": "Rewatching"}
@@ -89,6 +91,20 @@ def order_versions(versions, pref):
     """Stable: the addon's own order within each kind of audio. versions: dicts with "lang"."""
     rank = {k: i for i, k in enumerate(lang_order(pref))}
     return sorted(versions, key=lambda v: rank.get(v.get("lang"), 2))
+
+
+def _day(ts):
+    """A date as AniList keeps it (a day: anilist._fuzzy sends the local day, _date reads it back at noon)."""
+    return tuple(time.localtime(ts)[:3]) if ts else None
+
+
+def same(local, remote):
+    """Both sides say the same of an anime (what's sent to AniList: its status, episode, score, rewatches, and the days it
+    was started and finished), whichever was changed last."""
+    if not local or not remote or local.get("status") != remote.get("status"):
+        return False
+    return (all(int(local.get(k) or 0) == int(remote.get(k) or 0) for k in ("progress", "score", "rewatches"))
+            and _day(local.get("started")) == _day(remote.get("started")) and _day(local.get("completed")) == _day(remote.get("completed")))
 
 
 def merge(local, remote):

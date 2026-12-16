@@ -185,6 +185,12 @@
   (else the open one, else Search opened for it: `searchBox`) through its own value setter (`setText`: React hears
   it), and `enter` as its Enter key (the Search box's own onKeyDown searches). On a TV a box counts as open while it
   has the focus (the new look has no TextLock). tv_web_test in the browser half of 0.2.347's checks.
+- **0.2.349 (a bug in the owner's 17:20 export: AniList "Save" ×99 in 20 min):** `anime.pull` let the side changed
+  last win, and a save that changes nothing doesn't move AniList's `updatedAt`, so Encore's newer time won at every read
+  and ~50 entries went up again each pull. `animelist.same` (status, progress, score, rewatches, the started/completed
+  days as AniList keeps them) → the entry stays as it is, clean, with AniList's card for its title. Tests:
+  tests/test_anime.py `test_same_on_both_sides`, `test_pull_sends_nothing_that_anilist_has` (fails without the fix),
+  tv_anime_test.py. No fork change (BUILD stays `encore-tv-ui-350`).
 
 ## 2026-12-13 from 14:10 CST: a 4-hour /solo stretch (5): the new look built on GitHub, then the gaps
 
@@ -931,6 +937,7 @@
 - **0.2.346:** the new look's `#/open?u=<link>` (fork `encore-tv-ui-348`: `lib/encore/ytlink.ts` as `web-shared/links.js`, `app/open/page.tsx`), so a YouTube link shared to the app opens there; today's `NewLook.open` hands a cold start at `#/open` to `/next/#/open…`. tv_web_test after the new look's playlist page.
 - **0.2.347:** the new look is a screen (fork `encore-tv-ui-349`, `lib/encore/screen.ts`): phones find a TV showing it; Play goes through today's page in the app (`#/from-phone`, `Screen.run`), the new look's player in a browser; the remote's keys move about it. tv_web_test in a browser and the app.
 - **0.2.348:** Type with your phone into the new look (fork `encore-tv-ui-350`, `lib/encore/screen.ts`: a focused box told to the server, `type` fills it via its value setter, Enter, else Search). tv_web_test.
+- **0.2.349:** AniList: `anime.pull` leaves an entry that says the same on both sides alone (`animelist.same`), instead of Encore's newer time winning and the same ~50 being saved again at every read (the owner's export). tests/test_anime.py, tv_anime_test.py.
 - **Where it stands (20:05, the end of the stretch):** released 0.2.161 – 0.2.174 (apps 1.0.187 – 1.0.189), each after a
   full local cycle (0.2.174: pytest 174, every suite, 711 page checks). Held: Xtream movies and series (main checkout,
   `roadie/still-watching-and-more`, until the owner has tried the new guide). Not tried on the box: the remote's arrows

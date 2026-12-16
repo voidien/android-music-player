@@ -1,5 +1,13 @@
 [
  {
+  "version": "0.2.349",
+  "date": "2026-12-15",
+  "title": "AniList isn't sent the same anime list over and over",
+  "notes": [
+   "AniList is only sent what changed, not your whole list at every look"
+  ]
+ },
+ {
   "version": "0.2.348",
   "date": "2026-12-15",
   "title": "Type on your phone into the new look on your TV",
@@ -357,14 +365,6 @@
    "The TV app's YouTube buttons (Like, Watch later, the channel, More, Comments...) work in the new look",
    "On a TV, Down while a YouTube video plays opens a panel beside it: Up next, Queue, About, Comments",
    "A YouTube video's page in the new look has Like and Watch later"
-  ]
- },
- {
-  "version": "0.2.305",
-  "date": "2026-12-13",
-  "title": "A YouTube video that YouTube refuses at first is looked up again by itself",
-  "notes": [
-   "YouTube videos that YouTube refuses at first play on the first press (the server looks them up again by itself)"
   ]
  }
 ]
