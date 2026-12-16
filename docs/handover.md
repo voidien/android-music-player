@@ -275,6 +275,13 @@
   playing now locks a profile with a PIN: the kids block's grown-up unlocks after its reloads (`unlockPad`). Enter on
   the pad's focused digit presses that digit (as today's); OK is the pad's own button. Tests: the new look's Account
   PIN lock (the pad there, arrows, unlock, out of sight locks), the kids block, Who's watching? in the new look.
+- **0.2.361 (the sleep timer in the new look, roadmap §I.2):** fork `encore-tv-ui-363`, `lib/encore/sleep.ts` (today's
+  `Sleep`): off / at the end of this one / 15 / 30 / 60 / 90 min; the last 30 s fade the `<video>`'s volume, then it
+  pauses (volume put back) under a black `[data-ui=sleep-dark]` that any key or tap removes; a press during the fade
+  turns it off ("Still awake"). "At the end of this one" also sleeps when the player moves on (Up next) or closes.
+  The player's Sleep timer menu (`features/player/options.tsx`, in a browser only: in the app today's page plays);
+  the phone's `sleep` command and `sleep` in the screen's state (`lib/encore/screen.ts`). Test: the browser half of
+  0.2.347's screen block (15 min told back; the end of the movie goes dark, a key brings it back; the menu is there).
 
 ## 2026-12-13 from 14:10 CST: a 4-hour /solo stretch (5): the new look built on GitHub, then the gaps
 
