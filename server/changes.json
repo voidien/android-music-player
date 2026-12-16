@@ -1,5 +1,18 @@
 [
  {
+  "version": "0.2.386",
+  "date": "2026-12-16",
+  "title": "Seven steps in one release (0.2.380 to 0.2.386), the rest of the new look's gaps",
+  "notes": [
+   "In the TV app, the new look keeps the TV home screen's Play Next row up to date, and this device's settings come back after a reinstall",
+   "The new look gets versions ready early (Continue watching, a title's page, a YouTube video you rest on), so Play starts faster",
+   "A Live TV programme you asked to be reminded of says it's starting, with Watch now, in the new look",
+   "When your addon finds nothing to play, the new look's Versions shows where else it streams",
+   "The new look's Discover has all of today's filters: sort, years, rating, age rating, language, length, status, services, genres with or without, and Hide what I've watched",
+   "In the new look, Pick back up? cards have Not now, and a TV's Account has Pair a phone (Show a code, Unpair everyone)"
+  ]
+ },
+ {
   "version": "0.2.379",
   "date": "2026-12-16",
   "title": "Three steps in one release (0.2.377 to 0.2.379), the TV app's player finished and the remote in the new look",
@@ -359,17 +372,6 @@
    "The new look: a YouTube video's page says its channel's subscribers and its likes",
    "The new look: YouTube channels' cards are round, as today's",
    "The new look: pictures that don't load are hidden, not broken marks"
-  ]
- },
- {
-  "version": "0.2.322",
-  "date": "2026-12-13",
-  "title": "The new look's YouTube cards say channel, views and age, with LIVE or the length in the corner, as today's",
-  "notes": [
-   "The new look: YouTube cards say channel, views and age, with LIVE, the start time or the length",
-   "The new look: a video's page says its channel, views and age under its name",
-   "The new look: search's channels and playlists say their subscribers and videos",
-   "The new look: Recent searches are the same as today's page's"
   ]
  }
 ]

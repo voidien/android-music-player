@@ -2,11 +2,13 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.379";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.386";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
 const { esc, enc, fmtBytes, fmtTime, store, Features, PageErrors } = EncoreCore;
+// a link into the new look (the TV home screen's Play Next row while the new look plays in the app's own player): there
+if (/^#\/next\//.test(location.hash)) location.replace("/next/#/" + location.hash.slice(7));
 const $ = (s, el = document) => el.querySelector(s) || (el === document && popDoc ? popDoc.querySelector(s) : null);
 const $$ = (s, el = document) => [...el.querySelectorAll(s), ...(el === document && popDoc ? popDoc.querySelectorAll(s) : [])];
 
@@ -1299,9 +1301,17 @@ const DeviceSettings = (() => {
   const key = () => { try { const k = B()?.deviceKey?.() || ""; return /^[0-9a-f]{32}$/.test(k) ? k : ""; } catch { return ""; } };
   const mine = (sub) => MINE.includes(sub) || MINE_PREFIX.some((p) => sub.startsWith(p));
   const has = (k) => store.get(k, undefined) !== undefined;
+  // the new look's own device settings (its names in "encore.next.kept"), kept as "tv.nl.<name>": both pages save this
+  const nlKeys = () => { const l = store.get("encore.next.kept", []); return Array.isArray(l) ? l.filter((k) => typeof k === "string") : []; };
+  const nlAs = (k) => { const n = k.startsWith("aiostreams-web-") ? k.slice(15) : ""; return /^[A-Za-z0-9_.-]{1,37}$/.test(n) ? `tv.nl.${n}` : null; };
+  const nlFrom = (k) => { const n = k.startsWith("tv.nl.") ? k.slice(6) : ""; return /^[A-Za-z0-9_.-]{1,37}$/.test(n) ? `aiostreams-web-${n}` : null; };
+  // and the new look's switch on this device, with its player's (a reinstall opens the new look again)
+  const SWITCH = { "tv.encore.newLook": "encore.newLook", "tv.encore.next.appPlayer": "encore.next.appPlayer" };
   function snapshot() {
     const page = {}, pre = ukey("");
     for (const k of DEVICE) if (has(k)) page[k] = store.get(k);
+    for (const k of nlKeys()) { const as = nlAs(k); if (as && has(k)) page[as] = store.get(k); }
+    for (const [as, k] of Object.entries(SWITCH)) if (has(k)) page[as] = store.get(k);
     let keys = [];
     try { keys = Object.keys(localStorage); } catch { /* none to read */ }
     for (const k of keys) {   // (only keys the server keeps: an odd one would cost the rest)
@@ -1331,7 +1341,8 @@ const DeviceSettings = (() => {
     let n = 0;
     const pre = ukey("");
     for (const [k, v] of Object.entries(s.page || {})) {
-      const to = k.startsWith("u:") ? (mine(k.slice(2)) ? pre + k.slice(2) : null) : (fresh && DEVICE.includes(k) ? k : null);
+      const to = k.startsWith("u:") ? (mine(k.slice(2)) ? pre + k.slice(2) : null)
+        : !fresh ? null : DEVICE.includes(k) ? k : SWITCH[k] || nlFrom(k);
       if (!to || has(to)) continue;
       store.set(to, v);
       n++;
