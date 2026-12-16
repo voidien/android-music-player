@@ -14700,17 +14700,18 @@ index 000000000..57638c130
 +  return null;
 +}
 diff --git a/packages/web/src/components/shell/layout.tsx b/packages/web/src/components/shell/layout.tsx
-index 30432e475..80c47cb82 100644
+index 30432e475..235c6e941 100644
 --- a/packages/web/src/components/shell/layout.tsx
 +++ b/packages/web/src/components/shell/layout.tsx
-@@ -1,5 +1,5 @@
+@@ -1,5 +1,6 @@
++import { useQueryClient } from '@tanstack/react-query';
  import React from 'react';
 -import { t } from '@lingui/core/macro';
 +import { plural, t } from '@lingui/core/macro';
  import {
    Outlet,
    useChildMatches,
-@@ -8,17 +8,21 @@ import {
+@@ -8,17 +9,21 @@ import {
  } from '@tanstack/react-router';
  import {
    BiCalendar,
@@ -14732,18 +14733,19 @@ index 30432e475..80c47cb82 100644
  } from 'react-icons/bi';
  import {
    AppLayout,
-@@ -30,6 +34,10 @@ import { Sidebar, type SidebarItem } from '@aiostreams/ui/shared/sidebar';
+@@ -30,6 +35,11 @@ import { Sidebar, type SidebarItem } from '@aiostreams/ui/shared/sidebar';
  import { cn } from '@aiostreams/ui/core/styling';
  import { useMediaQuery } from '@aiostreams/ui/hooks/media-query';
  import { useSession } from '@/lib/jellyfin/session';
 +import { useAlerts } from '@/lib/encore/alerts';
 +import { startScreen } from '@/lib/encore/screen';
++import { startPinLock } from '@/lib/encore/pinlock';
 +import { encoreKid } from '@/lib/encore/map';
 +import { appBackKind } from '@/lib/encore/app-engine';
  import { useLiveTvShown } from '@/features/live-tv/live-tv';
  import { useCanSwitch } from '@/lib/profiles';
  import { navigate, to } from '@/lib/paths';
-@@ -55,6 +63,13 @@ import { RemoteTarget } from '@/features/remote/remote-target';
+@@ -55,6 +65,13 @@ import { RemoteTarget } from '@/features/remote/remote-target';
  import { RemoteSheet } from '@/features/remote/remote-sheet';
  import { WatchNextSync } from './watch-next';
  import { ReminderHost } from '@/features/live-tv/live-reminders';
@@ -14757,7 +14759,7 @@ index 30432e475..80c47cb82 100644
  import { RandomPick } from '@/components/media/random-pick';
  import { ItemMenuHost } from '@/components/media/item-menu';
  import { PlayerPage } from '@/app/player/page';
-@@ -85,6 +100,9 @@ import { TvRail } from './nav/tv-rail';
+@@ -85,6 +102,9 @@ import { TvRail } from './nav/tv-rail';
  import { CornerMenu } from './nav/corner-menu';
  import { TOP_BAR_HEIGHT, TopTabs } from './nav/top-tabs';
  
@@ -14767,7 +14769,7 @@ index 30432e475..80c47cb82 100644
  /**
   * The backdrop as one element that never fades with the screens, so a
   * transparent page shows nothing beneath it; the player hides it.
-@@ -138,8 +156,29 @@ function useWebGpuWarmUp() {
+@@ -138,8 +158,29 @@ function useWebGpuWarmUp() {
  /** After the app's first pages have loaded what they need. */
  const WARM_UP_AFTER_MS = 10_000;
  
@@ -14797,7 +14799,7 @@ index 30432e475..80c47cb82 100644
    const several = useCanSwitch();
    const pathname = useRouterState({ select: (s) => s.location.pathname });
    // From the match the outlet shows, which can trail the location for a render.
-@@ -150,8 +189,14 @@ export function WebLayout() {
+@@ -150,8 +191,18 @@ export function WebLayout() {
    const playback = usePlayback();
    const trailerCovers = useTrailerCovers();
    usePlayerLeaving();
@@ -14809,10 +14811,14 @@ index 30432e475..80c47cb82 100644
    React.useEffect(() => closePlayback, [user.Id]);
 +  // (Encore TV: this device as a screen your phones play on, as today's page is one: lib/encore/screen.ts)
 +  React.useEffect(() => (__ENCORE__ ? startScreen() : undefined), [user.Id]);
++  const queryClient = useQueryClient();
++  React.useEffect(() => {
++    if (__ENCORE__) startPinLock(() => void queryClient.invalidateQueries());
++  }, [user.Id, queryClient]);
    const activity: SidebarItem = {
      id: 'activity',
      name: t`Activity`,
-@@ -159,6 +204,28 @@ export function WebLayout() {
+@@ -159,6 +210,28 @@ export function WebLayout() {
      isCurrent: pathname.startsWith('/history'),
      onClick: () => navigate(to.history),
    };
@@ -14841,7 +14847,7 @@ index 30432e475..80c47cb82 100644
    const downloads: SidebarItem | null = downloadsHost()
      ? {
          id: 'downloads',
-@@ -186,7 +253,9 @@ export function WebLayout() {
+@@ -186,7 +259,9 @@ export function WebLayout() {
    const shape = nav === 'rail' || nav === 'tv-rail' ? railShape : undefined;
    const side = nav === 'sidebar' || shape === 'docked';
    const named =
@@ -14852,7 +14858,7 @@ index 30432e475..80c47cb82 100644
    React.useEffect(() => {
      document.documentElement.dataset.nav = nav;
    }, [nav]);
-@@ -219,6 +288,24 @@ export function WebLayout() {
+@@ -219,6 +294,24 @@ export function WebLayout() {
      iconType: BiListUl,
      onClick: () => openPlaylists(),
    };
@@ -14877,7 +14883,7 @@ index 30432e475..80c47cb82 100644
    const items: SidebarItem[] = [
      {
        id: 'home',
-@@ -227,12 +314,14 @@ export function WebLayout() {
+@@ -227,12 +320,14 @@ export function WebLayout() {
        isCurrent: pathname === '/',
        onClick: () => navigate(to.home),
      },
@@ -14893,7 +14899,7 @@ index 30432e475..80c47cb82 100644
        onClick: () => navigate(to.discover()),
      },
      {
-@@ -244,16 +333,23 @@ export function WebLayout() {
+@@ -244,16 +339,23 @@ export function WebLayout() {
      },
      {
        id: 'favourites',
@@ -14921,7 +14927,7 @@ index 30432e475..80c47cb82 100644
      ...(downloads ? [downloads] : []),
    ];
  
-@@ -271,6 +367,16 @@ export function WebLayout() {
+@@ -271,6 +373,16 @@ export function WebLayout() {
      iconType: BiTransferAlt,
      onClick: switchUser,
    };
@@ -14938,7 +14944,7 @@ index 30432e475..80c47cb82 100644
    const you: SidebarItem = several
      ? switchItem
      : {
-@@ -306,21 +412,23 @@ export function WebLayout() {
+@@ -306,21 +418,23 @@ export function WebLayout() {
          <AppSidebarProvider>
            <AppLayout
              withSidebar={side}
@@ -14965,7 +14971,7 @@ index 30432e475..80c47cb82 100644
                      you={you}
                      open={named}
                    />
-@@ -329,7 +437,7 @@ export function WebLayout() {
+@@ -329,7 +443,7 @@ export function WebLayout() {
                      header={<Logo />}
                      items={items}
                      belowItems={<HistoryButtons />}
@@ -14974,7 +14980,7 @@ index 30432e475..80c47cb82 100644
                      footer={<SidebarAccount you={you} />}
                    />
                  )}
-@@ -339,7 +447,7 @@ export function WebLayout() {
+@@ -339,7 +453,7 @@ export function WebLayout() {
                (nav === 'rail' ? (
                  <TouchRail
                    items={items}
@@ -14983,7 +14989,7 @@ index 30432e475..80c47cb82 100644
                    you={you}
                    named={named}
                    floating
-@@ -347,7 +455,7 @@ export function WebLayout() {
+@@ -347,7 +461,7 @@ export function WebLayout() {
                ) : (
                  <TvRail
                    items={items}
@@ -14992,7 +14998,7 @@ index 30432e475..80c47cb82 100644
                    you={you}
                    open={named}
                    floating
-@@ -378,13 +486,15 @@ export function WebLayout() {
+@@ -378,13 +492,15 @@ export function WebLayout() {
                      (nav === 'rail'
                        ? 'lg:[--top-bar:calc(1rem+3.875rem)]'
                        : '[--top-bar:calc(1.5rem+3.875rem)]'),
@@ -15010,7 +15016,7 @@ index 30432e475..80c47cb82 100644
                      you={you}
                      tv={nav === 'tv-rail'}
                    />
-@@ -396,12 +506,19 @@ export function WebLayout() {
+@@ -396,12 +512,19 @@ export function WebLayout() {
                      tv={nav === 'tv-top'}
                      items={items}
                      settings={settingsItem}
@@ -15030,7 +15036,7 @@ index 30432e475..80c47cb82 100644
                    <RandomPick />
                    <PlaylistsHost />
                    {currentHost().watchNext && <WatchNextSync />}
-@@ -420,13 +537,21 @@ export function WebLayout() {
+@@ -420,13 +543,21 @@ export function WebLayout() {
                places={[
                  ...(live ? [live] : []),
                  ...(downloads ? [downloads] : []),
@@ -15057,7 +15063,7 @@ index 30432e475..80c47cb82 100644
                wide={nav === 'bar'}
                named={tabNames === 'shown'}
              />
-@@ -472,19 +597,32 @@ function usePlayerLeaving() {
+@@ -472,19 +603,32 @@ function usePlayerLeaving() {
    const index = useRouterState({
      select: (s) => s.location.state.__TSR_index ?? 0,
    });
@@ -20717,15 +20723,16 @@ index 000000000..47dcbeece
 +}
 diff --git a/packages/web/src/lib/encore/api.ts b/packages/web/src/lib/encore/api.ts
 new file mode 100644
-index 000000000..793b824e7
+index 000000000..66b9e902f
 --- /dev/null
 +++ b/packages/web/src/lib/encore/api.ts
-@@ -0,0 +1,96 @@
+@@ -0,0 +1,97 @@
 +/*
 + * Encore TV: the app talks to the Encore server that serves it, on the same
 + * address, signed in by Encore's own session cookie. No token is kept here.
 + */
 +import { t } from '@lingui/core/macro';
++import { showPinLock } from './pinlock';
 +import { reached, unreachable } from '@/lib/jellyfin/connection';
 +import { ConnectionError, JellyfinError } from '@/lib/jellyfin/client';
 +
@@ -20783,8 +20790,8 @@ index 000000000..793b824e7
 +    throw new ConnectionError();
 +  }
 +  reached();
-+  // (a session the PIN lock has locked, server/pinlock.py: today's page has its number pad; the new look hasn't yet)
-+  if (res.status === 423) window.location.assign('/');
++  // (a session the PIN lock has locked, server/pinlock.py: its number pad, today's own, lib/encore/pinlock.ts)
++  if (res.status === 423) showPinLock();
 +  if (!res.ok) {
 +    const message = (data as { error?: string } | undefined)?.error;
 +    // (a kids profile at bedtime: nothing new starts; the bedtime cover takes over, features/kids/kids.tsx)
@@ -23150,6 +23157,74 @@ index 000000000..d60d89135
 +  write(APP_PLAYER_KEY, false);
 +  write(NEW_LOOK_TRIES_KEY, false);
 +  window.location.assign('/');
++}
+diff --git a/packages/web/src/lib/encore/pinlock.ts b/packages/web/src/lib/encore/pinlock.ts
+new file mode 100644
+index 000000000..d1eda9dc9
+--- /dev/null
++++ b/packages/web/src/lib/encore/pinlock.ts
+@@ -0,0 +1,62 @@
++/**
++ * Encore TV: the PIN lock (server/pinlock.py enforces it: a locked session gets 423 from everything but unlocking) in
++ * the new look, by today's own lock, `web-shared/pinlock.js` (`window.PinLock`), loaded once from the server: it says
++ * when the page is in use (keys, taps, something playing), locks it when the page goes out of sight with nothing
++ * playing, and shows its number pad when the server says it's locked. Before, the new look did none of it, so a
++ * profile with a PIN locked while in use there, and a 423 sent it to today's page for the pad.
++ */
++import { currentHost } from '@/lib/hosts';
++
++interface PinLockApi {
++  start(cfg: {
++    playing: () => boolean;
++    tv: boolean;
++    onUnlock: () => void;
++    signedOut: () => void;
++  }): Promise<void>;
++  show(): void;
++}
++
++const own = () => (window as { PinLock?: PinLockApi }).PinLock ?? null;
++let loading: Promise<PinLockApi | null> | null = null;
++
++function load(): Promise<PinLockApi | null> {
++  if (own()) return Promise.resolve(own());
++  loading ??= new Promise((resolve) => {
++    const s = document.createElement('script');
++    s.src = '/shared/pinlock.js';
++    s.onload = () => resolve(own());
++    s.onerror = () => {
++      loading = null;
++      resolve(null);
++    };
++    document.head.append(s);
++  });
++  return loading;
++}
++
++const playing = () =>
++  [...document.querySelectorAll('video, audio')].some(
++    (v) => v instanceof HTMLMediaElement && !v.paused && !v.ended
++  );
++
++/** After sign-in: the lock's watch on this page, as today's page starts it; `onUnlock` asks again what it stopped
++ * (not a reload: leaving the page locks it again). */
++export function startPinLock(onUnlock: () => void): void {
++  void load().then((lock) =>
++    lock?.start({
++      playing,
++      tv: !!currentHost().tv,
++      onUnlock,
++      signedOut: () => window.location.assign('/'),
++    })
++  );
++}
++
++/** A locked session (a 423): the number pad here; today's page if the lock can't load. */
++export function showPinLock(): void {
++  void load().then((lock) => {
++    if (lock) lock.show();
++    else window.location.assign('/');
++  });
 +}
 diff --git a/packages/web/src/lib/encore/play.ts b/packages/web/src/lib/encore/play.ts
 new file mode 100644
