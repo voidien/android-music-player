@@ -266,6 +266,15 @@
   `lib/encore/screen.ts` puts `tracks` in the state it reports and takes the remote's `tracks` with `pick`, so the
   phone's Audio and Subtitles (a movie's or an episode's) list them on the phone. Without `pick` (no list told) nothing
   opens there. Still not done from a phone in a browser: sleep. Test: the browser half of 0.2.347's screen block.
+- **0.2.360 (the PIN lock in the new look):** fork `encore-tv-ui-362`, `lib/encore/pinlock.ts`: the new look loads
+  today's own lock (`/shared/pinlock.js`, `window.PinLock`) and starts it after sign-in (`startPinLock` in
+  `components/shell/layout.tsx`; on unlock it asks again what it stopped, `queryClient.invalidateQueries`, not a reload:
+  leaving a page locks it); a 423 shows its number pad there (`showPinLock` in `lib/encore/api.ts`; today's page only if
+  the script can't load). Before, the new look never said it was in use (a profile with a PIN locked after its idle
+  time while in use there) and a lock sent it to today's page. Like today's page, a page left or reloaded with nothing
+  playing now locks a profile with a PIN: the kids block's grown-up unlocks after its reloads (`unlockPad`). Enter on
+  the pad's focused digit presses that digit (as today's); OK is the pad's own button. Tests: the new look's Account
+  PIN lock (the pad there, arrows, unlock, out of sight locks), the kids block, Who's watching? in the new look.
 
 ## 2026-12-13 from 14:10 CST: a 4-hour /solo stretch (5): the new look built on GitHub, then the gaps
 

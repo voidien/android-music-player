@@ -3914,6 +3914,25 @@ try {
       await pinCard.getByRole("button", { name: "Set PIN" }).click();
       await waitFor(page, () => fetch("/api/lock/state").then((r) => r.json()).then((d) => d.pin === true));
       ok(true, "the new look's Account: PIN lock sets the profile's PIN");
+      // (0.2.360) a locked session in the new look: today's number pad there (it went to today's page before), and the
+      // right PIN carries on in the new look
+      await page.evaluate(() => fetch("/api/lock/now", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }));
+      await page.goto("about:blank");
+      await page.goto(BASE + "/next/#/settings?tab=account");
+      const padHere = await page.waitForSelector("#pinlock .pl-pad", { timeout: 20000 }).then(() => true, () => false);
+      ok(padHere && new URL(page.url()).pathname.startsWith("/next/"), `the new look, locked: the PIN lock's number pad, in the new look (${page.url()})`);
+      await page.keyboard.press("ArrowRight");   // (a remote's arrows move on its pad)
+      ok(await page.evaluate(() => document.activeElement?.dataset?.k === "2"), "the new look, locked: a remote's arrows move on the number pad");
+      await page.keyboard.type("8642"); await page.click('#pinlock [data-k="ok"]');
+      await page.waitForFunction(() => !document.querySelector("#pinlock"), null, { timeout: 15000 });
+      await pinCard.waitFor({ timeout: 20000 });
+      ok(new URL(page.url()).pathname.startsWith("/next/") && !(await page.evaluate(() => fetch("/api/lock/state").then((r) => r.json()))).locked,
+        "the new look, locked: the right PIN unlocks, and the new look carries on");
+      await page.evaluate(() => { Object.defineProperty(document, "hidden", { value: true, configurable: true }); document.dispatchEvent(new Event("visibilitychange")); });
+      ok(await waitFor(page, async () => (await (await fetch("/api/lock/state")).json()).locked === true, null, { timeout: 5000 }).then(() => true, () => false),
+        "the new look: out of sight with nothing playing, it locks, as today's page");
+      await page.evaluate(() => { delete document.hidden; });
+      await page.evaluate(() => fetch("/api/lock/unlock", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ pin: "8642" }) }));   // (no page left while it has a PIN: that locks it)
       await pinCard.getByRole("button", { name: "Remove" }).waitFor({ timeout: 15000 });
       if (await pinCard.getByLabel("Current PIN").count()) await pinCard.getByLabel("Current PIN").fill("8642");
       await pinCard.getByRole("button", { name: "Remove" }).click();
@@ -6659,6 +6678,13 @@ try {
     await Promise.all([kp.waitForEvent("load", { timeout: 20000 }), kp.click(`${kleave} [data-k="ok"]`)]);   // (back to the adult: the page starts again)
     ok((await kp.evaluate(async () => (await (await fetch("/api/me")).json()).username)) === "viewer",
       "Leave the kids profile: the adult's PIN (a pad the remote can use) takes the device back");
+    // (0.2.360) the new look has today's PIN lock: a page left (a reload too) with nothing playing locks a profile with a
+    // PIN, so after each reload below its number pad takes the grown-up's PIN
+    const unlockPad = async () => {
+      if (!(await kp.waitForSelector("#pinlock .pl-pad", { timeout: 8000 }).then(() => true, () => false))) return;
+      for (const k of ["2", "4", "6", "8", "ok"]) await kp.click(`#pinlock [data-k="${k}"]`);
+      await kp.waitForFunction(() => !document.querySelector("#pinlock"), null, { timeout: 15000 });
+    };
     // (0.2.274) the grown-up's side in the new look: the asks bar on every page, Kids profiles in Settings → Account, Allow for kids
     const kasks = await kp.waitForSelector('[data-ui="kid-asks"]', { timeout: 30000 });
     ok(/15 more minutes/.test(await kasks.innerText()), "the new look: a kid's ask, in a bar at the bottom for its grown-up (" + (await kasks.innerText()).replace(/\s+/g, " ").slice(0, 60) + ")");
@@ -6667,6 +6693,7 @@ try {
     ok(true, "the asks bar: No answers it, and it goes");
     await kp.goto(BASE + "/next/#/settings?tab=account");
     await kp.reload();
+    await unlockPad();
     const kcard = '[data-ui="kids-profiles"] [data-kid][data-name="Kiddo"]';
     await kp.waitForSelector(kcard, { timeout: 20000 });
     ok(/said no/.test(await kp.locator('[data-ui="kids-asklist"]').innerText()), "the new look's Settings → Account: Kids profiles, with their asks and what was said");
@@ -6675,6 +6702,7 @@ try {
     ok(/Another/.test(await kp.locator(`${kcard} [data-ui="kid-activity"]`).innerText()), "Kids profiles: what Kiddo watched and searched this week");
     await kp.goto(BASE + "/next/#/item/movie:tt0000003");
     await kp.reload();
+    await unlockPad();
     await kp.click('button[data-name="allow-for-kids"]', { timeout: 20000 });
     await kp.click('[data-ui="dialog"][data-name="allow-for-kids"] button:has-text("Kiddo")');
     await kp.waitForFunction(() => /Kiddo can watch it now/.test(document.body.innerText), null, { timeout: 15000 });
@@ -6682,6 +6710,7 @@ try {
       "the new look's Allow for kids on a title's page: Kiddo can watch it");
     await kp.goto(BASE + "/next/#/settings?tab=account");
     await kp.reload();
+    await unlockPad();
     await kp.click(`${kcard} button[aria-label="Not allowed any more: Another Film"]`, { timeout: 20000 });
     await kp.waitForFunction(async () => !(await (await fetch("/api/kids")).json()).kids[0].allowed.length, null, { timeout: 15000, polling: 500 });
     ok(true, "Kids profiles: a title taken off what Kiddo is allowed");
