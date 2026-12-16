@@ -205,7 +205,7 @@
   once when it starts, pauses or jumps (`playing`/`pause`/`seeked`, captured on the document); the remote's `pause`,
   `resume`, `seek` (at/by) and `volume` (level/by) work that video. In the app nothing changes (today's page plays).
   Not done: Next/Previous, tracks, sleep from the phone; what a browser plays by itself (`now` in the screens list).
-  Found, not fixed: a phone's Play of the same video right after it ended there closes the player at once. tv_web_test
+  Found: a phone's Play of the video already playing there did nothing (fixed in 0.2.357). tv_web_test
   in 0.2.347's browser half (Old Muxed Video: no SponsorBlock marks to skip; the screens list's `state`, not `now`).
 - **0.2.352 (the new look as a screen, part 4: Next and Previous, in a browser; the owner at 18:17: "fix that parked"):**
   fork `encore-tv-ui-353`: `lib/playback/now-playing.ts` `pressPlaying` (the showing player's `act`, kept while it
@@ -222,6 +222,109 @@
   why under each card, See all → Your list's For you) + `app/home/page.tsx`. YouTube's For you (`foryou`) stays its own
   row. A profile with a saved Edit Home gets it in its usual place, shown (as any new row). tv_web_test in 0.2.340's
   For you block, both looks.
+- **0.2.354 (Zilean on Server stats, both looks; the owner's i3, 18:11):** `server/zilean.py`: settings `zilean_url`
+  (yours; empty: nothing asked) and `zilean_public_url` (default the public one their AIOStreams uses now,
+  zileanfortheweebs.midnightignite.me), Profiles & server → Server settings → Zilean (both looks). Every 6 hours (90 s
+  after start, then when 6 h old) and on Check now it asks both the same 4 torznab searches (`SEARCHES`: Breaking Bad,
+  Night at the Museum, Red Dwarf, Frieren) and keeps only the counts (DATA_DIR/zilean.json); `GET /api/admin/zilean`
+  says each search's counts, `matched` of 4 and `ready` (yours ≥ the public one on all 4, none failed): the owner's s1
+  is to switch their AIOStreams to theirs then. Server stats: today's `zileanPanel` (#ss-zilean, #zl-check), the new
+  look's `Zilean` part (fork `encore-tv-ui-356`, `app/admin/stats.tsx`, `app/admin/settings.tsx`). No torrent count:
+  Zilean has no HTTP answer for it (iota's database only). The owner sets their address after the release (theirs
+  answers at http://iota:8181 from this PC). Tests: tests/test_zilean.py; tv_web_test both Server stats blocks
+  (mock_media.py's `/zilean/ours|public/torznab/api`: yours has no Frieren).
+- **0.2.355 (the new look's settings follow the profile; the owner's s2, 18:11, part 1):** the new look's "synced"
+  settings (fork `lib/settings/store.ts`: Next episode's prompt/countdown/still watching, the subtitles' look, interface
+  ones, ...; its page already said "Saved to your account") were kept only on the device in Encore: its
+  `/DisplayPreferences/aiostreams-web` had no answer (501). Fork `encore-tv-ui-357` `lib/encore/router.ts` answers it
+  from the profile's settings `tv_web_prefs` (a map of names to texts, ≤300, ≤64 KB; `/api/me/settings` in app.py),
+  so they're the same on every device. Its "device" settings (dialogue boost, night mode, seek step, ...) stay on the
+  device, as AIOStreams meant. NOT done (part 2, the owner's pending question below): one value shared by both looks
+  (today's Sound off/even/dialogue/night vs the new look's dialogue boost + night mode; today's Wait 0/10/30/60 vs its
+  countdown 5/10/15/30; today's captions look is per device, `tv.cc`). tv_web_test in the new look's block before
+  0.2.340's For you (another device, signed in, with nothing kept, gets the profile's; its Countdown change is saved).
+- **0.2.356 (s2 part 1b: Next episode after, one value for both looks):** fork `encore-tv-ui-358`: in Encore's build
+  the new look's Countdown choices are today's 10 / 30 / 60 s (default 30, `NEXT_COUNTDOWNS`); the router's
+  DisplayPreferences answer puts the profile's `tv_next_wait` in as `nextCountdown`, and a save sends `tv_next_wait`
+  only when the countdown changed there (`shownWait`), so a change on today's page since isn't undone. Today's 0 (Play
+  now only) has no countdown in the new look: it shows the usual 30 and stays 0 until another pick there. Sound and
+  the captions' look: not shared (the owner's open question, part 2). Test: the s2 block (today's 60 s seen there; its
+  10 s is today's too).
+- **0.2.357 (a phone's Play of what already plays, in a browser):** fork `encore-tv-ui-359`, `lib/encore/screen.ts`
+  `play`: when the player already plays that item (`titleOf(playbackNow())`, `playingVideo`), it jumps its video to the
+  phone's time and plays (the mini player grows back), as today's page does; before, its page's address was the same,
+  so nothing happened and it played on to its end (Up next then took over). The earlier note "closes the player at
+  once" was this: the video it was near the end of ended. Test: the browser half of 0.2.347's screen block.
+- **0.2.358 (s2: Next episode after's Wait for me in the new look):** fork `encore-tv-ui-360`: `NEXT_COUNTDOWNS` in
+  Encore's build is `[0, 10, 30, 60]`, 0 labelled Wait for me (`app/settings/playback.tsx`); the Next episode card
+  doesn't count down at 0 (`counting` in `features/player/next-episode.tsx`: it shows Play now, its bar full); the
+  router passes today's 0 through both ways (`shownWait` no longer treats 0 as 30). At the very end of the file the
+  new look still plays on, as with any countdown (its `useEnded`). Test: the s2 block (Wait for me there is today's 0).
+- **0.2.359 (the new look as a screen, part 5: Audio and Subtitles from the phone, in a browser):** fork
+  `encore-tv-ui-361`: `lib/playback/now-playing.ts` keeps the showing player (`playingNow`) for `playingTracks` (labels,
+  which is on, subtitles off: the TV app's shape) and `pickPlayingTrack` (a place in the list; subtitles -1 off);
+  `lib/encore/screen.ts` puts `tracks` in the state it reports and takes the remote's `tracks` with `pick`, so the
+  phone's Audio and Subtitles (a movie's or an episode's) list them on the phone. Without `pick` (no list told) nothing
+  opens there. Still not done from a phone in a browser: sleep. Test: the browser half of 0.2.347's screen block.
+- **0.2.360 (the PIN lock in the new look):** fork `encore-tv-ui-362`, `lib/encore/pinlock.ts`: the new look loads
+  today's own lock (`/shared/pinlock.js`, `window.PinLock`) and starts it after sign-in (`startPinLock` in
+  `components/shell/layout.tsx`; on unlock it asks again what it stopped, `queryClient.invalidateQueries`, not a reload:
+  leaving a page locks it); a 423 shows its number pad there (`showPinLock` in `lib/encore/api.ts`; today's page only if
+  the script can't load). Before, the new look never said it was in use (a profile with a PIN locked after its idle
+  time while in use there) and a lock sent it to today's page. Like today's page, a page left or reloaded with nothing
+  playing now locks a profile with a PIN: the kids block's grown-up unlocks after its reloads (`unlockPad`). Enter on
+  the pad's focused digit presses that digit (as today's); OK is the pad's own button. Tests: the new look's Account
+  PIN lock (the pad there, arrows, unlock, out of sight locks), the kids block, Who's watching? in the new look.
+- **0.2.361 (the sleep timer in the new look, roadmap §I.2):** fork `encore-tv-ui-363`, `lib/encore/sleep.ts` (today's
+  `Sleep`): off / at the end of this one / 15 / 30 / 60 / 90 min; the last 30 s fade the `<video>`'s volume, then it
+  pauses (volume put back) under a black `[data-ui=sleep-dark]` that any key or tap removes; a press during the fade
+  turns it off ("Still awake"). "At the end of this one" also sleeps when the player moves on (Up next) or closes.
+  The player's Sleep timer menu (`features/player/options.tsx`, in a browser only: in the app today's page plays);
+  the phone's `sleep` command and `sleep` in the screen's state (`lib/encore/screen.ts`). Test: the browser half of
+  0.2.347's screen block (15 min told back; the end of the movie goes dark, a key brings it back; the menu is there).
+- **0.2.362 (gaps in the new look as a screen: Hold and "back to what was on", Audio/Subtitles menus, what plays told):** fork `encore-tv-ui-364`, `lib/encore/screen.ts`
+  `remember`/`restore` (today's `before` in web-tv/app.js's screen, `BEFORE_KEEP` 3 h): in a browser, a phone's `hold`
+  (which the new look ignored) and its Play of another title while one plays here remember that title (item, version,
+  playlist, time, playing or paused; the first kept) and Hold pauses it; the phone's Stop opens it again in place
+  (`playInPlace`, at its time, paused again on its first `playing` if it was) with "Casting ended: back to what was
+  on". A phone's Play now replaces a player page showing (`playInPlace`), so Stop/Back leave it rather than landing on
+  the one before. Test: the browser half of 0.2.347's screen block (Hold, Play another, Stop: back at 2 s paused, the
+  toast; a Stop after that leaves the player). Also the remote's Audio and Subtitles with no pick (today's
+  `RemoteKeys.tracks`, which did nothing in the new look): `openPlayingMenu` (lib/playback/now-playing.ts, a window
+  event the player's options hear with `useOpenPlayingMenu`) opens its own Audio or Subtitles menu, a mini player
+  expanded first; none to open, or not a movie/episode, says so as today's. Test: the phone's Subtitles opens the
+  movie's Subtitles menu (same block). And what plays there though no phone put it on is told to a phone's remote (its
+  hello), as today's `castable`: `reportedVideo` (lib/encore/playback.ts: the item the player last reported, through
+  `videoOf`), asked again by screen.ts's `seenVideo` until known. Test: a video opened there, the phone's hello sees it.
+  Still different from today's screen: a phone's Play carries a `queue` (today's plays on through it); the new look
+  plays the one video, then its own queue and Up next. Mapping it onto the profile's own queue (`/api/tv/queue`, shared
+  by every device) would replace that queue, so it waits for a decision (logged in .claude/solo-questions.md).
+- **0.2.363 (a gap: the new look couldn't cast):** fork `encore-tv-ui-365`. Its Play on another device
+  (`play-on` in app/item/_components/actions.tsx and components/media/item-menu.tsx) listed AIOStreams' device sessions
+  (`useRemoteDevices`), which Encore answers with none, so it never showed; Cast to a screen only opened a screen's
+  remote. In Encore (`__ENCORE__`) Play on is always offered and opens the screens list (`chooseScreenFor` in
+  features/screens/screens.tsx, titled Play on a screen); the one picked gets `hold` if it plays something (today's
+  "Pause it and pick another", so 0.2.362's Stop goes back to it), then `play` with today's item (`videoOf`, now
+  exported from lib/encore/playback.ts) from where you are in it, and its remote opens. Not done: today's armed casting
+  (every title opened afterwards plays there) and the version picked on this device (the screen picks its own best).
+  Test: the browser half of the screen block (a movie's Play on from the main page plays it on "New look screen").
+- **0.2.364 (the owner's t1, answered 2026-12-15: tests clean up after themselves):** `tools/ci-full.sh` runs every
+  check with `TMPDIR` set to one folder of its own (`${TMPDIR:-/tmp}/encore-ci-run-XXXXXX`), removed by its EXIT trap
+  when the run is green, else kept and said on stderr (the last line stays the verdict); its logs stay in
+  /tmp/encore-ci as before. `tests/tv_web_test.mjs` run alone removes its three folders (clips, files, data) in its
+  `finally` when it passed (`process.exitCode` unset). Checked: a passing cut run leaves none, a failing one keeps 3; the
+  trap both ways. The owner's t2: they look at the older /tmp leftovers themselves (leave them).
+- **0.2.365 (the owner, 2026-12-15 evening: "I don't feel like [the themes] do anything"):** fork `encore-tv-ui-366`.
+  The Theme page's colours did nothing but the greys: Encore's own colours (packages/web/encore/encore.css: its coral
+  `--color-brand-*` and `--background` #0f0f10) sit on `html:root, html.dark` so they beat AIOStreams' theme.css, which
+  loads after them, and the picked ones went on `:root` alone (components/shell/theme-styles.tsx), so they lost too.
+  They now go on `html:root, html.dark`, after encore.css, and win; saved on the profile as before (0.2.355's
+  tv_web_prefs: accentColor, backgroundColor). In Encore the Default preset and the pickers start from Encore's own
+  coral on near-black (`DEFAULT_ACCENT`/`DEFAULT_BACKGROUND` in app/settings/theme.tsx), not AIOStreams' violet on
+  #070707. Tested by hand in a browser: every preset now changes the accent, background and page; Ocean holds on Home,
+  after a reload and on another device; Glass surface (solid, frosted, liquid on a phone's bars), Glass panels,
+  artwork behind title pages and Custom CSS already worked. Test: "the new look's Theme" (Default is Encore's own,
+  Ocean's accent and background are the page's, Default takes it away again).
 
 ## 2026-12-13 from 14:10 CST: a 4-hour /solo stretch (5): the new look built on GitHub, then the gaps
 
@@ -973,6 +1076,18 @@
 - **0.2.351:** the new look as a screen in a browser reports what a phone put on (video, where, playing, volume) and its remote's Pause, Play, jumps and volume work the player's video (fork `lib/encore/screen.ts`).
 - **0.2.352:** a phone's Next and Previous on the new look in a browser are its player's own: a playlist's, an episode's, a YouTube video's Up next (fork `lib/encore/screen.ts`, `pressPlaying`).
 - **0.2.353:** For you for movies and shows is a Home row in both looks, right after Your list (the owner's s3; Edit Home moves or hides it).
+- **0.2.365:** (built as 0.2.354) Server stats shows your Zilean beside the public one (the same 4 searches every 6 hours, Check now) and says when yours has caught up; its address is in Profiles & server → Zilean (the owner's i3).
+- **0.2.365:** (built as 0.2.355) the new look's settings that follow you (Next episode's countdown, the subtitles' look and the rest) are kept on your profile, the same on every device (the owner's s2, part 1).
+- **0.2.365:** (built as 0.2.356) Next episode after is one setting for both looks: the new look's Countdown is today's 10, 30 or 60 seconds, changed in either (the owner's s2).
+- **0.2.365:** (built as 0.2.357) your phone's Play of the video a browser showing the new look already plays starts it again from the phone's time, as today's page.
+- **0.2.365:** (built as 0.2.358) the new look's Countdown has today's Wait for me, so all of Next episode after's choices are one setting for both looks (the owner's s2).
+- **0.2.365:** (built as 0.2.359) your phone's remote lists and picks the sound tracks and subtitles of what the new look plays in a browser, as with the TV app.
+- **0.2.365:** (built as 0.2.360) the new look has today's PIN lock (in use keeps it open, out of sight locks it, its number pad there), where a lock went to today's page and could come while in use.
+- **0.2.365:** (built as 0.2.361) the new look has today's sleep timer (its player's Sleep timer menu and your phone's), in a browser.
+- **0.2.365:** (built as 0.2.362) the new look, as a screen, goes back to what was on when your phone stops casting, your phone's Audio and Subtitles open its menus, and your phone sees what it plays (in a browser).
+- **0.2.365:** (built as 0.2.363) the new look's Play on puts a title on one of your screens (your TV), as today's Cast to a screen.
+- **0.2.365:** (built as 0.2.364) the checks clean up their temporary folders when they pass (your t1).
+- **0.2.365:** the new look's Theme colours (presets, Accent, Background) take effect; Default is Encore's own coral.
 - **Where it stands (20:05, the end of the stretch):** released 0.2.161 – 0.2.174 (apps 1.0.187 – 1.0.189), each after a
   full local cycle (0.2.174: pytest 174, every suite, 711 page checks). Held: Xtream movies and series (main checkout,
   `roadie/still-watching-and-more`, until the owner has tried the new guide). Not tried on the box: the remote's arrows

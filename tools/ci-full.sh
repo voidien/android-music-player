@@ -27,6 +27,13 @@ export FONTCONFIG_FILE=${FONTCONFIG_FILE:-$ROOT/tools/ci-fonts.conf}   # CI's lo
 [ "$TAG" = gh ] && export SIDE_BY_SIDE=${SIDE_BY_SIDE:-$LOG/side-by-side}
 NEED=${ENCORE_CI_NEED_GB:-6}
 LOW=${ENCORE_CI_LOW_GB:-5}
+# every check's temporary folders (servers' data, clips, browsers' profiles) in one folder for this run (the owner's
+# t1, 2026-12-15): taken away when the run is green, kept to look at when it isn't (said on stderr, so the last line
+# stays the verdict)
+RUNTMP=$(mktemp -d "${TMPDIR:-/tmp}/encore-ci-run-XXXXXX") || exit 1
+export TMPDIR=$RUNTMP
+GREEN=0
+trap 'if [ "$GREEN" = 1 ]; then rm -rf "$RUNTMP"; else echo "(its temporary folders are kept in $RUNTMP)" >&2; fi' EXIT
 cd "$ROOT" || exit 1
 
 free_gb() { awk '/^MemAvailable/ { printf "%d", $2 / 1048576 }' /proc/meminfo; }
@@ -109,6 +116,7 @@ if [ $rc = 0 ] && grep -q "ALL TV WEB TESTS PASSED" "$LOG/tv_web_test.log"; then
   echo "tv_web_test ok: $(grep -c '✓' "$LOG/tv_web_test.log") checks${FIRST:+ (the second time: flaky the first, $FIRST)}"
   git -C "$ROOT" rev-parse "HEAD^{tree}" > "$LOG/green"   # (what tools/release.sh asks for: this tree passed)
   [ -z "$(git -C "$ROOT" status --short)" ] || { echo "(the tree had changes not committed: not marked green)"; rm -f "$LOG/green"; }
+  GREEN=1
   echo "CYCLE GREEN"
 elif [ $rc = 2 ]; then echo "tv_web_test NOT RUN (memory)"; echo "CYCLE FAILED"; exit 1
 else

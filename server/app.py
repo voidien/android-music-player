@@ -54,13 +54,14 @@ import record  # noqa: E402
 import problems  # noqa: E402
 import cathealth  # noqa: E402
 import aioreleases  # noqa: E402
+import zilean  # noqa: E402
 import addons  # noqa: E402
 import anilist  # noqa: E402
 import settings  # noqa: E402
 import tmdb  # noqa: E402
 import trakt  # noqa: E402
 
-APP_VERSION = "0.2.353"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
+APP_VERSION = "0.2.365"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
 
 # ---------------------------------------------------------------- config
 DATA_DIR = os.path.abspath(os.environ.get("DATA_DIR", "./data"))
@@ -133,6 +134,7 @@ def apply_settings():
     trakt.CLIENT_ID, trakt.CLIENT_SECRET, trakt.REDIRECT = v["trakt_client_id"], v["trakt_client_secret"], v["trakt_redirect_url"]
     anilist.CLIENT_ID, anilist.CLIENT_SECRET, anilist.REDIRECT = v["anilist_client_id"], v["anilist_client_secret"], v["anilist_redirect_url"]
     addons.ALLOW, addons.META_FALLBACK, addons.OPENSUBS = tuple(v["addon_hosts"]), v["addon_meta_url"], v["opensubtitles_url"]
+    zilean.URL, zilean.PUBLIC_URL = v["zilean_url"], v["zilean_public_url"]
     global TRUSTED_PROXIES
     TRUSTED_PROXIES = tuple(ipaddress.ip_network(x) for x in v["trusted_proxies"])
     return v
@@ -1304,7 +1306,7 @@ def source_archive():
     return buf.getvalue()
 
 
-class Handler(tv.TVRoutes, pinlock.PinRoutes, kids.KidsRoutes, devices.DeviceRoutes, debrid.DebridRoutes, stats.StatsRoutes, recap.RecapRoutes, borrow.BorrowRoutes, webaudio.SoundRoutes, livetv.LiveRoutes, record.RecordRoutes, problems.ProblemRoutes, cathealth.CatalogHealthRoutes, aioreleases.UpstreamRoutes, BaseHTTPRequestHandler):
+class Handler(tv.TVRoutes, pinlock.PinRoutes, kids.KidsRoutes, devices.DeviceRoutes, debrid.DebridRoutes, stats.StatsRoutes, recap.RecapRoutes, borrow.BorrowRoutes, webaudio.SoundRoutes, livetv.LiveRoutes, record.RecordRoutes, problems.ProblemRoutes, cathealth.CatalogHealthRoutes, aioreleases.UpstreamRoutes, zilean.ZileanRoutes, BaseHTTPRequestHandler):
     site = "music"   # TVSiteHandler (Encore TV's own address) says "tv"
     server_version = "Encore"
     sys_version = ""
@@ -1994,6 +1996,16 @@ class Handler(tv.TVRoutes, pinlock.PinRoutes, kids.KidsRoutes, devices.DeviceRou
             if isinstance(w, bool) or w not in (0, 10, 30, 60):
                 raise ValueError("tv_next_wait: 0, 10, 30 or 60")
             patch["tv_next_wait"] = w
+        if "tv_web_prefs" in body:   # Encore TV's new look: its settings that follow you (the fork's lib/settings/store.ts
+            # "synced": Next episode's countdown, the subtitles' look, ...), kept on the profile for every device (the owner's s2)
+            prefs = body["tv_web_prefs"]
+            if not isinstance(prefs, dict):
+                raise ValueError("tv_web_prefs: a map of names to texts")
+            clean = {k: v for k, v in prefs.items() if isinstance(k, str) and isinstance(v, str)
+                     and re.match(r"^[A-Za-z0-9_.:-]{1,80}$", k) and len(v) <= 4000}
+            if len(clean) > 300 or len(json.dumps(clean)) > 64000:
+                raise ValueError("tv_web_prefs: too many or too long")
+            patch["tv_web_prefs"] = clean
         if "anime_skip" in body:   # Encore TV's anime: Skip intro / recap / credits (aniskip.py)
             patch["anime_skip"] = aniskip.clean_settings(body["anime_skip"])
         if "show_skip" in body:   # ...and regular shows' (introdb.py)
@@ -2894,6 +2906,7 @@ record.setup(sys.modules[__name__])
 problems.setup(sys.modules[__name__])
 cathealth.setup(sys.modules[__name__])
 aioreleases.setup(sys.modules[__name__])
+zilean.setup(sys.modules[__name__])
 A = True  # admin-only route
 # requests that aren't "how long a page waited": streams, files, pictures, apps, listening for screens (Server stats → Speed)
 UNTIMED = ("/api/img", "/api/stream/", "/api/file/", "/api/cast/", "/api/speedtest", "/api/android/", "/api/admin/update",
@@ -2988,7 +3001,7 @@ ROUTES = [(m, re.compile(p), fn, admin) for m, p, fn, admin in [
     ("GET", r"^/api/admin/storage$", Handler.api_admin_storage, A),
     ("DELETE", r"^/api/admin/errors$", Handler.api_admin_errors_clear, A),
     ("POST", r"^/api/errors$", Handler.api_client_error, False),
-] + tv.ROUTES + pinlock.ROUTES + kids.ROUTES + devices.ROUTES + debrid.ROUTES + stats.ROUTES + recap.ROUTES + borrow.ROUTES + webaudio.ROUTES + livetv.ROUTES + record.ROUTES + problems.ROUTES + cathealth.ROUTES + aioreleases.ROUTES]
+] + tv.ROUTES + pinlock.ROUTES + kids.ROUTES + devices.ROUTES + debrid.ROUTES + stats.ROUTES + recap.ROUTES + borrow.ROUTES + webaudio.ROUTES + livetv.ROUTES + record.ROUTES + problems.ROUTES + cathealth.ROUTES + aioreleases.ROUTES + zilean.ROUTES]
 
 
 class BoundedServer(ThreadingHTTPServer):

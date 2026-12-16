@@ -1,5 +1,26 @@
 [
  {
+  "version": "0.2.365",
+  "date": "2026-12-15",
+  "title": "Twelve steps in one release (0.2.354 to 0.2.365), the themes fixed among them",
+  "notes": [
+   "Server stats: your Zilean beside the public one, and when yours has caught up",
+   "The new look's settings are your profile's, on every device",
+   "Next episode after: one setting for today's page and the new look",
+   "Play from your phone, of what a browser already plays in the new look: starts it again from your phone's time",
+   "Next episode after's Wait for me in the new look",
+   "Audio and Subtitles from your phone, for the new look in a browser",
+   "The PIN lock in the new look: the number pad there, and it knows you're using it",
+   "The sleep timer in the new look",
+   "Casting ended: back to what was on, in the new look",
+   "Your phone's Audio and Subtitles open the new look's menus",
+   "Your phone's remote sees what the new look plays, whoever started it",
+   "Play on a screen, in the new look",
+   "The checks clean up their temporary folders",
+   "The new look's Theme colours take effect"
+  ]
+ },
+ {
   "version": "0.2.353",
   "date": "2026-12-15",
   "title": "For you for movies and shows is a row on Home, in both looks",
@@ -353,15 +374,6 @@
   "notes": [
    "The new look: a YouTube playlist's Play all, its videos in order",
    "The new look: a YouTube video's menu has Go to channel, Not interested and Don't recommend, with Undo"
-  ]
- },
- {
-  "version": "0.2.310",
-  "date": "2026-12-13",
-  "title": "A YouTube video's page in the new look gets Subscribe, Share, and clickable times and links",
-  "notes": [
-   "A YouTube video's page in the new look: Subscribe and Share, as today's watch page",
-   "A video's description in the new look: its times play from there, its links open"
   ]
  }
 ]

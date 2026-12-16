@@ -5,7 +5,7 @@
 //                                      Encore TV's site 8294, media 9296)
 // Test clips are AV1 + Opus: Playwright's Chromium had no H.264 until 1.65 (real Chrome has H.264 and AAC).
 import { spawn, execFileSync } from "node:child_process";
-import { mkdtempSync, copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -2967,6 +2967,13 @@ try {
           const moved = await seen((n) => n.video?.id === "mmmmmmmmmm1" && n.pos >= 2.9 && n.pos < 3.5);
           const v3 = await vid();
           ok(moved && moved.pos >= 2.9 && moved.pos < 3.5 && v3 && Math.abs(v3.t - 3) < 0.3, `the new look ${where}: the phone's jump moves its player (${JSON.stringify(moved)?.slice(-60)}, ${JSON.stringify(v3)})`);
+          // (0.2.357) a phone's Play of what already plays there starts it again from the phone's time, as today's page
+          // (its page's address was the same, so nothing happened and it played on to its end)
+          await cmd({ cmd: "play", video: { id: "mmmmmmmmmm1", title: "Old Muxed Video", type: "video", channel: { name: "Fake Channel", id: CH } }, at: 1 });
+          const again = await np.waitForFunction(() => [...document.querySelectorAll("video")].some((v) => (v.currentSrc || v.src) && !v.paused && v.currentTime >= 0.9 && v.currentTime < 2.5),
+            null, { timeout: 10000, polling: 50 }).then(() => true, () => false);
+          ok(again && /^#\/play\/video:mmmmmmmmmm1\b/.test(decodeURIComponent(await np.evaluate(() => location.hash))),
+            `the new look ${where}: a phone's Play of the video playing there plays it again from the phone's time (${JSON.stringify(await vid())})`);
           // (0.2.352) the remote's Next is the player's own: this video's Up next (Second Video: First Video is watched)
           await cmd({ cmd: "next" });
           ok(await np.waitForFunction(() => /^#\/play\/video:vvvvvvvvvv2\b/.test(decodeURIComponent(location.hash)), null, { timeout: 15000 }).then(() => true, () => false),
@@ -2974,6 +2981,79 @@ try {
           await cmd({ cmd: "stop" });
           ok(await np.waitForFunction(() => !/^#\/play\//.test(location.hash), null, { timeout: 15000 }).then(() => true, () => false),
             `the new look ${where}: a phone's Stop leaves the player (${await np.evaluate(() => location.hash)})`);
+          // (0.2.359) a movie there: the phone's remote lists its subtitles (and sound tracks) and picks one there, as with
+          // the TV app (the screen's state: tracks)
+          await cmd({ cmd: "play", video: { type: "addon", id: "a:movie:tt0000001", item: "tt0000001", kind: "movie", title: "Test Movie" }, at: 0 });
+          const listed = await seen((n) => n.video?.id === "a:movie:tt0000001" && n.tracks?.text?.length > 0, 30000);
+          ok(listed?.tracks?.text?.length > 0 && Array.isArray(listed.tracks.audio),
+            `the new look ${where}: the phone's remote has a movie's subtitles to pick from (${JSON.stringify(listed?.tracks)?.slice(0, 200)})`);
+          if (listed?.tracks?.text?.length) {
+            const want = listed.tracks.textOff ? 0 : -1;
+            await cmd({ cmd: "tracks", kind: "text", pick: want });
+            const picked = await seen((n) => want === -1 ? n.tracks?.textOff === true : n.tracks?.text?.[0]?.on === true && !n.tracks.textOff);
+            ok(want === -1 ? picked?.tracks?.textOff === true : picked?.tracks?.text?.[0]?.on === true,
+              `the new look ${where}: subtitles picked on the phone are on there (${want === -1 ? "off" : listed.tracks.text[0].label}: ${JSON.stringify(picked?.tracks)?.slice(0, 200)})`);
+            // (0.2.362) the remote's Subtitles with no pick opens the player's own menu there, as today's page
+            await cmd({ cmd: "tracks", kind: "text" });
+            ok(await np.waitForFunction(() => [...document.querySelectorAll("[role=menu]")].some((m) => m.offsetParent !== null && /Off/.test(m.textContent)), null, { timeout: 8000 }).then(() => true, () => false),
+              `the new look ${where}: the phone's Subtitles opens the player's own Subtitles menu there`);
+            await np.keyboard.press("Escape");
+          }
+          // (0.2.361) the sleep timer there, from the phone (and the player's own Sleep timer menu): 15 minutes is told
+          // back; at the end of this one, it pauses on a black screen when the movie ends, and a button brings it back
+          await cmd({ cmd: "sleep", value: "15" });
+          const sl = await seen((n) => n.sleep?.mode === "time", 8000);
+          ok(sl?.sleep?.left > 880 && sl.sleep.left <= 900, `the new look ${where}: the phone's Sleep timer, 15 minutes, told back (${JSON.stringify(sl?.sleep)})`);
+          ok(await np.locator("[data-name=sleep]").count() > 0, `the new look ${where}: the player has a Sleep timer menu`);
+          await cmd({ cmd: "sleep", value: "end" });
+          const dark = await np.waitForSelector("[data-ui=sleep-dark]", { timeout: 30000 }).then(() => true, () => false);
+          const vNow = await vid();
+          ok(dark && (!vNow || vNow.p), `the new look ${where}: Sleep at the end of this one: it ends paused on a black screen (${JSON.stringify(vNow)}, ${decodeURIComponent(await np.evaluate(() => location.hash))})`);
+          await np.keyboard.press("Enter");
+          ok(await np.waitForFunction(() => !document.querySelector("[data-ui=sleep-dark]"), null, { timeout: 5000 }).then(() => true, () => false),
+            `the new look ${where}: …and a button brings the screen back`);
+          await cmd({ cmd: "stop" });
+          await np.waitForFunction(() => !/^#\/play\//.test(location.hash), null, { timeout: 15000 }).catch(() => {});
+          // (0.2.362) a phone's Hold, then its Play of something else: its Stop puts back what was on, where it was and
+          // paused as it was, as today's page ("Casting ended: back to what was on"); a Stop after that leaves the player
+          await cmd({ cmd: "play", video: { id: "mmmmmmmmmm1", title: "Old Muxed Video", type: "video", channel: { name: "Fake Channel", id: CH } }, at: 2 });
+          await np.waitForFunction(() => [...document.querySelectorAll("video")].some((v) => (v.currentSrc || v.src) && !v.paused && v.currentTime > 2.2), null, { timeout: 20000 }).catch(() => {});
+          await cmd({ cmd: "pause" });
+          await np.waitForFunction(() => [...document.querySelectorAll("video")].some((v) => (v.currentSrc || v.src) && v.paused), null, { timeout: 10000 }).catch(() => {});
+          const was = await vid();
+          await cmd({ cmd: "hold" });
+          await cmd({ cmd: "play", video: { id: "vvvvvvvvvv2", title: "Second Video", type: "video", channel: { name: "Fake Channel", id: CH } }, at: 0 });
+          const other = await np.waitForFunction(() => /^#\/play\/video:vvvvvvvvvv2\b/.test(decodeURIComponent(location.hash))
+            && [...document.querySelectorAll("video")].some((v) => (v.currentSrc || v.src) && !v.paused), null, { timeout: 20000 }).then(() => true, () => false);
+          await cmd({ cmd: "stop" });
+          const back = await np.waitForFunction(() => /^#\/play\/video:mmmmmmmmmm1\b/.test(decodeURIComponent(location.hash)), null, { timeout: 15000 }).then(() => true, () => false);
+          await np.waitForTimeout(2500);
+          const vBack = await vid();
+          ok(other && back && was && vBack?.p === true && Math.abs(vBack.t - Math.floor(was.t)) < 1.5,
+            `the new look ${where}: a phone's Stop puts back what was on before it, where it was, paused (${JSON.stringify(was)} → ${JSON.stringify(vBack)}, ${decodeURIComponent(await np.evaluate(() => location.hash))})`);
+          ok(/back to what was on/.test(await np.locator("[data-sonner-toaster]").innerText().catch(() => "")), `the new look ${where}: …and says Casting ended: back to what was on`);
+          await cmd({ cmd: "stop" });
+          ok(await np.waitForFunction(() => !/^#\/play\//.test(location.hash), null, { timeout: 15000 }).then(() => true, () => false),
+            `the new look ${where}: …and a Stop after that leaves the player (${await np.evaluate(() => location.hash)})`);
+          // (0.2.362) what plays there though no phone put it on: a phone's remote opened on it (its hello) sees it, as
+          // today's page tells it
+          await np.goto(BASE + "/next/#/play/video:mmmmmmmmmm1");
+          await np.waitForFunction(() => [...document.querySelectorAll("video")].some((v) => (v.currentSrc || v.src) && !v.paused), null, { timeout: 20000 }).catch(() => {});
+          await cmd({ cmd: "hello" });
+          const own = await seen((n) => n.video?.id === "mmmmmmmmmm1", 8000);
+          ok(own?.video?.title === "Old Muxed Video", `the new look ${where}: a phone's remote sees what plays there though it didn't put it on (${JSON.stringify(own)?.slice(0, 160)})`);
+          await cmd({ cmd: "stop" });
+          await np.waitForFunction(() => !/^#\/play\//.test(location.hash), null, { timeout: 15000 }).catch(() => {});
+          // (0.2.363) the new look casts too: a title's Play on lists the profile's screens, and the one picked plays it
+          // (as today's Cast to a screen, then the title); its remote opens
+          await page.goto(BASE + "/next/#/item/movie:tt0000001");
+          await page.locator("[data-ui=item-action][data-name=play-on]").first().click({ timeout: 20000 });
+          await page.locator("[data-ui=dialog][data-name=screens] [data-ui=screen]", { hasText: "New look screen" }).first().click({ timeout: 15000 });
+          ok(await np.waitForFunction(() => /^#\/play\/movie:tt0000001\b/.test(decodeURIComponent(location.hash)), null, { timeout: 20000 }).then(() => true, () => false),
+            `the new look ${where}: a title's Play on, from the new look on another device, plays it here (${decodeURIComponent(await np.evaluate(() => location.hash))})`);
+          await page.keyboard.press("Escape");
+          await cmd({ cmd: "stop" });
+          await np.waitForFunction(() => !/^#\/play\//.test(location.hash), null, { timeout: 15000 }).catch(() => {});
         } else {
           const handed = await np.waitForFunction(() => location.pathname === "/" && location.hash === "#/watch/vvvvvvvvvv1"
             && window.__fake?.log.some((l) => l[0] === "play" && l[1].id === "vvvvvvvvvv1" && l[1].startMs === 5000), null, { timeout: 20000 }).then(() => true, () => false);
@@ -3314,6 +3394,64 @@ try {
       for (const id of [1003, 1006]) await post(had[id] ? { id, status: had[id].status, score: had[id].score || 0 } : { id, remove: true });
       await page.goto(BASE + "/next/#/discover/view:anime:all");
     }
+    // (0.2.355, the owner's s2) the new look's settings that follow you (Next episode's countdown, the subtitles' look,
+    // ...) are the profile's, on every device: kept on the server (settings tv_web_prefs), not only on the device;
+    // (0.2.356) its countdown is today's Next episode after (tv_next_wait)
+    {
+      const prior = (await page.evaluate(() => fetch("/api/me").then((r) => r.json()))).settings?.tv_web_prefs || {};
+      const setPrefs = (p) => page.evaluate((p) => fetch("/api/me/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tv_web_prefs: p }) }).then((r) => r.status), p);
+      const setWait = (w) => page.evaluate((w) => fetch("/api/me/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tv_next_wait: w }) }).then((r) => r.status), w);
+      ok(await setPrefs({ ...prior, saved: "1", subtitleSize: "large" }) === 200 && await setPrefs("x") === 400 && await setPrefs({ ...prior, saved: "1", subtitleSize: "large" }) === 200,
+        "the new look's settings: the profile keeps them (a map of names to texts only)");
+      // (0.2.356) Next episode's countdown is today's Next episode after: 60 s set there
+      await setWait(60);
+      const { cookies } = await page.context().storageState();
+      const other = await browser.newContext({ storageState: { cookies, origins: [] } });   // (another device: signed in, nothing kept)
+      const op = await other.newPage();
+      await op.goto(BASE + "/next/#/settings?tab=playback");
+      const seen = await waitFor(op, () => { const k = Object.keys(localStorage).find((x) => x.startsWith("aiostreams-web-prefs:"));
+        const d = k && JSON.parse(localStorage.getItem(k) || "null"); return d?.nextCountdown === "60" && d; }, null, { timeout: 20000 });
+      ok(seen.subtitleSize === "large", "the new look's settings: another device has the profile's (large subtitles; Countdown 60 s, today's Next episode after)");
+      // a change there is the profile's too
+      const cdId = await waitFor(op, () => [...document.querySelectorAll("label")].find((l) => l.textContent.trim() === "Countdown")?.htmlFor);
+      await op.locator(`[id="${cdId}"]`).click({ timeout: 15000 });
+      await op.getByRole("option", { name: "10 seconds" }).click();
+      const saved = await waitFor(page, () => fetch("/api/me").then((r) => r.json()).then((d) => d.settings?.tv_web_prefs?.nextCountdown === "10" && d.settings), null, { timeout: 15000 });
+      ok(saved.tv_web_prefs.subtitleSize === "large" && saved.tv_next_wait === 10,
+        "the new look's settings: changed on that device, kept on the profile, today's Next episode after too (Countdown 10 s)");
+      // (0.2.358) …and today's Wait for me (0) is one of its choices too
+      await op.locator(`[id="${cdId}"]`).click({ timeout: 15000 });
+      await op.getByRole("option", { name: "Wait for me" }).click();
+      ok(await waitFor(page, () => fetch("/api/me").then((r) => r.json()).then((d) => d.settings?.tv_next_wait === 0), null, { timeout: 15000 }).then(() => true, () => false),
+        "the new look's settings: Countdown's Wait for me is today's Next episode after's");
+      await other.close();
+      await setPrefs(prior);
+      await setWait(30);
+    }
+    // (0.2.365) the Theme page's colours take effect: a preset's accent and background are the page's, over Encore's own
+    // (encore.css, `html:root, html.dark`, which beat the theme's `:root` alone, so a preset changed only the greys);
+    // Default is Encore's own coral on near-black, and picking it takes the theme away
+    {
+      await page.goto(BASE + "/next/#/settings?tab=theme");
+      await page.waitForSelector("[data-ui=theme-preset]", { timeout: 30000 });
+      const colours = () => page.evaluate(() => { const cs = getComputedStyle(document.documentElement);
+        return { brand: cs.getPropertyValue("--color-brand-500").trim(), bg: cs.getPropertyValue("--background").trim(), page: cs.backgroundColor,
+          theme: !!document.querySelector("style[data-ui=theme-colors]"),
+          picked: [...document.querySelectorAll("[data-ui=theme-preset][aria-pressed=true]")].map((b) => b.textContent.trim()).join() }; });
+      const before = await colours();
+      ok(before.brand === "255 77 90" && before.bg === "#0f0f10" && before.picked === "Default",
+        `the new look's Theme: none picked is Encore's own colours, and Default says so (${JSON.stringify(before)})`);
+      await page.locator("[data-ui=theme-preset]", { hasText: "Ocean" }).click();
+      const ocean = await waitFor(page, () => { const cs = getComputedStyle(document.documentElement);
+        return cs.getPropertyValue("--color-brand-500").trim() === "26 114 168" && { bg: cs.getPropertyValue("--background").trim(), page: cs.backgroundColor }; }, null, { timeout: 10000 })
+        .catch(async () => colours());
+      ok(ocean.bg === "#050a0d" && ocean.page === "rgb(5, 10, 13)", `the new look's Theme: a preset's accent and background are the page's (Ocean: ${JSON.stringify(ocean)})`);
+      await page.locator("[data-ui=theme-preset]", { hasText: "Default" }).click();
+      const back = await waitFor(page, () => getComputedStyle(document.documentElement).getPropertyValue("--color-brand-500").trim() === "255 77 90", null, { timeout: 10000 })
+        .then(() => colours(), () => colours());
+      ok(back.brand === "255 77 90" && back.bg === "#0f0f10" && !back.theme, `the new look's Theme: Default goes back to Encore's own (${JSON.stringify(back)})`);
+      await noError("the Theme page's colours");
+    }
     // (0.2.340) For you for movies and shows, as today's Watch → For you: Your list's filter, what it's from, Refresh,
     // why each was picked under its card
     {
@@ -3639,9 +3777,9 @@ try {
       && document.querySelectorAll("[data-ui=stats-part][data-name=bandwidth] [data-ui=stat]").length === 4
       && !document.querySelector("[data-ui=server-stats] [data-ui=stats-part] .animate-pulse"), null, { timeout: 20000 });
     const statParts = await page.$$eval("[data-ui=stats-part]", (p) => p.map((x) => x.dataset.name).join());
-    ok(statParts === "health,wrong,catalogs,aiostreams,fixes,bandwidth,speed,errors" && /Up for/.test(await page.locator("[data-ui=stats-part][data-name=health]").innerText())
+    ok(statParts === "health,wrong,catalogs,aiostreams,zilean,fixes,bandwidth,speed,errors" && /Up for/.test(await page.locator("[data-ui=stats-part][data-name=health]").innerText())
       && /Last 7 days/.test(await page.locator("[data-ui=stats-part][data-name=bandwidth]").innerText()),
-      "the new look's Server stats: Health, What went wrong, Addon rows, AIOStreams, Put right by itself, Bandwidth, Speed and the server's errors (" + statParts + ")");
+      "the new look's Server stats: Health, What went wrong, Addon rows, AIOStreams, Zilean, Put right by itself, Bandwidth, Speed and the server's errors (" + statParts + ")");
     // (0.2.298, the owner's a2/a9) its AIOStreams part: Check now reads mock_media.py's pretend GitHub
     const aioPart = page.locator("[data-ui=stats-part][data-name=aiostreams]");
     await aioPart.locator("[data-name=aio-check]").click();
@@ -3650,6 +3788,19 @@ try {
     ok(/Security/.test(aioNew) && /debrid: close a security hole/.test(aioNew) && /on v2\.\d+\.\d+/.test(aioNew) && !/nightly|smart-tv/.test(aioNew)
       && !(await aioPart.locator('[data-aio-tag="v1.0.0"]').count()),
       "the new look's Server stats: AIOStreams, their releases since our copies, a security fix marked, no nightlies, their apps' or older ones (" + aioNew.slice(0, 200) + ")");
+    // (0.2.354, the owner's i3) its Zilean part: yours beside the public one (mock_media.py's two fake Zileans, set on
+    // today's Server stats test below... or here first: whichever runs first sets them)
+    {
+      const setZ = (body) => page.evaluate((b) => fetch("/api/admin/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) }).then((r) => r.status), body);
+      ok(await setZ({ zilean_url: `http://127.0.0.1:${MEDIA}/zilean/ours`, zilean_public_url: `http://127.0.0.1:${MEDIA}/zilean/public` }) === 200, "Server settings: Zilean's addresses saved");
+      await page.reload();
+      const zPart = page.locator("[data-ui=stats-part][data-name=zilean]");
+      await zPart.locator("[data-name=zilean-check]").click({ timeout: 20000 });
+      await zPart.locator('[data-zl="Frieren"]').waitFor({ timeout: 30000 });
+      const zSays = (await zPart.innerText()).replace(/\s+/g, " ");
+      ok(/matches the public one on 3 of 4 searches: not yet/.test(zSays) && /Frieren 0 21 21 fewer/.test(zSays) && /Breaking Bad 100 100 ✓/.test(zSays),
+        "the new look's Server stats: Zilean, yours beside the public one, search by search, not yet (" + zSays.slice(0, 220) + ")");
+    }
     ok(await page.locator("[data-ui=stats-part][data-name=speed] [data-ui=speed-row]").count() > 0,
       "the new look's Server stats: Speed, how long things took");
     await noError("Server stats");
@@ -3867,6 +4018,25 @@ try {
       await pinCard.getByRole("button", { name: "Set PIN" }).click();
       await waitFor(page, () => fetch("/api/lock/state").then((r) => r.json()).then((d) => d.pin === true));
       ok(true, "the new look's Account: PIN lock sets the profile's PIN");
+      // (0.2.360) a locked session in the new look: today's number pad there (it went to today's page before), and the
+      // right PIN carries on in the new look
+      await page.evaluate(() => fetch("/api/lock/now", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }));
+      await page.goto("about:blank");
+      await page.goto(BASE + "/next/#/settings?tab=account");
+      const padHere = await page.waitForSelector("#pinlock .pl-pad", { timeout: 20000 }).then(() => true, () => false);
+      ok(padHere && new URL(page.url()).pathname.startsWith("/next/"), `the new look, locked: the PIN lock's number pad, in the new look (${page.url()})`);
+      await page.keyboard.press("ArrowRight");   // (a remote's arrows move on its pad)
+      ok(await page.evaluate(() => document.activeElement?.dataset?.k === "2"), "the new look, locked: a remote's arrows move on the number pad");
+      await page.keyboard.type("8642"); await page.click('#pinlock [data-k="ok"]');
+      await page.waitForFunction(() => !document.querySelector("#pinlock"), null, { timeout: 15000 });
+      await pinCard.waitFor({ timeout: 20000 });
+      ok(new URL(page.url()).pathname.startsWith("/next/") && !(await page.evaluate(() => fetch("/api/lock/state").then((r) => r.json()))).locked,
+        "the new look, locked: the right PIN unlocks, and the new look carries on");
+      await page.evaluate(() => { Object.defineProperty(document, "hidden", { value: true, configurable: true }); document.dispatchEvent(new Event("visibilitychange")); });
+      ok(await waitFor(page, async () => (await (await fetch("/api/lock/state")).json()).locked === true, null, { timeout: 5000 }).then(() => true, () => false),
+        "the new look: out of sight with nothing playing, it locks, as today's page");
+      await page.evaluate(() => { delete document.hidden; });
+      await page.evaluate(() => fetch("/api/lock/unlock", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ pin: "8642" }) }));   // (no page left while it has a PIN: that locks it)
       await pinCard.getByRole("button", { name: "Remove" }).waitFor({ timeout: 15000 });
       if (await pinCard.getByLabel("Current PIN").count()) await pinCard.getByLabel("Current PIN").fill("8642");
       await pinCard.getByRole("button", { name: "Remove" }).click();
@@ -4789,6 +4959,14 @@ try {
   const aioSays = (await page.textContent("#ss-aio")).replace(/\s+/g, " ");
   ok(/v99\.1\.0/.test(aioSays) && /Security/.test(aioSays) && /debrid: close a security hole/.test(aioSays) && !/nightly|smart-tv|https?:/.test(aioSays),
     "Server stats: AIOStreams, their releases since our forks', a security fix marked, no nightlies or their apps' (" + aioSays.slice(0, 200) + ")");
+  // (0.2.354, the owner's i3) Zilean: yours beside the public one (mock_media.py's two fake Zileans: yours has no Frieren yet)
+  await page.evaluate((m) => fetch("/api/admin/settings", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ zilean_url: `http://127.0.0.1:${m}/zilean/ours`, zilean_public_url: `http://127.0.0.1:${m}/zilean/public` }) }), MEDIA);
+  await page.click("#zl-check");
+  await page.waitForSelector('#ss-zilean [data-zl="Frieren"]', { timeout: 30000 });
+  const zlSays = (await page.textContent("#ss-zilean")).replace(/\s+/g, " ");
+  ok(/matches the public one on 3 of 4 searches: not yet/.test(zlSays) && /Frieren\s*0\s*21\s*21 fewer/.test(zlSays) && /Breaking Bad\s*100\s*100\s*✓/.test(zlSays),
+    "Server stats: Zilean, yours beside the public one, search by search, not yet (" + zlSays.slice(0, 220) + ")");
   await page.waitForSelector("#ss-fixes .fix-row");
   const fixSays = (await page.textContent("#ss-fixes")).replace(/\s+/g, " ");
   ok(/The Middle · Season 3/.test(fixSays) && /Numbered one lower from E2: its file E1 plays for E2/.test(fixSays) && /the season's versions/.test(fixSays),
@@ -6609,6 +6787,13 @@ try {
     await Promise.all([kp.waitForEvent("load", { timeout: 20000 }), kp.click(`${kleave} [data-k="ok"]`)]);   // (back to the adult: the page starts again)
     ok((await kp.evaluate(async () => (await (await fetch("/api/me")).json()).username)) === "viewer",
       "Leave the kids profile: the adult's PIN (a pad the remote can use) takes the device back");
+    // (0.2.360) the new look has today's PIN lock: a page left (a reload too) with nothing playing locks a profile with a
+    // PIN, so after each reload below its number pad takes the grown-up's PIN
+    const unlockPad = async () => {
+      if (!(await kp.waitForSelector("#pinlock .pl-pad", { timeout: 8000 }).then(() => true, () => false))) return;
+      for (const k of ["2", "4", "6", "8", "ok"]) await kp.click(`#pinlock [data-k="${k}"]`);
+      await kp.waitForFunction(() => !document.querySelector("#pinlock"), null, { timeout: 15000 });
+    };
     // (0.2.274) the grown-up's side in the new look: the asks bar on every page, Kids profiles in Settings → Account, Allow for kids
     const kasks = await kp.waitForSelector('[data-ui="kid-asks"]', { timeout: 30000 });
     ok(/15 more minutes/.test(await kasks.innerText()), "the new look: a kid's ask, in a bar at the bottom for its grown-up (" + (await kasks.innerText()).replace(/\s+/g, " ").slice(0, 60) + ")");
@@ -6617,6 +6802,7 @@ try {
     ok(true, "the asks bar: No answers it, and it goes");
     await kp.goto(BASE + "/next/#/settings?tab=account");
     await kp.reload();
+    await unlockPad();
     const kcard = '[data-ui="kids-profiles"] [data-kid][data-name="Kiddo"]';
     await kp.waitForSelector(kcard, { timeout: 20000 });
     ok(/said no/.test(await kp.locator('[data-ui="kids-asklist"]').innerText()), "the new look's Settings → Account: Kids profiles, with their asks and what was said");
@@ -6625,6 +6811,7 @@ try {
     ok(/Another/.test(await kp.locator(`${kcard} [data-ui="kid-activity"]`).innerText()), "Kids profiles: what Kiddo watched and searched this week");
     await kp.goto(BASE + "/next/#/item/movie:tt0000003");
     await kp.reload();
+    await unlockPad();
     await kp.click('button[data-name="allow-for-kids"]', { timeout: 20000 });
     await kp.click('[data-ui="dialog"][data-name="allow-for-kids"] button:has-text("Kiddo")');
     await kp.waitForFunction(() => /Kiddo can watch it now/.test(document.body.innerText), null, { timeout: 15000 });
@@ -6632,6 +6819,7 @@ try {
       "the new look's Allow for kids on a title's page: Kiddo can watch it");
     await kp.goto(BASE + "/next/#/settings?tab=account");
     await kp.reload();
+    await unlockPad();
     await kp.click(`${kcard} button[aria-label="Not allowed any more: Another Film"]`, { timeout: 20000 });
     await kp.waitForFunction(async () => !(await (await fetch("/api/kids")).json()).kids[0].allowed.length, null, { timeout: 15000, polling: 500 });
     ok(true, "Kids profiles: a title taken off what Kiddo is allowed");
@@ -7726,4 +7914,11 @@ try {
 } finally {
   await browser?.close();
   for (const p of procs) p.kill();
+  // (the owner's t1, 2026-12-15: a run that passed takes its folders away; a failed one keeps them, to look at)
+  if (!process.exitCode) {
+    await new Promise((r) => setTimeout(r, 1000));   // (the servers stopping)
+    for (const d of [clips, files, env.DATA_DIR]) {
+      try { rmSync(d, { recursive: true, force: true }); } catch { /* still in use: left */ }
+    }
+  }
 }
