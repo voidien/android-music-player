@@ -3331,6 +3331,32 @@ try {
           "cards:", JSON.stringify((await page.evaluate(`(${cards})(${JSON.stringify(Object.keys(why))})`).catch(() => [])).slice(0, 6))); throw e; });
       ok(shown[1] === why[shown[0]].why, `the new look's For you (movies and shows): ${from}, ${why[shown[0]].name} saying why (${shown[1]})`);
       await noError("For you for movies and shows");
+      // (0.2.353, the owner's s3) For you for movies and shows as a Home row in both looks, right after Your list (the
+      // usual rows; YouTube's For you stays its own row)
+      {
+        const key = `${first.kind}:${first.id}`;
+        await page.evaluate(() => fetch("/api/me/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tv_home: [] }) }));
+        await page.goto(BASE + "/next/#/");
+        await page.reload();
+        const nlRow = page.locator('[data-ui=home-rows] [data-row="titles-foryou"]');
+        await nlRow.waitFor({ state: "attached", timeout: 30000 });
+        await nlRow.scrollIntoViewIfNeeded();
+        const nl = await waitFor(page, (key) => { const r = document.querySelector('[data-ui=home-rows] [data-row="titles-foryou"]');
+          const ids = [...document.querySelectorAll("[data-ui=home-rows] [data-row]")].map((x) => x.dataset.row);
+          const card = [...(r?.querySelectorAll("a") || [])].some((a) => decodeURIComponent(a.getAttribute("href") || "").endsWith(key));
+          return card && { title: r.querySelector("[data-ui=media-row-title]")?.textContent.trim(), ids }; }, key, { timeout: 30000 });
+        ok(nl.title === "For you: movies and shows"
+          && (!nl.ids.includes("library") || nl.ids.indexOf("library") < nl.ids.indexOf("titles-foryou")),
+          `the new look's Home: For you for movies and shows is a row, ${first.name} in it, after Your list (${nl.ids.join(",")})`);
+        await noError("Home's For you for movies and shows");
+        await page.goto(BASE + "/#/");
+        const td = await waitFor(page, (key) => { const r = document.querySelector('#home-more [data-row="titlesForYou"]');
+          const card = [...(r?.querySelectorAll("a") || [])].some((a) => decodeURIComponent(a.getAttribute("href") || "").endsWith(key.replace(":", "/")));
+          const ids = [...document.querySelectorAll("#home-more [data-row]")].map((x) => x.dataset.row);
+          return card && { head: r.querySelector("h2")?.textContent, ids }; }, key, { timeout: 60000 });
+        ok(td.head === "For you: movies and shows" && td.ids.indexOf("titlesForYou") === td.ids.indexOf("library") + 1 && td.ids.includes("foryou"),
+          `today's Home: For you for movies and shows is a row, ${first.name} in it, right after Your list, YouTube's For you kept (${td.ids.join(",")})`);
+      }
       if (seeded) {
         await page.evaluate(() => fetch("/api/tv/positions/" + encodeURIComponent("a:movie:tt0000001"), { method: "DELETE" }));
         await j("/api/tv/addon/foryou?fresh=1");
