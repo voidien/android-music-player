@@ -460,6 +460,58 @@
   in `data-nav-start="card"`, and `startOf` (lib/input/focus.ts) takes the first mark with something to focus,
   skipping a row's heading (`data-nav-head`), so the first press lands on the first YouTube card. b3's mic key on the
   onn is checked on the box only with the owner. Check: tv_web_test "(0.2.379) … the remote in the new look on a TV".
+- **0.2.380 (the owner's c1 on the gaps page):** fork `encore-tv-ui-380`. The TV home screen's Play Next row:
+  lib/encore/play-next.ts (`notePlayNext`, fed by Continue watching's two asks: the addon's in router.ts
+  `continueAsked`, YouTube's in encore-rows.tsx `useYouTubeContinue`) sends today's list (`playNextRow`) to
+  `setWatchNext`; a card opens `#/next/play/<id>` when the app's player is on, which today's page passes on to
+  `/next/` (the first lines of web-tv/app.js), else today's links. This device's settings: lib/encore/device-settings.ts
+  (today's `DeviceSettings`, started by the layout once signed in, in the app): the same server record; the new look's
+  own device settings (`keptDeviceKeys` in lib/settings/store.ts, not `local` ones) as `tv.nl.<name>`, and its switch
+  (`tv.encore.newLook`, `tv.encore.next.appPlayer`); restored by name, so today's page (first after a reinstall)
+  restores them too, and it saves them (`encore.next.kept`). Sent every 30 s when changed. Check: tv_web_test
+  "(0.2.380) … Play Next row and this device's settings".
+- **0.2.381 (the owner's c2 on the gaps page):** fork `encore-tv-ui-381`. lib/encore/ready-early.ts, today's
+  `Titles.prefetch` and `Prefetch`: `readyVersions` (`POST /api/tv/addon/prefetch`, 3 at a time, each once in 10 min)
+  for Continue watching's first two (router.ts `continueAsked`) and a title page's Play target (header.tsx: the movie
+  or the show's next episode, `titleOf`); a YouTube video rested on (a TV's focus 900 ms, a mouse 450 ms) is looked
+  up ahead (`POST /api/tv/prefetch/<id>` with `browserCaps`), found from a card's `data-item` (WideCard `itemId`, set
+  by the YouTube rows) or a link to it. Check: tv_web_test "(0.2.381) … things got ready early".
+- **0.2.382 (the owner's c3 on the gaps page):** fork `encore-tv-ui-382`. lib/encore/live-remind.ts, today's
+  `LiveRemind`: started by the layout once signed in, it reads `/api/tv/reminders` and at a programme's start (the
+  last 3 minutes, by the server's clock) shows "X is starting on Y" with Watch now for a minute (`playInEncore`, else
+  the new look's player on `channel:<id>`), then looks again at the next one's start (6 h at most).
+  `remindProgramme` (live.ts) now calls `remindersChanged` (the app's look, for its notification; this page's too).
+  Check: tv_web_test "(0.2.382) … a Live TV reminder at its start".
+- **0.2.383 (the owner's d1 on the gaps page):** fork `encore-tv-ui-383`. features/versions/where-else.tsx
+  (`WhereElse`), shown under "No versions were found." in version-list.tsx: `/api/tv/addon/where/<movie|series>/<id>`
+  (an episode or season asks for its show), "Watch on X" for yours (else the first 4), "Also on" the rest, JustWatch
+  ("Find where to watch it" when nothing's known); a YouTube link goes to Encore's own YouTube (`openYtLink`), others
+  open outside. Not yet: today's anime sites (`/api/tv/anime/<id>`'s `sites`) for an anime with nothing found.
+  Check: tv_web_test "(0.2.383) … where else it streams".
+- **0.2.384 (the owner's d3 on the gaps page):** fork `encore-tv-ui-384`. features/discover/tmdb-discover.tsx
+  (`TmdbDiscover`), shown by app/discover/page.tsx in place of the genre pills and grid on `view:movie:tmdb` /
+  `view:series:tmdb`: today's Discover filters (kinds Movies/Anime films or Shows/Anime, Sort, Years by decade, Rating,
+  Age rating, Language, Length, Status, First aired on, services + My services, genres with/without + All/Any of them,
+  Hide what I've watched, Clear), kept in the address as `t<name>` (`ttype`, `tgenres`, …), asked of
+  `/api/tv/addon/discover` page by page. Not today's TV filter cards (one card per filter opening a menu): Selects and
+  pills instead. Check: tv_web_test "(0.2.384) … Discover's own filters".
+- **0.2.385 (the owner's d4 on the gaps page):** fork `encore-tv-ui-385`. Pick back up?'s Not now:
+  lib/encore/pickup.ts (`useNotNow`, `pickupKey`: `a:movie:<id>` / `a:series:<episode>` for
+  `POST /api/tv/addon/pickup/hide`), in the card menu (`ItemMenu`'s `notNow`, set by app/home/page.tsx `EpisodeRow` on
+  the pickup row) in place of Remove from continue watching. Pair a phone: features/screens/pair-phone.tsx
+  (`PairPhoneRows`, in Settings → Account where `screenOn()` and not a kids profile): Show a code (its QR from
+  `/vendor/qrcode.js`, who paired every 3 s), Paired now → Unpair everyone (`/api/tv/screens/<deviceId>/pair`).
+  Pick its guide stays left out (the owner's d4). Check: tv_web_test "(0.2.385) … Not now and Pair a phone".
+- **0.2.386 (the owner's i1 on the gaps page):** tests/test_newlook_parity.py (pytest, so in GitHub's Checks):
+  the server routes today's page reaches (web-tv/app.js and the web-shared scripts web-tv/index.html loads; each
+  `${…}` tried with sample values against every `^/api/…` route in server/*.py) and the TV app's bridge methods
+  (Bridge.kt's `@JavascriptInterface`) it calls, against the new look's (the added lines of
+  web-tv/next-source/encore-web.diff, plus web-shared scripts it loads, i.e. pinlock.js). Fails on any not in
+  tests/newlook_parity.json: `left_out` (on purpose, why: sign-in, today's Account opened from Settings → Your other
+  settings, the music app's screens, Spotlight as the hero) or `to_build` (gaps it found, for the owner: 10 routes, 24
+  app calls: Chromecast, the app player's setNext/setVideoInfo/quality/loading/fadeOut/tracks/sound, search
+  suggestions, comment replies, Rate on Trakt, RD details, the page's errors and timings, Server stats' Now and
+  storage); and on a marked one the new look has now. Run alone for the list: `python tests/test_newlook_parity.py`.
 - **The briefing (memory `briefing-2026-12-13-solo5`):** first one batch, n5 (the new look built in GitHub's Checks,
   the Omen runs only git) + n4 (TV-size side-by-side pictures) + release.sh's batched-line fix; s1 (SSH to iota, this
   stretch only, read-only: Live now's log); then the gaps between today's page and the new look, YouTube first, found
