@@ -3303,27 +3303,33 @@ try {
       await page.goto(BASE + "/next/#/discover/view:anime:all");
     }
     // (0.2.355, the owner's s2) the new look's settings that follow you (Next episode's countdown, the subtitles' look,
-    // ...) are the profile's, on every device: kept on the server (settings tv_web_prefs), not only on the device
+    // ...) are the profile's, on every device: kept on the server (settings tv_web_prefs), not only on the device;
+    // (0.2.356) its countdown is today's Next episode after (tv_next_wait)
     {
       const prior = (await page.evaluate(() => fetch("/api/me").then((r) => r.json()))).settings?.tv_web_prefs || {};
       const setPrefs = (p) => page.evaluate((p) => fetch("/api/me/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tv_web_prefs: p }) }).then((r) => r.status), p);
-      ok(await setPrefs({ ...prior, saved: "1", nextCountdown: "30", subtitleSize: "large" }) === 200 && await setPrefs("x") === 400 && await setPrefs({ ...prior, saved: "1", nextCountdown: "30", subtitleSize: "large" }) === 200,
+      const setWait = (w) => page.evaluate((w) => fetch("/api/me/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tv_next_wait: w }) }).then((r) => r.status), w);
+      ok(await setPrefs({ ...prior, saved: "1", subtitleSize: "large" }) === 200 && await setPrefs("x") === 400 && await setPrefs({ ...prior, saved: "1", subtitleSize: "large" }) === 200,
         "the new look's settings: the profile keeps them (a map of names to texts only)");
+      // (0.2.356) Next episode's countdown is today's Next episode after: 60 s set there
+      await setWait(60);
       const { cookies } = await page.context().storageState();
       const other = await browser.newContext({ storageState: { cookies, origins: [] } });   // (another device: signed in, nothing kept)
       const op = await other.newPage();
       await op.goto(BASE + "/next/#/settings?tab=playback");
       const seen = await waitFor(op, () => { const k = Object.keys(localStorage).find((x) => x.startsWith("aiostreams-web-prefs:"));
-        const d = k && JSON.parse(localStorage.getItem(k) || "null"); return d?.nextCountdown === "30" && d; }, null, { timeout: 20000 });
-      ok(seen.subtitleSize === "large", "the new look's settings: another device has the profile's (Countdown 30 s, large subtitles)");
+        const d = k && JSON.parse(localStorage.getItem(k) || "null"); return d?.nextCountdown === "60" && d; }, null, { timeout: 20000 });
+      ok(seen.subtitleSize === "large", "the new look's settings: another device has the profile's (large subtitles; Countdown 60 s, today's Next episode after)");
       // a change there is the profile's too
       const cdId = await waitFor(op, () => [...document.querySelectorAll("label")].find((l) => l.textContent.trim() === "Countdown")?.htmlFor);
       await op.locator(`[id="${cdId}"]`).click({ timeout: 15000 });
       await op.getByRole("option", { name: "10 seconds" }).click();
-      const saved = await waitFor(page, () => fetch("/api/me").then((r) => r.json()).then((d) => d.settings?.tv_web_prefs?.nextCountdown === "10" && d.settings.tv_web_prefs), null, { timeout: 15000 });
-      ok(saved.subtitleSize === "large", "the new look's settings: changed on that device, kept on the profile (Countdown 10 s)");
+      const saved = await waitFor(page, () => fetch("/api/me").then((r) => r.json()).then((d) => d.settings?.tv_web_prefs?.nextCountdown === "10" && d.settings), null, { timeout: 15000 });
+      ok(saved.tv_web_prefs.subtitleSize === "large" && saved.tv_next_wait === 10,
+        "the new look's settings: changed on that device, kept on the profile, today's Next episode after too (Countdown 10 s)");
       await other.close();
       await setPrefs(prior);
+      await setWait(30);
     }
     // (0.2.340) For you for movies and shows, as today's Watch → For you: Your list's filter, what it's from, Refresh,
     // why each was picked under its card

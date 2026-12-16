@@ -243,6 +243,13 @@
   (today's Sound off/even/dialogue/night vs the new look's dialogue boost + night mode; today's Wait 0/10/30/60 vs its
   countdown 5/10/15/30; today's captions look is per device, `tv.cc`). tv_web_test in the new look's block before
   0.2.340's For you (another device, signed in, with nothing kept, gets the profile's; its Countdown change is saved).
+- **0.2.356 (s2 part 1b: Next episode after, one value for both looks):** fork `encore-tv-ui-358`: in Encore's build
+  the new look's Countdown choices are today's 10 / 30 / 60 s (default 30, `NEXT_COUNTDOWNS`); the router's
+  DisplayPreferences answer puts the profile's `tv_next_wait` in as `nextCountdown`, and a save sends `tv_next_wait`
+  only when the countdown changed there (`shownWait`), so a change on today's page since isn't undone. Today's 0 (Play
+  now only) has no countdown in the new look: it shows the usual 30 and stays 0 until another pick there. Sound and
+  the captions' look: not shared (the owner's open question, part 2). Test: the s2 block (today's 60 s seen there; its
+  10 s is today's too).
 
 ## 2026-12-13 from 14:10 CST: a 4-hour /solo stretch (5): the new look built on GitHub, then the gaps
 

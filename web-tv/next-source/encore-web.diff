@@ -24488,10 +24488,10 @@ index 000000000..efaeb1e01
 +}
 diff --git a/packages/web/src/lib/encore/router.ts b/packages/web/src/lib/encore/router.ts
 new file mode 100644
-index 000000000..5f18ef578
+index 000000000..97f477ba9
 --- /dev/null
 +++ b/packages/web/src/lib/encore/router.ts
-@@ -0,0 +1,1523 @@
+@@ -0,0 +1,1547 @@
 +/*
 + * Encore TV: the app's requests, answered from Encore's own API. The screens
 + * ask their client for paths like `/UserItems/Resume`; in Encore's build the
@@ -24581,6 +24581,8 @@ index 000000000..5f18ef578
 +
 +/** The version of the Encore server this page talks to (from /api/auth/state). */
 +let encoreVersion: string | null = null;
++/** Today's Next episode after as the new look last read it (the router's DisplayPreferences, the owner's s2). */
++let shownWait: number | null = null;
 +
 +async function continueCards(signal?: AbortSignal): Promise<EncoreCard[]> {
 +  const cards = await continueAsked(signal);
@@ -25626,12 +25628,24 @@ index 000000000..5f18ef578
 +    /^\/DisplayPreferences\/aiostreams-web$/,
 +    async ({ signal }) => {
 +      const me = await encore<{
-+        settings?: { tv_web_prefs?: Record<string, string> };
++        settings?: {
++          tv_web_prefs?: Record<string, string>;
++          tv_next_wait?: number;
++        };
 +      }>('GET', '/api/me', undefined, signal);
++      const prefs = { ...(me.settings?.tv_web_prefs ?? {}) };
++      // Next episode's countdown is today's Next episode after (tv_next_wait: 10, 30 or 60 s; its 0, Play now only,
++      // has no countdown here, so it's left as it is)
++      const wait = me.settings?.tv_next_wait;
++      shownWait = wait ?? null;
++      if (wait && [10, 30, 60].includes(wait)) {
++        prefs.nextCountdown = String(wait);
++        prefs.saved = '1';
++      }
 +      return {
 +        Id: 'aiostreams-web',
 +        Client: 'aiostreams-web',
-+        CustomPrefs: me.settings?.tv_web_prefs ?? {},
++        CustomPrefs: prefs,
 +      };
 +    },
 +  ],
@@ -25642,10 +25656,20 @@ index 000000000..5f18ef578
 +      const prefs =
 +        (body as { CustomPrefs?: Record<string, unknown> } | undefined)
 +          ?.CustomPrefs ?? {};
++      const kept = Object.fromEntries(
++        Object.entries(prefs).filter(([, v]) => typeof v === 'string')
++      ) as Record<string, string>;
++      // (its countdown, today's Next episode after: sent only when it changed here, so a change on today's page since
++      // isn't undone by another setting saved here; 30, the usual, is kept as no value)
++      const wait = Number(kept.nextCountdown ?? 30);
++      // (Play now only there shows the usual 30 here: only another pick is a change)
++      const base = shownWait === 0 ? 30 : shownWait;
++      const changed =
++        base !== null && [10, 30, 60].includes(wait) && wait !== base;
++      if (changed) shownWait = wait;
 +      await encore('POST', '/api/me/settings', {
-+        tv_web_prefs: Object.fromEntries(
-+          Object.entries(prefs).filter(([, v]) => typeof v === 'string')
-+        ),
++        tv_web_prefs: kept,
++        ...(changed ? { tv_next_wait: wait } : {}),
 +      });
 +      return {};
 +    },
@@ -29055,10 +29079,23 @@ index 049f11133..890e1b4ec 100644
      (users.data?.length ?? 0) > 1 ||
      (__STANDALONE__ && pickerServers(client.base).length > 0)
 diff --git a/packages/web/src/lib/settings/index.ts b/packages/web/src/lib/settings/index.ts
-index c5c15dbed..3c09c242e 100644
+index c5c15dbed..eb2e25d84 100644
 --- a/packages/web/src/lib/settings/index.ts
 +++ b/packages/web/src/lib/settings/index.ts
-@@ -348,7 +348,8 @@ export const DOWNLOAD_SEARCHES = [1, 2, 3, 4, 6, 8] as const;
+@@ -337,7 +337,11 @@ export type DiscordEvent = (typeof DISCORD_EVENTS)[number];
+ export const NEXT_PROMPTS = ['credits', 'end', 'off'] as const;
+ export type NextPrompt = (typeof NEXT_PROMPTS)[number];
+ export const NEXT_LEADS = [15, 30, 45, 60, 90, 120] as const;
+-export const NEXT_COUNTDOWNS = [5, 10, 15, 30] as const;
++/** Encore TV: today's page's choices for Next episode after (settings `tv_next_wait`), one value for both looks (the
++ * owner's s2: lib/encore/router.ts reads and writes it). */
++export const NEXT_COUNTDOWNS: readonly number[] = __ENCORE__
++  ? [10, 30, 60]
++  : [5, 10, 15, 30];
+ /** Episodes in a row with no input before asking; 0 never asks. */
+ export const STILL_WATCHING_AFTER = [0, 2, 3, 4, 5, 8] as const;
+ 
+@@ -348,7 +352,8 @@ export const DOWNLOAD_SEARCHES = [1, 2, 3, 4, 6, 8] as const;
  export const CACHE_MAX_STALE_DAYS = [1, 3, 7, 14, 30, 0] as const;
  export const CACHE_SIZES_MB = [250, 500, 1000, 2000, 5000] as const;
  
@@ -29068,7 +29105,7 @@ index c5c15dbed..3c09c242e 100644
    raw === 'auto'
      ? 'auto'
      : raw === 'none'
-@@ -489,7 +490,12 @@ export const settings = {
+@@ -489,7 +494,12 @@ export const settings = {
      blurSpoilers: syncedFlag('blurSpoilers'),
      heroMode: syncedChoice<HeroMode>('heroMode', HERO_MODES, 'rotate'),
      heroSeconds: syncedChoice<number>('heroSeconds', HERO_SECONDS, 9),
@@ -29082,7 +29119,7 @@ index c5c15dbed..3c09c242e 100644
      episodeLayout: device<EpisodeLayout>(
        'aiostreams-web-interface-episode-layout',
        'auto',
-@@ -617,7 +623,8 @@ export const settings = {
+@@ -617,7 +627,8 @@ export const settings = {
      artGlass: device<boolean>('aiostreams-web-theme-art-glass', false),
    },
    playback: {
@@ -29092,7 +29129,23 @@ index c5c15dbed..3c09c242e 100644
        'aiostreams-web-skip-versions',
      ]),
      preloadVersions: syncedFlag('preloadVersions'),
-@@ -725,9 +732,10 @@ export const settings = {
+@@ -651,9 +662,12 @@ export const settings = {
+     lead: syncedChoice<number>('nextLead', NEXT_LEADS, 30, [
+       'aiostreams-web-next-lead',
+     ]),
+-    countdown: syncedChoice<number>('nextCountdown', NEXT_COUNTDOWNS, 15, [
+-      'aiostreams-web-next-countdown',
+-    ]),
++    countdown: syncedChoice<number>(
++      'nextCountdown',
++      NEXT_COUNTDOWNS,
++      __ENCORE__ ? 30 : 15,
++      ['aiostreams-web-next-countdown']
++    ),
+     fallbackFirst: syncedFlag('nextFallbackFirst', true, [
+       'aiostreams-web-next-fallback-first',
+     ]),
+@@ -725,9 +739,10 @@ export const settings = {
        CACHE_SIZES
      ),
      quality: device<number>('aiostreams-web-player-quality', 0, QUALITIES),
