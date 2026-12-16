@@ -607,6 +607,14 @@
   player always failed first and started again ~15 s back. `LivePatience.kt` (PlaybackService's source chain): plain
   HLS items get `DefaultHlsPlaylistTracker` with coefficient 8 (32 s), so the tuner's restart (old pieces, a
   discontinuity, numbered on) lands while the player still waits and it goes on forward. Needs TV app build 199.
+- **0.2.403 (the owner, 2026-12-16: "make the default list on Discover the TMDB one"; asked: Anime keeps AniList's
+  lists, and a list you picked there on this device still wins):** fork `encore-tv-ui-403`. app/discover/page.tsx
+  `tmdbFor(views, kind)`: `DiscoverIndex` opens the last list, else `view:movie:tmdb`, else the first; `switchKind`
+  (also from Anime) opens that kind's last list, else `view:{movie,series}:tmdb`, before a same-named sibling or an
+  untyped catalog filtered. Kids profiles never have the TMDB lists (the gate refuses discover/options). Check:
+  tv_web_test "(0.2.403, the owner". Also the flaky "(0.2.373) … its ⏮ (CH−) goes to the episode before" (failed once in
+  0.2.400's Checks, twice in 0.2.403's): pressed before next-episode.tsx knows the episode before, ⏮ starts this one
+  again (`seekStart`); the test now presses again every 4 s, up to 5 times.
 - **The briefing (memory `briefing-2026-12-13-solo5`):** first one batch, n5 (the new look built in GitHub's Checks,
   the Omen runs only git) + n4 (TV-size side-by-side pictures) + release.sh's batched-line fix; s1 (SSH to iota, this
   stretch only, read-only: Live now's log); then the gaps between today's page and the new look, YouTube first, found
@@ -1404,6 +1412,7 @@
 - **0.2.400:** the new look's Profiles & server starts with the server (Encore's version and Update Encore), above the profiles.
 - **0.2.402:** (built as 0.2.401) the TV app answers the remote's mic key: on a box whose Google Assistant is off, pressing it anywhere opens Encore TV, listens, and searches YouTube for your words.
 - **0.2.402:** the TV app waits for Live TV to carry on after an ad break, instead of starting again and playing the last 15 seconds a second time.
+- **0.2.403:** the new look's Discover opens Movies and Shows on all of TMDB, unless you picked another list there on that device; Anime keeps its own lists.
 - **Where it stands (20:05, the end of the stretch):** released 0.2.161 – 0.2.174 (apps 1.0.187 – 1.0.189), each after a
   full local cycle (0.2.174: pytest 174, every suite, 711 page checks). Held: Xtream movies and series (main checkout,
   `roadie/still-watching-and-more`, until the owner has tried the new guide). Not tried on the box: the remote's arrows

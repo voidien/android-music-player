@@ -1,5 +1,13 @@
 [
  {
+  "version": "0.2.403",
+  "date": "2026-12-16",
+  "title": "Discover opens on all of TMDB for Movies and Shows",
+  "notes": [
+   "The new look's Discover opens Movies and Shows on all of TMDB, unless you picked another list there"
+  ]
+ },
+ {
   "version": "0.2.402",
   "date": "2026-12-16",
   "title": "Two steps in one release (0.2.401 and 0.2.402), the remote's mic key and Live TV's ad breaks",
@@ -368,19 +376,6 @@
   "notes": [
    "The app's Stats: the video decoder in use, and the Dolby Vision profiles this device takes",
    "The new look: a live stream's card says how long ago it started, as today's"
-  ]
- },
- {
-  "version": "0.2.326",
-  "date": "2026-12-13",
-  "title": "4K Dolby Vision plays a picture on devices without Dolby Vision, a Reload button for your addons, a version Real-Debrid removed is skipped instead of playing its error clip, and the new look's Anime says what's airing",
-  "notes": [
-   "The app: 4K Dolby Vision releases show their picture on a phone without Dolby Vision (your Pixel), not black with sound",
-   "Reload your addons from Account (or Profiles & server), no pasting the link",
-   "A version your addon can't serve tries the next one, never its error clip; one Real-Debrid removed is never picked again",
-   "The new look: Anime says what's airing this week from your list, and its cards show ★ the score or the next episode",
-   "The new look: an empty Live TV says how to set it up",
-   "The new look: YouTube's History has Clear history, as today's"
   ]
  }
 ]
