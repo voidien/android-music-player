@@ -344,6 +344,17 @@
   `pressKey`: browsing, arrows and OK are the page's own (as in a browser); the app's `remoteKey` only on the player
   page with the app's player on (`appPlayerOn()`, `#/play/`), and Back always. Check "(0.2.367) … a phone's Down moves
   it". Not tried: an app fix (the made-up press with real times), which needs a TV app release.
+- **0.2.368 (the owner, 2026-12-16 ~08:00: "The onn remote still doesn't work, except in the old view and the player";
+  it was the onn's own remote all along, the phone's worked):** booked check on the box over adb (owner's profile,
+  reads and presses only, no screenshots): `input keyevent` (any source: keyboard, dpad, gamepad, all virtual) moved the
+  new look's focus; the owner's own 3 presses (getevent: "Onn-Remote Keyboard", /dev/input/event4, KEY_DOWN) reached
+  the box and moved nothing. That remote is `KEYBOARD | DPAD | JOYSTICK` to Android: once a page calls
+  `navigator.getGamepads()`, Chromium's web view takes a joystick device's keys for the Gamepad API instead of sending
+  them as keys, and the new look (`lib/input/gamepad.ts`, upstream's, standard mapping only) read nothing. Its
+  `gamepadconnected` start explains "no longer": fine until the remote reconnected. Fork `encore-tv-ui-368`:
+  `startGamepads` does nothing in the Encore TV app (`window.EncoreTVAndroid`); keys come as keys, as on today's page.
+  Check: the 0.2.367 block's page never calls `getGamepads`. During the check the owner opened the player once; my
+  Back after it closed their paused video (state NONE).
 - **The briefing (memory `briefing-2026-12-13-solo5`):** first one batch, n5 (the new look built in GitHub's Checks,
   the Omen runs only git) + n4 (TV-size side-by-side pictures) + release.sh's batched-line fix; s1 (SSH to iota, this
   stretch only, read-only: Live now's log); then the gaps between today's page and the new look, YouTube first, found
@@ -1106,6 +1117,7 @@
 - **0.2.365:** the new look's Theme colours (presets, Accent, Background) take effect; Default is Encore's own coral.
 - **0.2.367:** (built as 0.2.366) Server stats' Zilean check asks for up to 1000 results a search (Zilean's default 100 made a tie of two big ones look caught up); the owner's test: theirs isn't caught up yet. CLAUDE.md: waiting candidates go out together.
 - **0.2.367:** your phone's remote's arrows and OK move the new look on the TV app again: browsing, the page presses them itself (the app's made-up key press reached only its player); Back is still the app's.
+- **0.2.368:** the onn's own remote moves the new look again: inside the TV app it no longer asks the web view for game controllers, which took the remote's presses (Android calls it a joystick) away from the page.
 - **Where it stands (20:05, the end of the stretch):** released 0.2.161 – 0.2.174 (apps 1.0.187 – 1.0.189), each after a
   full local cycle (0.2.174: pytest 174, every suite, 711 page checks). Held: Xtream movies and series (main checkout,
   `roadie/still-watching-and-more`, until the owner has tried the new guide). Not tried on the box: the remote's arrows

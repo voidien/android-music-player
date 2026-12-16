@@ -28919,6 +28919,28 @@ index 8e7864bf9..791b581c0 100644
      const found = catalogFor(tag);
      if (found) return found;
    }
+diff --git a/packages/web/src/lib/input/gamepad.ts b/packages/web/src/lib/input/gamepad.ts
+index c45f07a9e..95311ab78 100644
+--- a/packages/web/src/lib/input/gamepad.ts
++++ b/packages/web/src/lib/input/gamepad.ts
+@@ -101,6 +101,17 @@ export function startGamepads(): () => void {
+   // The Xbox web view turns its controller into keys itself.
+   if (!navigator.getGamepads || /Xbox/.test(navigator.userAgent))
+     return () => {};
++  // (Encore TV, 0.2.368, the owner: "The onn remote still doesn't work, except in the old view and the player") in the
++  // Encore TV app's web view, once the page asks for gamepads, a device that says it's one (the onn 4K's own remote:
++  // KEYBOARD | DPAD | GAMEPAD) has its presses taken for the Gamepad API, not sent as keys, and outside the standard
++  // mapping nothing reads them here: its arrows and OK did nothing. Not asked there, they come as keys, as on today's
++  // page, a controller's d-pad and buttons too.
++  if (
++    __ENCORE__ &&
++    typeof (window as { EncoreTVAndroid?: unknown }).EncoreTVAndroid !==
++      'undefined'
++  )
++    return () => {};
+   return pollGamepads();
+ }
+ 
 diff --git a/packages/web/src/lib/jellyfin/client.ts b/packages/web/src/lib/jellyfin/client.ts
 index 03c7dded2..4d1382733 100644
 --- a/packages/web/src/lib/jellyfin/client.ts

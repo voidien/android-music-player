@@ -1,5 +1,13 @@
 [
  {
+  "version": "0.2.368",
+  "date": "2026-12-16",
+  "title": "The onn's own remote moves the new look again",
+  "notes": [
+   "The onn's own remote moves the new look on the TV again"
+  ]
+ },
+ {
   "version": "0.2.367",
   "date": "2026-12-16",
   "title": "Your phone's remote moves the new look on the TV again, and Server stats' Zilean check counts past 100",
@@ -366,14 +374,6 @@
   "title": "Your own YouTube queue in the new look, as today's Queue",
   "notes": [
    "The new look: your own YouTube queue (Play next, Add to queue), on a video's page and the TV's panel"
-  ]
- },
- {
-  "version": "0.2.312",
-  "date": "2026-12-13",
-  "title": "YouTube's search in the new look gets All, Videos, Channels and Playlists, and More results",
-  "notes": [
-   "The new look: YouTube's search has All, Videos, Channels and Playlists, and More results"
   ]
  }
 ]

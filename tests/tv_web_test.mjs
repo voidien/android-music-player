@@ -3460,6 +3460,7 @@ try {
       await kctx.addInitScript(() => {
         window.EncoreTVAndroid.isTV = () => true;
         window.__rk = []; window.EncoreTVAndroid.remoteKey = (k) => window.__rk.push(k);
+        window.__pads = 0; const pads = navigator.getGamepads?.bind(navigator); navigator.getGamepads = () => { window.__pads++; return pads ? pads() : []; };
         localStorage.setItem("encore.newLook", "1"); localStorage.removeItem("encore.next.appPlayer");
         localStorage.setItem("tv.screen", "true"); localStorage.setItem("tv.screenName", JSON.stringify("Keys TV"));
       });
@@ -3483,6 +3484,10 @@ try {
       await key("back");
       ok(await kp.waitForFunction(() => window.__rk.join() === "back", null, { timeout: 10000 }).then(() => true, () => false),
         "the new look in the TV app: a phone's Back is still the app's own");
+      // (0.2.368, the owner: "The onn remote still doesn't work, except in the old view and the player") the new look in
+      // the app never asks the web view for gamepads: once asked, the onn's own remote (a joystick to Android) has its
+      // presses taken for the Gamepad API, not sent as keys
+      ok(await kp.evaluate(() => window.__pads) === 0, `the new look in the TV app: never asks for gamepads, so a remote that says it's one still sends keys (${await kp.evaluate(() => window.__pads)} asks)`);
       await kctx.close();
       await noError("a phone's keys in the new look in the app");
     }
