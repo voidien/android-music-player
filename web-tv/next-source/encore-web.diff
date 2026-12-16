@@ -17774,10 +17774,10 @@ index 6ab7847f4..4188e242f 100644
      let socket: WebSocket | undefined;
 diff --git a/packages/web/src/features/screens/remote.tsx b/packages/web/src/features/screens/remote.tsx
 new file mode 100644
-index 000000000..d80ec1b47
+index 000000000..fb2c50933
 --- /dev/null
 +++ b/packages/web/src/features/screens/remote.tsx
-@@ -0,0 +1,742 @@
+@@ -0,0 +1,853 @@
 +/*
 + * Encore TV: a screen's remote in the new look (0.2.280, the owner's N47: "a remote of the new look's own"; with N46's
 + * "I like Encore's, just change the appearance"). Today's phone remote (web-tv/app.js `renderRemote`, web-shared/
@@ -18065,6 +18065,116 @@ index 000000000..d80ec1b47
 +  return Math.min(base.pos + moved, state.dur || Infinity);
 +}
 +
++/** The Encore TV app's typing notification (android-tv `TypeNotify.kt`, through `Bridge.typeRequest`). */
++interface TypeNoteBridge {
++  typeRequest?: (json: string) => void;
++  typeNotifyOn?: () => boolean;
++  takeTypeReply?: () => string;
++}
++
++/** Type with your phone, in the app on a phone, as today's page's `TypeNote` (web-tv/app.js): while this remote is
++ * open but the app isn't in front and the screen has a text box open, the app's notification says which, to type
++ * into; its reply goes to the box there, with Enter. It goes once the box closes, the app's in front again or the
++ * remote closes. A reply that came while the page wasn't running is taken once it's back. */
++function useTypeNote(
++  screen: RemoteScreen,
++  text: ScreenText | null,
++  send: (body: Record<string, unknown>) => void
++) {
++  const latest = React.useRef({ screen, text, send });
++  latest.current = { screen, text, send };
++  const tell = React.useRef<() => void>(() => {});
++  React.useEffect(() => {
++    const w = window as {
++      EncoreTVAndroid?: TypeNoteBridge;
++      __encoreTVNative?: (json: string) => void;
++    };
++    // (read each time: the app's bridge is there from the start, a test's may come later)
++    const app = (): TypeNoteBridge => w.EncoreTVAndroid || {};
++    let shown = false;
++    const request = (json: string) => {
++      try {
++        app().typeRequest?.(json);
++      } catch {
++        /* an older app */
++      }
++    };
++    tell.current = () => {
++      const { screen: sc, text: box } = latest.current;
++      const b = app();
++      if (typeof b.typeRequest !== 'function') return;
++      let allowed = true;
++      try {
++        allowed = typeof b.typeNotifyOn !== 'function' || b.typeNotifyOn();
++      } catch {
++        /* an older app */
++      }
++      if (box && document.hidden && allowed) {
++        request(
++          JSON.stringify({
++            screen: sc.name,
++            label: box.label,
++            kind: box.kind,
++            field: box.field,
++            locked: false, // (a PIN-locked session is on today's page: lib/encore/api.ts)
++          })
++        );
++        shown = true;
++      } else if (shown) {
++        request('null');
++        shown = false;
++      }
++    };
++    // the notification's reply (or its tap: this remote's already open)
++    const fromApp = (m: { type?: string; text?: unknown; field?: unknown }) => {
++      if (m.type === 'typereply' && typeof m.text === 'string') {
++        const field = typeof m.field === 'string' && m.field ? m.field : null;
++        latest.current.send({
++          cmd: 'type',
++          text: m.text.slice(0, 300),
++          ...(field ? { field } : {}),
++          enter: true,
++        });
++        return true;
++      }
++      return m.type === 'typeopen';
++    };
++    const pending = () => {
++      try {
++        const j = app().takeTypeReply?.();
++        if (j) fromApp(JSON.parse(j));
++      } catch {
++        /* an older app */
++      }
++    };
++    const was = w.__encoreTVNative;
++    const mine = (json: string) => {
++      let m: { type?: string } | null = null;
++      try {
++        m = JSON.parse(json);
++      } catch {
++        /* not one of these */
++      }
++      if (m && fromApp(m)) return;
++      was?.(json);
++    };
++    w.__encoreTVNative = mine;
++    const seen = () => {
++      tell.current();
++      if (!document.hidden) pending();
++    };
++    document.addEventListener('visibilitychange', seen);
++    pending();
++    return () => {
++      document.removeEventListener('visibilitychange', seen);
++      if (w.__encoreTVNative === mine) w.__encoreTVNative = was;
++      tell.current = () => {};
++      if (shown) request('null');
++    };
++  }, []);
++  React.useEffect(() => tell.current(), [text, screen.name]);
++}
++
 +function Remote({ screen }: { screen: RemoteScreen }) {
 +  const { state, setState, text, lost, reconnect } = useScreen(screen);
 +  const id = screen.id;
@@ -18080,6 +18190,7 @@ index 000000000..d80ec1b47
 +    });
 +  const fire = (body: Record<string, unknown>) =>
 +    void send(body).catch(() => {});
++  useTypeNote(screen, text, fire);
 +
 +  // SponsorBlock along the bar, in its colours (the kinds this profile skips or offers): a YouTube video's only
 +  const vid = v?.id && /^[\w-]{11}$/.test(v.id) ? v.id : null;

@@ -191,6 +191,13 @@
   days as AniList keeps them) → the entry stays as it is, clean, with AniList's card for its title. Tests:
   tests/test_anime.py `test_same_on_both_sides`, `test_pull_sends_nothing_that_anilist_has` (fails without the fix),
   tv_anime_test.py. No fork change (BUILD stays `encore-tv-ui-350`).
+- **0.2.350 (the new look's remote, Type with your phone's notification):** fork `encore-tv-ui-351`,
+  `features/screens/remote.tsx` `useTypeNote`, as today's `TypeNote`: while a screen's remote is open in the app on a
+  phone and the app isn't in front (`document.hidden`), a text box open on the screen → `Bridge.typeRequest` (screen,
+  label, kind, field; `locked` false: a PIN-locked session is on today's page); its reply (`typereply` through a chained
+  `__encoreTVNative`, or `takeTypeReply` once back) is a `type` command with Enter; "null" once the box closes, the app
+  is in front or the remote closes. Only while the remote is open (the new look has no Cast that stays on off it).
+  tv_web_test in "A screen's remote in the new look" (0.2.280's block).
 
 ## 2026-12-13 from 14:10 CST: a 4-hour /solo stretch (5): the new look built on GitHub, then the gaps
 
@@ -938,6 +945,7 @@
 - **0.2.347:** the new look is a screen (fork `encore-tv-ui-349`, `lib/encore/screen.ts`): phones find a TV showing it; Play goes through today's page in the app (`#/from-phone`, `Screen.run`), the new look's player in a browser; the remote's keys move about it. tv_web_test in a browser and the app.
 - **0.2.348:** Type with your phone into the new look (fork `encore-tv-ui-350`, `lib/encore/screen.ts`: a focused box told to the server, `type` fills it via its value setter, Enter, else Search). tv_web_test.
 - **0.2.349:** AniList: `anime.pull` leaves an entry that says the same on both sides alone (`animelist.same`), instead of Encore's newer time winning and the same ~50 being saved again at every read (the owner's export). tests/test_anime.py, tv_anime_test.py.
+- **0.2.350:** the new look's remote in the app: the typing notification (`useTypeNote` in the fork's `features/screens/remote.tsx`, as today's `TypeNote`) while the app isn't in front; its reply types into the screen's box with Enter.
 - **Where it stands (20:05, the end of the stretch):** released 0.2.161 – 0.2.174 (apps 1.0.187 – 1.0.189), each after a
   full local cycle (0.2.174: pytest 174, every suite, 711 page checks). Held: Xtream movies and series (main checkout,
   `roadie/still-watching-and-more`, until the owner has tried the new guide). Not tried on the box: the remote's arrows

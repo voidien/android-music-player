@@ -1,5 +1,13 @@
 [
  {
+  "version": "0.2.350",
+  "date": "2026-12-15",
+  "title": "The new look's remote has the phone's typing notification",
+  "notes": [
+   "The new look's remote: the typing notification when the TV opens a text box"
+  ]
+ },
+ {
   "version": "0.2.349",
   "date": "2026-12-15",
   "title": "AniList isn't sent the same anime list over and over",
@@ -355,16 +363,6 @@
   "notes": [
    "The new look's Search: YouTube first, then Movies and shows, then Anime, as today's page",
    "Search opens on YouTube, then on the last one you picked"
-  ]
- },
- {
-  "version": "0.2.306",
-  "date": "2026-12-13",
-  "title": "The TV app's YouTube buttons work in the new look, with a panel over the video",
-  "notes": [
-   "The TV app's YouTube buttons (Like, Watch later, the channel, More, Comments...) work in the new look",
-   "On a TV, Down while a YouTube video plays opens a panel beside it: Up next, Queue, About, Comments",
-   "A YouTube video's page in the new look has Like and Watch later"
   ]
  }
 ]
