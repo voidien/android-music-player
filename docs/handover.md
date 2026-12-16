@@ -207,6 +207,14 @@
   Not done: Next/Previous, tracks, sleep from the phone; what a browser plays by itself (`now` in the screens list).
   Found, not fixed: a phone's Play of the same video right after it ended there closes the player at once. tv_web_test
   in 0.2.347's browser half (Old Muxed Video: no SponsorBlock marks to skip; the screens list's `state`, not `now`).
+- **0.2.352 (the new look as a screen, part 4: Next and Previous, in a browser; the owner at 18:17: "fix that parked"):**
+  fork `encore-tv-ui-353`: `lib/playback/now-playing.ts` `pressPlaying` (the showing player's `act`, kept while it
+  shows); `lib/encore/screen.ts` sends the remote's `next`/`previous` to it while the player plays (`playingVideo`), so
+  they are the player's own: a playlist's next/previous, an episode's, a YouTube video's Up next (`youtubeUpNext`: your
+  queue, a Play all list, else YouTube's first unwatched suggestion). A YouTube video has no Previous in the new look's
+  player, so Previous does nothing there (today's page goes back). In the app nothing changes (today's page plays).
+  tv_web_test in 0.2.347's browser half: after the jump, Next plays Second Video (First Video is watched by then, so Up
+  next skips it: why the first try "failed", ending on Search once the 6 s Second Video ended and the player closed).
 
 ## 2026-12-13 from 14:10 CST: a 4-hour /solo stretch (5): the new look built on GitHub, then the gaps
 
@@ -956,6 +964,7 @@
 - **0.2.349:** AniList: `anime.pull` leaves an entry that says the same on both sides alone (`animelist.same`), instead of Encore's newer time winning and the same ~50 being saved again at every read (the owner's export). tests/test_anime.py, tv_anime_test.py.
 - **0.2.350:** the new look's remote in the app: the typing notification (`useTypeNote` in the fork's `features/screens/remote.tsx`, as today's `TypeNote`) while the app isn't in front; its reply types into the screen's box with Enter.
 - **0.2.351:** the new look as a screen in a browser reports what a phone put on (video, where, playing, volume) and its remote's Pause, Play, jumps and volume work the player's video (fork `lib/encore/screen.ts`).
+- **0.2.352:** a phone's Next and Previous on the new look in a browser are its player's own: a playlist's, an episode's, a YouTube video's Up next (fork `lib/encore/screen.ts`, `pressPlaying`).
 - **Where it stands (20:05, the end of the stretch):** released 0.2.161 – 0.2.174 (apps 1.0.187 – 1.0.189), each after a
   full local cycle (0.2.174: pytest 174, every suite, 711 page checks). Held: Xtream movies and series (main checkout,
   `roadie/still-watching-and-more`, until the owner has tried the new guide). Not tried on the box: the remote's arrows

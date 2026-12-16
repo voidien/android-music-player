@@ -1,5 +1,13 @@
 [
  {
+  "version": "0.2.352",
+  "date": "2026-12-15",
+  "title": "Your phone's Next and Previous work the new look playing in a browser",
+  "notes": [
+   "The new look in a browser: your phone's Next and Previous move its player on or back"
+  ]
+ },
+ {
   "version": "0.2.351",
   "date": "2026-12-15",
   "title": "Your phone's remote sees what the new look plays in a browser, and works it",
@@ -354,14 +362,6 @@
   "title": "The release checks now try the browser's own Back from the new look's player",
   "notes": [
    "Behind the scenes: the release checks try the browser's Back from the new look's player"
-  ]
- },
- {
-  "version": "0.2.308",
-  "date": "2026-12-13",
-  "title": "The new look's Home opens with \"Hi\" and a box that searches YouTube, as today's Home",
-  "notes": [
-   "The new look's Home: \"Hi\", Search YouTube and your recent searches at the top, as today's Home"
   ]
  }
 ]
