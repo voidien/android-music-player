@@ -2906,7 +2906,11 @@ try {
         const nerrs = [];
         np.on("pageerror", (e) => nerrs.push(String(e)));
         if (inApp) { await np.goto(BASE + "/#/"); await np.waitForFunction(() => !!window.state?.me || !!document.querySelector("#topbar:not([hidden])"), null, { timeout: 20000 }).catch(() => {}); }
+        // (its phones' event stream open before a phone sends anything: sent sooner, a Play went to today's page's stream,
+        // gone with it, as GitHub's slower runs showed)
+        const listening = np.waitForResponse((r) => r.url().includes("/api/tv/screens/events"), { timeout: 20000 }).catch(() => null);
         await np.goto(BASE + "/next/#/");
+        await listening;
         await np.waitForFunction(() => !!localStorage.getItem("tv.screenId"), null, { timeout: 20000 });
         const sid = await np.evaluate(() => JSON.parse(localStorage.getItem("tv.screenId")));
         ok(await waitFor(page, (sid) => fetch("/api/tv/screens").then((r) => r.json()).then((d) => d.screens.some((x) => x.id === sid && x.name === "New look screen")), sid, { timeout: 20000 }),
