@@ -215,6 +215,13 @@
   player, so Previous does nothing there (today's page goes back). In the app nothing changes (today's page plays).
   tv_web_test in 0.2.347's browser half: after the jump, Next plays Second Video (First Video is watched by then, so Up
   next skips it: why the first try "failed", ending on Search once the 6 s Second Video ended and the player closed).
+- **0.2.353 (For you for movies and shows as a Home row, both looks; the owner's s3, 18:11):** a new Home row id
+  `titlesForYou` ("For you: movies and shows", needs `tv_addons`), right after Your list (`library`): server
+  `TV_HOME_ROWS` (app.py), today's `HomeRows` (`/api/tv/addon/foryou`, 20 posters, See all → `#/movies/foryou`), fork
+  `encore-tv-ui-355` `lib/encore/home.ts` HOME_ROWS + `features/home/encore-rows.tsx` `TitlesForYouRow` (`titlePicks`,
+  why under each card, See all → Your list's For you) + `app/home/page.tsx`. YouTube's For you (`foryou`) stays its own
+  row. A profile with a saved Edit Home gets it in its usual place, shown (as any new row). tv_web_test in 0.2.340's
+  For you block, both looks.
 
 ## 2026-12-13 from 14:10 CST: a 4-hour /solo stretch (5): the new look built on GitHub, then the gaps
 

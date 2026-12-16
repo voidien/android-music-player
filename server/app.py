@@ -188,7 +188,7 @@ DOWNLOAD_FORMATS = ("m4a", "opus", "mp3")
 STREAM_KINDS = ("opus", "m4a")
 TV_ROW_ID = re.compile(r"^[a-z]{1,12}:[^\s]{1,200}$")   # an addon row: "<type>:<catalog id>" (addonset's prefixes kept)
 # Encore TV's Home rows (web-tv/app.js HOME_ROWS has their names and order)
-TV_HOME_ROWS = ("spotlight", "continue", "live", "subs", "foryou", "later", "alerts", "newEpisodes", "coming", "pickup", "library", "animePlan")
+TV_HOME_ROWS = ("spotlight", "continue", "live", "subs", "foryou", "later", "alerts", "newEpisodes", "coming", "pickup", "library", "titlesForYou", "animePlan")
 DEFAULT_SETTINGS = {"stream_quality": "auto", "download_fmt": "m4a", "cache_on_play": False,
                     "sync_likes": True, "autoplay": True, "sponsorblock": dict(sponsorblock.DEFAULTS),
                     "anime_skip": dict(aniskip.DEFAULTS), "show_skip": dict(aniskip.DEFAULTS), "tv_sound": "off",

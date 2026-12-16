@@ -7354,6 +7354,7 @@ const HomeRows = (() => {
     { id: "coming", name: "Coming this week", what: "New episodes of shows you follow, anime you're watching and reminders, the next 7 days", need: ["tv_addons", "tv_anime"] },
     { id: "pickup", name: "Pick back up?", what: "Shows and movies you stopped partway, over 3 weeks ago", need: "tv_addons" },
     { id: "library", name: "Your list", what: "Movies and shows you want to watch or are watching", need: "tv_addons" },
+    { id: "titlesForYou", name: "For you: movies and shows", what: "What's like what you watched here, and on Trakt", need: "tv_addons" },
     { id: "animePlan", name: "Anime: plan to watch", what: "From your anime list", need: "tv_anime" },
   ];
   const byId = Object.fromEntries(ROWS.map((r) => [r.id, r]));
@@ -7426,6 +7427,10 @@ const HomeRows = (() => {
       const lib = await api("/api/tv/addon/library");
       const items = (lib.items || []).filter((x) => x.status !== "watched").sort((x, y) => ((y.status === "watching") - (x.status === "watching")) || y.updated - x.updated);
       return items.length ? head("Your list", "#/movies/library") + `<div class="grid posters row">${items.slice(0, 20).map(Library.card).join("")}</div>` : "";
+    }
+    if (id === "titlesForYou") {   // (the owner's s3: For you for movies and shows, as a row; YouTube's For you is the foryou row)
+      const r = await api("/api/tv/addon/foryou", { timeout: 60000 });
+      return r.items?.length ? head("For you: movies and shows", "#/movies/foryou") + `<div class="grid posters row">${r.items.slice(0, 20).map(tcard).join("")}</div>` : "";
     }
     if (id === "animePlan") {
       const h = await animeHome(shared);
