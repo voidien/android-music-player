@@ -2894,6 +2894,48 @@ try {
       ok(handed, "today's page, opened at a YouTube link with the new look on, hands it to the new look (" + page.url() + ")");
       await page.evaluate(() => { for (const k of ["encore.newLook", "encore.next.appPlayer", "encore.newLook.tries"]) localStorage.removeItem(k); });
       await noError("a YouTube link handed over");
+      // (0.2.347) the new look as a screen your phones play on (lib/encore/screen.ts), as today's page is one: listed
+      // for the profile's phones under this device's name; a phone's Play plays in the new look's player in a browser,
+      // and in the app goes through today's page (#/from-phone), as the new look's own Play does there; Stop stops it
+      for (const inApp of [false, true]) {
+        const where = inApp ? "in the app" : "in a browser";
+        const sctx = await browser.newContext({ storageState: await ctx.storageState() });
+        if (inApp) await sctx.addInitScript(FAKE);
+        await sctx.addInitScript(() => { localStorage.setItem("tv.screen", "true"); localStorage.setItem("tv.screenName", JSON.stringify("New look screen")); });
+        const np = await sctx.newPage();
+        const nerrs = [];
+        np.on("pageerror", (e) => nerrs.push(String(e)));
+        if (inApp) { await np.goto(BASE + "/#/"); await np.waitForFunction(() => !!window.state?.me || !!document.querySelector("#topbar:not([hidden])"), null, { timeout: 20000 }).catch(() => {}); }
+        // (its phones' event stream open before a phone sends anything: sent sooner, a Play went to today's page's stream,
+        // gone with it, as GitHub's slower runs showed)
+        const listening = np.waitForResponse((r) => r.url().includes("/api/tv/screens/events"), { timeout: 20000 }).catch(() => null);
+        await np.goto(BASE + "/next/#/");
+        await listening;
+        await np.waitForFunction(() => !!localStorage.getItem("tv.screenId"), null, { timeout: 20000 });
+        const sid = await np.evaluate(() => JSON.parse(localStorage.getItem("tv.screenId")));
+        ok(await waitFor(page, (sid) => fetch("/api/tv/screens").then((r) => r.json()).then((d) => d.screens.some((x) => x.id === sid && x.name === "New look screen")), sid, { timeout: 20000 }),
+          `the new look ${where}: a screen your phones see, by this device's name`);
+        const cmd = (body) => page.evaluate(([sid, body]) => fetch(`/api/tv/screens/${sid}/command`, { method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body) }).then((r) => r.status), [sid, body]);
+        const sent = await cmd({ cmd: "play", video: { id: "vvvvvvvvvv1", title: "First Video", type: "video", channel: { name: "Fake Channel", id: CH } }, at: 5 });
+        if (!inApp) {
+          const playing = await np.waitForFunction(() => /^#\/play\/video:vvvvvvvvvv1\?.*start=5000/.test(decodeURIComponent(location.hash)), null, { timeout: 20000 }).then(() => true, () => false);
+          ok(sent === 200 && playing, `the new look ${where}: a phone's Play plays it in the new look's player, from the phone's time (${decodeURIComponent(await np.evaluate(() => location.hash))})`);
+          await cmd({ cmd: "stop" });
+          ok(await np.waitForFunction(() => !/^#\/play\//.test(location.hash), null, { timeout: 15000 }).then(() => true, () => false),
+            `the new look ${where}: a phone's Stop leaves the player (${await np.evaluate(() => location.hash)})`);
+        } else {
+          const handed = await np.waitForFunction(() => location.pathname === "/" && location.hash === "#/watch/vvvvvvvvvv1"
+            && window.__fake?.log.some((l) => l[0] === "play" && l[1].id === "vvvvvvvvvv1" && l[1].startMs === 5000), null, { timeout: 20000 }).then(() => true, () => false);
+          ok(sent === 200 && handed, `the new look ${where}: a phone's Play goes to today's page, which plays it in the app's player from the phone's time (${np.url()})`);
+          ok(await waitFor(page, (sid) => fetch("/api/tv/screens").then((r) => r.json()).then((d) => d.screens.some((x) => x.id === sid && x.now?.video?.id === "vvvvvvvvvv1")), sid, { timeout: 20000 }),
+            `the new look ${where}: …and the phone sees it playing there, on the same screen`);
+          await cmd({ cmd: "stop" });
+          await np.waitForTimeout(1500);
+        }
+        ok(!nerrs.length, `the new look ${where} as a screen: no page errors (${nerrs.slice(0, 3).join(" | ")})`);
+        await sctx.close();
+      }
       await page.goto(BASE + "/next/#/search?in=youtube&q=Test");
       await page.waitForFunction(() => { const r = document.querySelector("[data-row='search:youtube-lists']")?.textContent || "";
         return /Fake Channel/.test(r) && /Fake Playlist/.test(r); }, null, { timeout: 20000 });

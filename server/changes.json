@@ -1,5 +1,13 @@
 [
  {
+  "version": "0.2.347",
+  "date": "2026-12-15",
+  "title": "A TV showing the new look is a screen your phones can play on",
+  "notes": [
+   "With the new look on, your TV shows up in a phone's Cast to a screen, and plays what you send it"
+  ]
+ },
+ {
   "version": "0.2.346",
   "date": "2026-12-15",
   "title": "The new look opens a YouTube link shared to the app, as today's page does",
@@ -357,14 +365,6 @@
   "title": "In the TV app, the new look's player shows the title of what's playing",
   "notes": [
    "On the TV, the new look's player shows the title of what's playing, not the one before's"
-  ]
- },
- {
-  "version": "0.2.303",
-  "date": "2026-12-13",
-  "title": "The new look's YouTube and Discover kept apart",
-  "notes": [
-   "The new look: the YouTube tab has no Movies or Shows pills, and Discover is the movies and shows catalogs, never YouTube"
   ]
  }
 ]

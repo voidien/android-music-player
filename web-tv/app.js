@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.346";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.347";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -3754,7 +3754,8 @@ function route() {
   view.classList.remove("busy");
   const done = (p) => Promise.resolve(p).finally(() => { if (!stale(tok)) { view.classList.remove("busy"); Player.place(); if (SpatialNav.on) SpatialNav.settle(); } });
   if (path === "/") return done(renderHome(tok));
-  if (path === "/who") { Who.open(); return done(renderHome(tok)); }   // (the new look's Switch profile, 0.2.278)
+  if (path === "/who") { Who.open(); return done(renderHome(tok)); }
+  if (path === "/from-phone") { view.innerHTML = loading(); return done(fromPhone()); }   // (0.2.347: a phone's Play the new look handed over)   // (the new look's Switch profile, 0.2.278)
   if (path === "/watch") return openWatch();
   if (path === "/movies") return done(renderMovies(tok, "movie"));
   if (path === "/shows") return done(renderMovies(tok, "series"));
@@ -10338,6 +10339,16 @@ const { Screen, Cast, screenCmd, chooseOne: choose, pickScreen, takeOver, castFi
   },
 });
 
+// (0.2.347) a phone's Play that reached this TV while it showed the new look (its lib/encore/screen.ts): in the app the new
+// look plays everything through this page's player, so it hands the command here (sessionStorage encore.fromPhone, at
+// #/from-phone) and it plays as on this page's own screen, in the version and from the time the phone sent. Anything
+// else (stale, or Back to here once it's over): back to the new look.
+async function fromPhone() {
+  let c = null;
+  try { c = JSON.parse(sessionStorage.getItem("encore.fromPhone") || "null"); sessionStorage.removeItem("encore.fromPhone"); } catch { /* none */ }
+  if (!c || c.type !== "command" || c.cmd !== "play" || !c.video || !(Date.now() - (c.handed || 0) < 60000)) { location.replace("/next/"); return; }
+  await Screen.run(c);
+}
 // a cast item's second line: its channel, or for an episode its show and which one
 function castSub(v) {
   if (!v) return "";
