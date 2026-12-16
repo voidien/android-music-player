@@ -328,6 +328,13 @@
 
 ## 2026-12-13 from 14:10 CST: a 4-hour /solo stretch (5): the new look built on GitHub, then the gaps
 
+- **0.2.366 (the owner, 2026-12-16: "Test our zilean against public"):** Server stats' Zilean check asks for up to 1000
+  results a search (`zilean.LIMIT`; Zilean's default is 100, so two that both had more than 100 looked caught up).
+  The owner's test from this PC (counts only): ours / public, first 1000 — Breaking Bad 397/842, The Office 658/1000,
+  Oppenheimer 207/374, Dune Part Two 211/376, One Piece 980/1000, Shogun 390/580, The Bear 270/919, Inside Out 2
+  100/199, Severance 294/971; at 100: Night at the Museum 22/49, Red Dwarf 36/100, Frieren 3/21, Planet Earth 18/39,
+  Spirited Away 53/85. Not ready for the switch (s1). Zilean ignores torznab's `offset` (same page again), so
+  past 1000 can't be counted. Also: CLAUDE.md's rule that waiting candidates go out together (2026-12-16).
 - **The briefing (memory `briefing-2026-12-13-solo5`):** first one batch, n5 (the new look built in GitHub's Checks,
   the Omen runs only git) + n4 (TV-size side-by-side pictures) + release.sh's batched-line fix; s1 (SSH to iota, this
   stretch only, read-only: Live now's log); then the gaps between today's page and the new look, YouTube first, found
