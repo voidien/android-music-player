@@ -1,5 +1,13 @@
 [
  {
+  "version": "0.2.344",
+  "date": "2026-12-15",
+  "title": "The new look's Discover has a Live tab, as today's Watch → Live",
+  "notes": [
+   "The new look: Live is a tab in Discover, beside Movies, Shows and Anime"
+  ]
+ },
+ {
   "version": "0.2.343",
   "date": "2026-12-15",
   "title": "The new look shows a movie's collection under its page, as today's",
@@ -357,14 +365,6 @@
   "title": "In the TV app on a TV, the new look at the size it was made for (an app update)",
   "notes": [
    "The new look in the Encore TV app on a TV: laid out as on a computer's TV view, 1280 wide fitted to your screen (needs the app's update)"
-  ]
- },
- {
-  "version": "0.2.300",
-  "date": "2026-12-13",
-  "title": "The new look's menu in the TV app on a TV",
-  "notes": [
-   "The new look in the Encore TV app on a TV: its menu down the side is back (You → Back to Encore TV is in it)"
   ]
  }
 ]

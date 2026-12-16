@@ -138,6 +138,11 @@
   `app/item/_components/movie-collection.tsx` above More like this): release order, or Story order where the titles
   give one (kept per collection on the device, `encore.collectionOrder.<id>`, as today's), This one / ✓ Seen / Watch
   next / the year under each card. tv_web_test before the 0.2.324 anime check.
+- **0.2.344 (the owner, 17:05, present: "Show a live tv tab in the discover menu on android in the new look"):**
+  Live is Discover's last kind tab (Movies · Shows · Anime · Live, as today's Watch → Live), shown whenever the server
+  lists Live TV (`useLiveTvView`, not the nav setting), and opens `/live` (fork `encore-tv-ui-347`, `LIVE` in
+  `app/discover/page.tsx`). A phone's bar has no room for Live TV, so this is how a phone reaches it from Discover.
+  tv_web_test in the new look's Live TV block, at 412 px wide; the 0.2.316 check's "Anime last" now ignores Live.
 
 ## 2026-12-13 from 14:10 CST: a 4-hour /solo stretch (5): the new look built on GitHub, then the gaps
 
@@ -879,6 +884,7 @@
 - **0.2.341:** Live TV's tuner logs each ad break (`livetv.ff_note`, `Tuner._told`: the source's new part, clock evened out, pieces skipped, a list not read) and a tuner that stops or starts again, to find Rugrats' repeating seconds; the TV rail's Today's page is "Today's" (fork `encore-tv-ui-344`). tests/test_livetv_notes.py; tv_web_test: it fits at 70%.
 - **0.2.342:** the new look on AIOStreams' web app v2.39.2 (fork `encore-tv-ui-345`: search waits, tooltips and WebGPU off on TVs, standard gamepads, HDR subtitle brightness, own subtitle font); `aioreleases.CUT_BASE` v2.39.2 (the owner's AIOStreams swapped to the cut on v2.39.2, racknerd, 16:04).
 - **0.2.343:** the new look has a movie's collection under its page (fork `encore-tv-ui-346`: `MovieCollection`, `lib/encore/collection.ts`; release or story order kept per collection, This one / Seen / Watch next). tv_web_test.
+- **0.2.344:** the new look's Discover has a Live tab (fork `encore-tv-ui-347`: `LIVE` in app/discover/page.tsx, shown when the server lists Live TV, opens /live), as today's Watch → Live; the owner asked for it on their phone. tv_web_test in the Live TV block at a phone's width.
 - **Where it stands (20:05, the end of the stretch):** released 0.2.161 – 0.2.174 (apps 1.0.187 – 1.0.189), each after a
   full local cycle (0.2.174: pytest 174, every suite, 711 page checks). Held: Xtream movies and series (main checkout,
   `roadie/still-watching-and-more`, until the owner has tried the new guide). Not tried on the box: the remote's arrows
