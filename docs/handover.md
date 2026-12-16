@@ -222,6 +222,17 @@
   why under each card, See all → Your list's For you) + `app/home/page.tsx`. YouTube's For you (`foryou`) stays its own
   row. A profile with a saved Edit Home gets it in its usual place, shown (as any new row). tv_web_test in 0.2.340's
   For you block, both looks.
+- **0.2.354 (Zilean on Server stats, both looks; the owner's i3, 18:11):** `server/zilean.py`: settings `zilean_url`
+  (yours; empty: nothing asked) and `zilean_public_url` (default the public one their AIOStreams uses now,
+  zileanfortheweebs.midnightignite.me), Profiles & server → Server settings → Zilean (both looks). Every 6 hours (90 s
+  after start, then when 6 h old) and on Check now it asks both the same 4 torznab searches (`SEARCHES`: Breaking Bad,
+  Night at the Museum, Red Dwarf, Frieren) and keeps only the counts (DATA_DIR/zilean.json); `GET /api/admin/zilean`
+  says each search's counts, `matched` of 4 and `ready` (yours ≥ the public one on all 4, none failed): the owner's s1
+  is to switch their AIOStreams to theirs then. Server stats: today's `zileanPanel` (#ss-zilean, #zl-check), the new
+  look's `Zilean` part (fork `encore-tv-ui-356`, `app/admin/stats.tsx`, `app/admin/settings.tsx`). No torrent count:
+  Zilean has no HTTP answer for it (iota's database only). The owner sets their address after the release (theirs
+  answers at http://iota:8181 from this PC). Tests: tests/test_zilean.py; tv_web_test both Server stats blocks
+  (mock_media.py's `/zilean/ours|public/torznab/api`: yours has no Frieren).
 
 ## 2026-12-13 from 14:10 CST: a 4-hour /solo stretch (5): the new look built on GitHub, then the gaps
 
