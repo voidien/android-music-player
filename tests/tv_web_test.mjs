@@ -3334,6 +3334,11 @@ try {
       const saved = await waitFor(page, () => fetch("/api/me").then((r) => r.json()).then((d) => d.settings?.tv_web_prefs?.nextCountdown === "10" && d.settings), null, { timeout: 15000 });
       ok(saved.tv_web_prefs.subtitleSize === "large" && saved.tv_next_wait === 10,
         "the new look's settings: changed on that device, kept on the profile, today's Next episode after too (Countdown 10 s)");
+      // (0.2.358) …and today's Wait for me (0) is one of its choices too
+      await op.locator(`[id="${cdId}"]`).click({ timeout: 15000 });
+      await op.getByRole("option", { name: "Wait for me" }).click();
+      ok(await waitFor(page, () => fetch("/api/me").then((r) => r.json()).then((d) => d.settings?.tv_next_wait === 0), null, { timeout: 15000 }).then(() => true, () => false),
+        "the new look's settings: Countdown's Wait for me is today's Next episode after's");
       await other.close();
       await setPrefs(prior);
       await setWait(30);

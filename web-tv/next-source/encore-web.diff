@@ -13225,7 +13225,7 @@ index eddd91ddd..f89b28585 100644
        id: 'player',
        label: t`Player`,
 diff --git a/packages/web/src/app/settings/playback.tsx b/packages/web/src/app/settings/playback.tsx
-index 662f928e4..7e5f0ae33 100644
+index 662f928e4..b134c45da 100644
 --- a/packages/web/src/app/settings/playback.tsx
 +++ b/packages/web/src/app/settings/playback.tsx
 @@ -20,6 +20,7 @@ import { SettingsCard } from './_components/settings-card';
@@ -13236,7 +13236,17 @@ index 662f928e4..7e5f0ae33 100644
  
  const nextPromptHelp = (prompt: NextPrompt) =>
    ({
-@@ -226,20 +227,26 @@ export function PlaybackSection() {
+@@ -201,7 +202,8 @@ export function PlaybackSection() {
+             label={t`Countdown`}
+             options={NEXT_COUNTDOWNS.map((s) => ({
+               value: String(s),
+-              label: seconds(s),
++              // (Encore TV's 0: today's Wait for me, nothing plays on by itself)
++              label: s ? seconds(s) : t`Wait for me`,
+             }))}
+             value={String(nextCountdown)}
+             onValueChange={(v) => setNextCountdown(Number(v))}
+@@ -226,20 +228,26 @@ export function PlaybackSection() {
            />
          )}
        </SettingsCard>
@@ -17820,6 +17830,29 @@ index e3fa83bef..2d06add9f 100644
    React.useLayoutEffect(() => {
      onVideoPlace?.({
        width: room.width,
+diff --git a/packages/web/src/features/player/next-episode.tsx b/packages/web/src/features/player/next-episode.tsx
+index ed5f46202..154e17bfe 100644
+--- a/packages/web/src/features/player/next-episode.tsx
++++ b/packages/web/src/features/player/next-episode.tsx
+@@ -436,7 +436,8 @@ export function useUpNextPrompt({
+   ]);
+ 
+   const [leftMs, setLeftMs] = React.useState(countdown * 1000);
+-  const counting = shown && autoplay && !paused;
++  // (Encore TV's Wait for me, 0: the card waits for a press)
++  const counting = shown && autoplay && !paused && countdown > 0;
+   const seconds = Math.max(1, Math.ceil(leftMs / 1000));
+   React.useEffect(() => {
+     if (!shown) setLeftMs(countdown * 1000);
+@@ -554,7 +555,7 @@ export function useUpNextPrompt({
+             <div
+               className="h-full bg-white transition-[width] duration-200 ease-linear"
+               style={{
+-                width: `${Math.max(0, Math.min(100, (leftMs / (countdown * 1000)) * 100))}%`,
++                width: `${countdown > 0 ? Math.max(0, Math.min(100, (leftMs / (countdown * 1000)) * 100)) : 100}%`,
+               }}
+             />
+           </div>
 diff --git a/packages/web/src/features/player/options.tsx b/packages/web/src/features/player/options.tsx
 index 14ceaa8e7..c12345787 100644
 --- a/packages/web/src/features/player/options.tsx
@@ -24488,10 +24521,10 @@ index 000000000..efaeb1e01
 +}
 diff --git a/packages/web/src/lib/encore/router.ts b/packages/web/src/lib/encore/router.ts
 new file mode 100644
-index 000000000..97f477ba9
+index 000000000..084faa860
 --- /dev/null
 +++ b/packages/web/src/lib/encore/router.ts
-@@ -0,0 +1,1547 @@
+@@ -0,0 +1,1545 @@
 +/*
 + * Encore TV: the app's requests, answered from Encore's own API. The screens
 + * ask their client for paths like `/UserItems/Resume`; in Encore's build the
@@ -25634,11 +25667,10 @@ index 000000000..97f477ba9
 +        };
 +      }>('GET', '/api/me', undefined, signal);
 +      const prefs = { ...(me.settings?.tv_web_prefs ?? {}) };
-+      // Next episode's countdown is today's Next episode after (tv_next_wait: 10, 30 or 60 s; its 0, Play now only,
-+      // has no countdown here, so it's left as it is)
++      // Next episode's countdown is today's Next episode after (tv_next_wait: 10, 30 or 60 s, or 0, Wait for me)
 +      const wait = me.settings?.tv_next_wait;
 +      shownWait = wait ?? null;
-+      if (wait && [10, 30, 60].includes(wait)) {
++      if (typeof wait === 'number' && [0, 10, 30, 60].includes(wait)) {
 +        prefs.nextCountdown = String(wait);
 +        prefs.saved = '1';
 +      }
@@ -25662,10 +25694,9 @@ index 000000000..97f477ba9
 +      // (its countdown, today's Next episode after: sent only when it changed here, so a change on today's page since
 +      // isn't undone by another setting saved here; 30, the usual, is kept as no value)
 +      const wait = Number(kept.nextCountdown ?? 30);
-+      // (Play now only there shows the usual 30 here: only another pick is a change)
-+      const base = shownWait === 0 ? 30 : shownWait;
++      const base = shownWait;
 +      const changed =
-+        base !== null && [10, 30, 60].includes(wait) && wait !== base;
++        base !== null && [0, 10, 30, 60].includes(wait) && wait !== base;
 +      if (changed) shownWait = wait;
 +      await encore('POST', '/api/me/settings', {
 +        tv_web_prefs: kept,
@@ -29097,7 +29128,7 @@ index 049f11133..890e1b4ec 100644
      (users.data?.length ?? 0) > 1 ||
      (__STANDALONE__ && pickerServers(client.base).length > 0)
 diff --git a/packages/web/src/lib/settings/index.ts b/packages/web/src/lib/settings/index.ts
-index c5c15dbed..eb2e25d84 100644
+index c5c15dbed..54e984819 100644
 --- a/packages/web/src/lib/settings/index.ts
 +++ b/packages/web/src/lib/settings/index.ts
 @@ -337,7 +337,11 @@ export type DiscordEvent = (typeof DISCORD_EVENTS)[number];
@@ -29106,9 +29137,9 @@ index c5c15dbed..eb2e25d84 100644
  export const NEXT_LEADS = [15, 30, 45, 60, 90, 120] as const;
 -export const NEXT_COUNTDOWNS = [5, 10, 15, 30] as const;
 +/** Encore TV: today's page's choices for Next episode after (settings `tv_next_wait`), one value for both looks (the
-+ * owner's s2: lib/encore/router.ts reads and writes it). */
++ * owner's s2: lib/encore/router.ts reads and writes it); 0 is today's Wait for me: the card shows, nothing counts down. */
 +export const NEXT_COUNTDOWNS: readonly number[] = __ENCORE__
-+  ? [10, 30, 60]
++  ? [0, 10, 30, 60]
 +  : [5, 10, 15, 30];
  /** Episodes in a row with no input before asking; 0 never asks. */
  export const STILL_WATCHING_AFTER = [0, 2, 3, 4, 5, 8] as const;
@@ -29219,7 +29250,7 @@ index b4714e693..52ed8b83a 100644
  
  const asField = (target: EventTarget | null): Field | null =>
 diff --git a/packages/web/src/locales/en-GB.po b/packages/web/src/locales/en-GB.po
-index 99f411f12..0aad30a30 100644
+index 99f411f12..fbce424a0 100644
 --- a/packages/web/src/locales/en-GB.po
 +++ b/packages/web/src/locales/en-GB.po
 @@ -7,23 +7,257 @@ msgstr ""
@@ -36308,7 +36339,15 @@ index 99f411f12..0aad30a30 100644
  #: src/lib/input/actions.ts
  msgid "Volume up"
  msgstr "Volume up"
-@@ -6292,6 +10583,15 @@ msgstr "VPN"
+@@ -6288,10 +10579,23 @@ msgstr "Volume up key"
+ msgid "VPN"
+ msgstr "VPN"
+ 
++#: src/app/settings/playback.tsx
++msgid "Wait for me"
++msgstr "Wait for me"
++
+ #: src/app/settings/starting.tsx
  msgid "Wait for the one chosen"
  msgstr "Wait for the one chosen"
  
@@ -36324,7 +36363,7 @@ index 99f411f12..0aad30a30 100644
  #: src/app/downloads/page.tsx
  msgid "Waiting"
  msgstr "Waiting"
-@@ -6312,6 +10612,19 @@ msgstr "Waiting for approval…"
+@@ -6312,6 +10616,19 @@ msgstr "Waiting for approval…"
  msgid "Waiting for peers to send…"
  msgstr "Waiting for peers to send…"
  
@@ -36344,7 +36383,7 @@ index 99f411f12..0aad30a30 100644
  #: src/lib/streams/index.ts
  msgid "Wasted"
  msgstr "Wasted"
-@@ -6321,6 +10634,10 @@ msgstr "Wasted"
+@@ -6321,6 +10638,10 @@ msgstr "Wasted"
  msgid "Watch"
  msgstr "Watch"
  
@@ -36355,7 +36394,7 @@ index 99f411f12..0aad30a30 100644
  #: src/features/party/in-party.tsx
  msgid "Watch along"
  msgstr "Watch along"
-@@ -6329,6 +10646,21 @@ msgstr "Watch along"
+@@ -6329,6 +10650,21 @@ msgstr "Watch along"
  msgid "Watch as someone else on this configuration. A profile with a PIN needs it again after switching away."
  msgstr "Watch as someone else on this configuration. A profile with a PIN needs it again after switching away."
  
@@ -36377,7 +36416,7 @@ index 99f411f12..0aad30a30 100644
  #: src/app/settings/playback.tsx
  msgid "Watch parties"
  msgstr "Watch parties"
-@@ -6351,6 +10683,10 @@ msgstr "Watch together"
+@@ -6351,6 +10687,10 @@ msgstr "Watch together"
  #: src/app/discover/page.tsx
  #: src/app/history/page.tsx
  #: src/app/item/_components/actions.tsx
@@ -36388,7 +36427,7 @@ index 99f411f12..0aad30a30 100644
  msgid "Watched"
  msgstr "Watched"
  
-@@ -6364,6 +10700,8 @@ msgstr "Watched marks and resume points are removed from this server. Favourites
+@@ -6364,6 +10704,8 @@ msgstr "Watched marks and resume points are removed from this server. Favourites
  
  #: src/app/settings/page.tsx
  #: src/features/party/in-party.tsx
@@ -36397,7 +36436,7 @@ index 99f411f12..0aad30a30 100644
  msgid "Watching"
  msgstr "Watching"
  
-@@ -6379,14 +10717,48 @@ msgstr "Watching {name}"
+@@ -6379,14 +10721,48 @@ msgstr "Watching {name}"
  msgid "Watching {name}, {at} in"
  msgstr "Watching {name}, {at} in"
  
@@ -36446,7 +36485,7 @@ index 99f411f12..0aad30a30 100644
  #: src/app/settings/streaming.tsx
  msgid "What other peers may download from this device each second, while a torrent is open."
  msgstr "What other peers may download from this device each second, while a torrent is open."
-@@ -6419,10 +10791,34 @@ msgstr "What to save"
+@@ -6419,10 +10795,34 @@ msgstr "What to save"
  msgid "What touching or holding the video does."
  msgstr "What touching or holding the video does."
  
@@ -36481,7 +36520,7 @@ index 99f411f12..0aad30a30 100644
  #: src/app/settings/apps.tsx
  msgid "What your Discord profile shows."
  msgstr "What your Discord profile shows."
-@@ -6431,10 +10827,30 @@ msgstr "What your Discord profile shows."
+@@ -6431,10 +10831,30 @@ msgstr "What your Discord profile shows."
  msgid "What your speakers or receiver take. Surround sound with more is mixed down, with its dialogue kept in."
  msgstr "What your speakers or receiver take. Surround sound with more is mixed down, with its dialogue kept in."
  
@@ -36512,7 +36551,7 @@ index 99f411f12..0aad30a30 100644
  #: src/lib/input/keys.ts
  msgid "Wheel down"
  msgstr "Wheel down"
-@@ -6479,6 +10895,10 @@ msgstr "When the TV or receiver decodes it"
+@@ -6479,6 +10899,10 @@ msgstr "When the TV or receiver decodes it"
  msgid "Where a file names its intro, credits, recap or preview chapters, skipping uses them instead of the server's times, since they fit that exact file. The rest still come from the server."
  msgstr "Where a file names its intro, credits, recap or preview chapters, skipping uses them instead of the server's times, since they fit that exact file. The rest still come from the server."
  
@@ -36523,7 +36562,7 @@ index 99f411f12..0aad30a30 100644
  #: src/app/settings/about.tsx
  msgid "Where the app is made, and where to report a problem."
  msgstr "Where the app is made, and where to report a problem."
-@@ -6495,6 +10915,14 @@ msgstr "Where the navigation goes when the window is wide enough for a sidebar."
+@@ -6495,6 +10919,14 @@ msgstr "Where the navigation goes when the window is wide enough for a sidebar."
  msgid "Where they go and how many run at once"
  msgstr "Where they go and how many run at once"
  
@@ -36538,7 +36577,7 @@ index 99f411f12..0aad30a30 100644
  #: src/app/settings/interface.tsx
  msgid "Whether the bar at the bottom, and tabs along the top, name each page."
  msgstr "Whether the bar at the bottom, and tabs along the top, name each page."
-@@ -6511,6 +10939,14 @@ msgstr "Whether the rail names each page under its icon."
+@@ -6511,6 +10943,14 @@ msgstr "Whether the rail names each page under its icon."
  msgid "Whether the tabs name each page beside its icon."
  msgstr "Whether the tabs name each page beside its icon."
  
@@ -36553,7 +36592,7 @@ index 99f411f12..0aad30a30 100644
  #: src/app/settings/_components/shortcut-settings.tsx
  msgid "While a channel plays. On a TV, up and down change channel too, and the number keys pick one by its number."
  msgstr "While a channel plays. On a TV, up and down change channel too, and the number keys pick one by its number."
-@@ -6540,9 +10976,19 @@ msgid "Who's watching"
+@@ -6540,9 +10980,19 @@ msgid "Who's watching"
  msgstr "Who's watching"
  
  #: src/app/sign-in/page.tsx
@@ -36573,7 +36612,7 @@ index 99f411f12..0aad30a30 100644
  #: src/app/settings/subtitles.tsx
  msgid "Width"
  msgstr "Width"
-@@ -6551,6 +10997,10 @@ msgstr "Width"
+@@ -6551,6 +11001,10 @@ msgstr "Width"
  msgid "Win"
  msgstr "Win"
  
@@ -36584,7 +36623,7 @@ index 99f411f12..0aad30a30 100644
  #: src/app/settings/streaming.tsx
  msgid "WireGuard file"
  msgstr "WireGuard file"
-@@ -6563,6 +11013,14 @@ msgstr "With {names}"
+@@ -6563,6 +11017,14 @@ msgstr "With {names}"
  msgid "With a finger or the mouse button, at the held speed."
  msgstr "With a finger or the mouse button, at the held speed."
  
@@ -36599,7 +36638,7 @@ index 99f411f12..0aad30a30 100644
  #: src/app/settings/_components/version-settings.tsx
  msgid "Words or /pattern/"
  msgstr "Words or /pattern/"
-@@ -6571,6 +11029,16 @@ msgstr "Words or /pattern/"
+@@ -6571,6 +11033,16 @@ msgstr "Words or /pattern/"
  msgid "Writer"
  msgstr "Writer"
  
@@ -36616,7 +36655,7 @@ index 99f411f12..0aad30a30 100644
  #: src/app/settings/browsing.tsx
  msgid "Year"
  msgstr "Year"
-@@ -6579,6 +11047,24 @@ msgstr "Year"
+@@ -6579,6 +11051,24 @@ msgstr "Year"
  msgid "Yellow"
  msgstr "Yellow"
  
@@ -36641,7 +36680,7 @@ index 99f411f12..0aad30a30 100644
  #: src/app/live-tv/page.tsx
  msgid "Yesterday"
  msgstr "Yesterday"
-@@ -6601,22 +11087,156 @@ msgstr "You can change this later in Settings, under About."
+@@ -6601,22 +11091,156 @@ msgstr "You can change this later in Settings, under About."
  msgid "You left the party."
  msgstr "You left the party."
  
@@ -36798,7 +36837,7 @@ index 99f411f12..0aad30a30 100644
  #: src/lib/playback/player-choice.ts
  msgid "your player"
  msgstr "your player"
-@@ -6633,6 +11253,24 @@ msgstr "Your player does not report back, so mark it as watched once you finish.
+@@ -6633,6 +11257,24 @@ msgstr "Your player does not report back, so mark it as watched once you finish.
  msgid "Your player plays in another app, which can't follow a party. Choose the app's own player in settings to watch along."
  msgstr "Your player plays in another app, which can't follow a party. Choose the app's own player in settings to watch along."
  
@@ -36823,7 +36862,7 @@ index 99f411f12..0aad30a30 100644
  #: src/app/settings/_components/version-settings.tsx
  msgid "Your quick filters"
  msgstr "Your quick filters"
-@@ -6641,10 +11279,158 @@ msgstr "Your quick filters"
+@@ -6641,10 +11283,158 @@ msgstr "Your quick filters"
  msgid "Your rating"
  msgstr "Your rating"
  
