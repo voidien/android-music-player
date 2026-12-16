@@ -260,6 +260,12 @@
   doesn't count down at 0 (`counting` in `features/player/next-episode.tsx`: it shows Play now, its bar full); the
   router passes today's 0 through both ways (`shownWait` no longer treats 0 as 30). At the very end of the file the
   new look still plays on, as with any countdown (its `useEnded`). Test: the s2 block (Wait for me there is today's 0).
+- **0.2.359 (the new look as a screen, part 5: Audio and Subtitles from the phone, in a browser):** fork
+  `encore-tv-ui-361`: `lib/playback/now-playing.ts` keeps the showing player (`playingNow`) for `playingTracks` (labels,
+  which is on, subtitles off: the TV app's shape) and `pickPlayingTrack` (a place in the list; subtitles -1 off);
+  `lib/encore/screen.ts` puts `tracks` in the state it reports and takes the remote's `tracks` with `pick`, so the
+  phone's Audio and Subtitles (a movie's or an episode's) list them on the phone. Without `pick` (no list told) nothing
+  opens there. Still not done from a phone in a browser: sleep. Test: the browser half of 0.2.347's screen block.
 
 ## 2026-12-13 from 14:10 CST: a 4-hour /solo stretch (5): the new look built on GitHub, then the gaps
 
