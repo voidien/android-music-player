@@ -255,6 +255,11 @@
   phone's time and plays (the mini player grows back), as today's page does; before, its page's address was the same,
   so nothing happened and it played on to its end (Up next then took over). The earlier note "closes the player at
   once" was this: the video it was near the end of ended. Test: the browser half of 0.2.347's screen block.
+- **0.2.358 (s2: Next episode after's Wait for me in the new look):** fork `encore-tv-ui-360`: `NEXT_COUNTDOWNS` in
+  Encore's build is `[0, 10, 30, 60]`, 0 labelled Wait for me (`app/settings/playback.tsx`); the Next episode card
+  doesn't count down at 0 (`counting` in `features/player/next-episode.tsx`: it shows Play now, its bar full); the
+  router passes today's 0 through both ways (`shownWait` no longer treats 0 as 30). At the very end of the file the
+  new look still plays on, as with any countdown (its `useEnded`). Test: the s2 block (Wait for me there is today's 0).
 
 ## 2026-12-13 from 14:10 CST: a 4-hour /solo stretch (5): the new look built on GitHub, then the gaps
 
