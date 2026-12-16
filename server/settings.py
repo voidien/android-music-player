@@ -23,6 +23,7 @@ def img_hosts(saved):
     return tuple(dict.fromkeys(DEFAULT_IMG + tuple(saved or ())))
 DEFAULT_META = "https://v3-cinemeta.strem.io"
 DEFAULT_OPENSUBS = "https://opensubtitles-v3.strem.io"   # (its free Stremio addon: no key)
+DEFAULT_ZILEAN_PUBLIC = "https://zileanfortheweebs.midnightignite.me"   # (the public Zilean the owner's AIOStreams uses now)
 
 # New features, switched on for the whole server here (tv_addons and tv_anime then per profile too)
 FEATURES = {
@@ -54,8 +55,11 @@ SPEC = {
     # your own reverse proxy in front of Encore (Caddy on a VPS reaching it over Tailscale): its address, so each
     # visitor is still told apart (sign-in lockouts, Bandwidth) by the address it passes on in X-Forwarded-For
     "trusted_proxies": ("TRUSTED_PROXIES", "ips", ()),
+    # Zilean (server/zilean.py, Server stats → Zilean): your own, measured against the public one until it has caught up
+    "zilean_url": ("ZILEAN_URL", "url", ""),
+    "zilean_public_url": ("ZILEAN_PUBLIC_URL", "url", DEFAULT_ZILEAN_PUBLIC),
 }
-EMPTY_MEANS_NONE = ("addon_img_hosts", "addon_meta_url", "opensubtitles_url")   # set but empty in .env: none (not the default)
+EMPTY_MEANS_NONE = ("addon_img_hosts", "addon_meta_url", "opensubtitles_url", "zilean_public_url")   # set but empty in .env: none (not the default)
 HOST_RE = re.compile(r"^[a-z0-9]([a-z0-9-]{0,62}\.)*[a-z0-9-]{1,63}(:\d{1,5})?$")
 DOMAIN_RE = re.compile(r"^[a-z0-9]([a-z0-9-]{0,62}\.)*[a-z0-9-]{1,63}$")
 TOKEN_RE = re.compile(r"^[\x21-\x7e]{0,500}$")
@@ -98,7 +102,7 @@ def clean(key, value):
             u = urllib.parse.urlsplit(v)
             if u.scheme not in ("http", "https") or not u.hostname or len(v) > 300 or re.search(r"\s", v):
                 raise ValueError(f"{key}: an http(s):// address")
-        return v.rstrip("/") if key in ("addon_meta_url", "opensubtitles_url") else v
+        return v.rstrip("/") if key in ("addon_meta_url", "opensubtitles_url", "zilean_url", "zilean_public_url") else v
     if kind == "ips":
         out = []
         for x in _list(value):

@@ -77,3 +77,7 @@
 .aio-rel:first-of-type { border-top: 0; }
 .aio-lines { margin: 4px 0 0; padding-left: 18px; }
 .aio-lines li { margin: 2px 0; }
+/* Server stats → Zilean: yours beside the public one */
+.zl-table { width: 100%; border-collapse: collapse; margin: 6px 0; }
+.zl-table th, .zl-table td { text-align: left; padding: 4px 8px 4px 0; border-top: 1px solid var(--line); }
+.zl-table th { font-weight: 600; border-top: 0; }

@@ -1037,6 +1037,13 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, page.encode(), "text/html")
         if u.path == "/anime-map.json":
             return self.send(200, anime_map(), "application/json")
+        if re.match(r"^/zilean/(ours|public)/torznab/api$", u.path):   # a fake Zilean (zilean.py): ours finds no Frieren yet
+            q = urllib.parse.parse_qs(u.query).get("q", [""])[0]
+            n = {"Breaking Bad": 100, "Night at the Museum": 49, "Red Dwarf": 100, "Frieren": 21}.get(q, 3)
+            if u.path.startswith("/zilean/ours/") and q == "Frieren":
+                n = 0
+            items = "".join(f"<item><title>{q} {i}</title></item>" for i in range(n))
+            return self.send(200, f'<?xml version="1.0"?><rss><channel>{items}</channel></rss>'.encode(), "application/rss+xml")
         if u.path == "/github/releases":   # a fake GitHub releases list for AIOStreams (aioreleases.py): a nightly, an app's, two of the server's
             import json
             day = lambda n: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - n * 86400))
