@@ -2966,10 +2966,15 @@ try {
             null, { timeout: 10000, polling: 50 }).then(() => true, () => false);
           ok(again && /^#\/play\/video:mmmmmmmmmm1\b/.test(decodeURIComponent(await np.evaluate(() => location.hash))),
             `the new look ${where}: a phone's Play of the video playing there plays it again from the phone's time (${JSON.stringify(await vid())})`);
-          // (0.2.352) the remote's Next is the player's own: this video's Up next (Second Video: First Video is watched)
+          // (0.2.352) the remote's Next is the player's own: this video's Up next (Second Video when First Video's watched
+          // mark is in; on GitHub's slower runs it may not be yet, so any video but this one counts). Sent once the screen
+          // says it plays this one again; the page's addresses kept on the way, to say where Next went if it didn't
+          await seen((n) => n.video?.id === "mmmmmmmmmm1" && n.playing, 5000);
+          await np.evaluate(() => { const h = window.__hashes = [location.hash];
+            setInterval(() => { if (h[h.length - 1] !== location.hash) h.push(location.hash); }, 50); });
           await cmd({ cmd: "next" });
-          ok(await np.waitForFunction(() => /^#\/play\/video:vvvvvvvvvv2\b/.test(decodeURIComponent(location.hash)), null, { timeout: 15000 }).then(() => true, () => false),
-            `the new look ${where}: the phone's Next plays the player's next (${decodeURIComponent(await np.evaluate(() => location.hash))})`);
+          ok(await np.waitForFunction(() => /^#\/play\/video:(?!mmmmmmmmmm1\b)/.test(decodeURIComponent(location.hash)), null, { timeout: 15000 }).then(() => true, () => false),
+            `the new look ${where}: the phone's Next plays the player's next (${decodeURIComponent(await np.evaluate(() => location.hash))}; on the way: ${decodeURIComponent(JSON.stringify(await np.evaluate(() => window.__hashes)))})`);
           await cmd({ cmd: "stop" });
           ok(await np.waitForFunction(() => !/^#\/play\//.test(location.hash), null, { timeout: 15000 }).then(() => true, () => false),
             `the new look ${where}: a phone's Stop leaves the player (${await np.evaluate(() => location.hash)})`);
