@@ -3452,6 +3452,40 @@ try {
       ok(back.brand === "255 77 90" && back.bg === "#0f0f10" && !back.theme, `the new look's Theme: Default goes back to Encore's own (${JSON.stringify(back)})`);
       await noError("the Theme page's colours");
     }
+    {   // (0.2.367, the owner: "The remote works on the player not the UI") the new look as a screen in the TV app: a
+      // phone's arrows and OK move it while browsing (the page presses them, as a browser's; the app's made-up press
+      // never moved it), and Back is still the app's own
+      const kctx = await browser.newContext({ viewport: { width: 1920, height: 1080 }, isMobile: true, storageState: await ctx.storageState() });
+      await kctx.addInitScript(FAKE);
+      await kctx.addInitScript(() => {
+        window.EncoreTVAndroid.isTV = () => true;
+        window.__rk = []; window.EncoreTVAndroid.remoteKey = (k) => window.__rk.push(k);
+        localStorage.setItem("encore.newLook", "1"); localStorage.removeItem("encore.next.appPlayer");
+        localStorage.setItem("tv.screen", "true"); localStorage.setItem("tv.screenName", JSON.stringify("Keys TV"));
+      });
+      const kp = await kctx.newPage();
+      const listening = kp.waitForResponse((r) => r.url().includes("/api/tv/screens/events"), { timeout: 20000 }).catch(() => null);
+      await kp.goto(BASE + "/next/#/");
+      await listening;
+      await kp.locator("[data-ui=tv-rail]").first().waitFor({ timeout: 20000 });
+      await kp.waitForFunction(() => !!localStorage.getItem("tv.screenId"), null, { timeout: 20000 });
+      const ksid = await kp.evaluate(() => JSON.parse(localStorage.getItem("tv.screenId")));
+      const key = (k) => page.evaluate(([sid, k]) => fetch(`/api/tv/screens/${sid}/command`, { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ cmd: "key", key: k }) }).then((r) => r.status), [ksid, k]);
+      const focusOf = () => kp.evaluate(() => { const a = document.activeElement; return !a || a === document.body ? "" : a.outerHTML.slice(0, 120); });
+      await kp.waitForTimeout(1500);
+      const was = await focusOf();
+      await key("down");
+      const moved = await kp.waitForFunction((was) => { const a = document.activeElement; return !!a && a !== document.body && a.outerHTML.slice(0, 120) !== was; }, was, { timeout: 10000 })
+        .then(() => true, () => false);
+      ok(moved && !(await kp.evaluate(() => window.__rk.length)),
+        `the new look in the TV app: a phone's Down moves it, pressed by the page, not the app (${JSON.stringify(await kp.evaluate(() => window.__rk))})`);
+      await key("back");
+      ok(await kp.waitForFunction(() => window.__rk.join() === "back", null, { timeout: 10000 }).then(() => true, () => false),
+        "the new look in the TV app: a phone's Back is still the app's own");
+      await kctx.close();
+      await noError("a phone's keys in the new look in the app");
+    }
     // (0.2.340) For you for movies and shows, as today's Watch → For you: Your list's filter, what it's from, Refresh,
     // why each was picked under its card
     {

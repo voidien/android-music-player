@@ -13,7 +13,7 @@ sys.path.insert(0, os.path.join(ROOT, "server"))
 import settings  # noqa: E402
 import zilean  # noqa: E402
 
-FOUND = {"public": {"Breaking Bad": 100, "Night at the Museum": 49, "Red Dwarf": 100, "Frieren": 21}}
+FOUND = {"public": {"Breaking Bad": 842, "Night at the Museum": 49, "Red Dwarf": 100, "Frieren": 21}}
 
 
 class Torznab(http.server.BaseHTTPRequestHandler):
@@ -26,6 +26,7 @@ class Torznab(http.server.BaseHTTPRequestHandler):
             self.end_headers()
             return
         n = FOUND.get(which, FOUND["public"]).get(q, 0)
+        n = min(n, int(urllib.parse.parse_qs(u.query).get("limit", ["100"])[0]))   # (like Zilean: 100 unless asked for more)
         body = ("<rss><channel>" + "<item><title>x</title></item>" * n + "</channel></rss>").encode()
         self.send_response(200)
         self.send_header("Content-Length", str(len(body)))
@@ -52,6 +53,7 @@ def base(tmp_path, monkeypatch):
 
 def test_count_and_failure(base):
     assert zilean.count(base + "/public", "Night at the Museum")[0] == 49
+    assert zilean.count(base + "/public", "Breaking Bad")[0] == 842   # past Zilean's default 100 (it's asked for 1000)
     n, _secs, err = zilean.count(base + "/down", "Frieren")
     assert n is None and "502" in err
 

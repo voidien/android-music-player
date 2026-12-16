@@ -1,5 +1,14 @@
 [
  {
+  "version": "0.2.367",
+  "date": "2026-12-16",
+  "title": "Your phone's remote moves the new look on the TV again, and Server stats' Zilean check counts past 100",
+  "notes": [
+   "Your phone's remote: the arrows and OK move the new look on the TV again",
+   "Server stats: Zilean's check counts up to 1000 results a search, so yours isn't called caught up too soon"
+  ]
+ },
+ {
   "version": "0.2.365",
   "date": "2026-12-15",
   "title": "Twelve steps in one release (0.2.354 to 0.2.365), the themes fixed among them",
@@ -365,15 +374,6 @@
   "title": "YouTube's search in the new look gets All, Videos, Channels and Playlists, and More results",
   "notes": [
    "The new look: YouTube's search has All, Videos, Channels and Playlists, and More results"
-  ]
- },
- {
-  "version": "0.2.311",
-  "date": "2026-12-13",
-  "title": "A YouTube playlist's Play all in the new look, and a video card's Not interested",
-  "notes": [
-   "The new look: a YouTube playlist's Play all, its videos in order",
-   "The new look: a YouTube video's menu has Go to channel, Not interested and Don't recommend, with Undo"
   ]
  }
 ]

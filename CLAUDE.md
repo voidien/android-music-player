@@ -1,6 +1,8 @@
 See AGENTS.md for the toolchain, tests, CI and how changes reach users. A new session carrying on the work: read `docs/handover.md` first.
 
-**Releases are pre-approved, always** (the owner, 2026-12-10: "auto release on green, make that a rule"): once GitHub's Checks pass on the committed candidate (`tools/gh-ci.sh` ends "CYCLE GREEN"), release it with `tools/release.sh gh <old> <new> <message file> [<handover line file>]` without asking, one release at a time, then say what went out. Read the last line, not the job's exit code.
+**Releases are pre-approved, always** (the owner, 2026-12-10: "auto release on green, make that a rule"): once GitHub's Checks pass on the committed candidate (`tools/gh-ci.sh` ends "CYCLE GREEN"), release it with `tools/release.sh gh <old> <new> <message file> [<handover line file>]` without asking, then say what went out. Read the last line, not the job's exit code.
+
+**Waiting candidates go out together** (the owner, 2026-12-16: "whenever releases stack up … automatically squish the stack together"): when two or more candidates are waiting, don't release them one by one. Replay them in order onto the last release in one worktree, squash to one commit, run GitHub's Checks once and release it as the highest number built. The numbers in between are skipped; each step keeps its own handover line, "- **0.2.N:** (built as 0.2.M) …", and its own "- " line in What's new. A single candidate still goes out alone. If the batch fails, find the step from the separate worktrees, kept until the release, fix it and run the batch again. How it was done for 0.2.365: docs/handover.md "Batching waiting candidates".
 
 **GitHub gates releases, not this PC** (the owner, 2026-12-12: "allow GitHub to gate releases. Use minimal local resources"): don't run the whole `tools/ci-full.sh` here unless the owner asks; while fixing, run only the checks the change touches.
 
@@ -10,7 +12,7 @@ A stretch (`/solo 3h`, "go autonomous for 3 hours") opens with a briefing: inter
 - **What to do:** what the briefing agreed, then `docs/encore-tv-plan.md` §I in its order. Nothing the owner hasn't decided gets built.
 - **Questions:** never in chat. Write each one in `.claude/solo-questions.md` with the default you took (the safest, easiest to undo), and move to work that doesn't depend on it. At the end, put them all on one decisions page and link it in the report.
 - **Checks:** while fixing, only the tests the change touches. Before each release, GitHub's Checks (`tools/gh-ci.sh`): see "Checks before a release" in `docs/handover.md`.
-- **Releases** stay pre-approved: GitHub's Checks green on your candidate → `tools/release.sh gh`. One release at a time, so a bad one is easy to find.
+- **Releases** stay pre-approved: GitHub's Checks green on your candidate → `tools/release.sh gh`. When several are waiting, batch them into one (above).
 - **Each step:** commit with a message for the owner, and keep `docs/handover.md` current. Solo starts a fresh conversation near the context limit, and the next one picks up from the handoff and that file.
 - **The standing rules still hold**, above all the security ones: never fetch a stream link, never print a secret.
 - **The report:** the first line is a one-line summary (it goes to the phone). Then what was released, what's waiting on the owner, and the decisions page link.

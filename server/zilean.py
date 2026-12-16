@@ -24,6 +24,7 @@ app = None
 SEARCHES = ("Breaking Bad", "Night at the Museum", "Red Dwarf", "Frieren")
 EVERY = 6 * 3600
 TIMEOUT = 40
+LIMIT = 1000   # results asked for per search (Zilean's most; its default is 100)
 ITEM = re.compile(rb"<item[\s>]")
 _lock = threading.Lock()
 _busy = False
@@ -52,7 +53,9 @@ def kept():
 
 def count(base, q, timeout=TIMEOUT):
     """How many results a Zilean's torznab search finds: (count or None, seconds, error)."""
-    url = f"{base.rstrip('/')}/torznab/api?" + urllib.parse.urlencode({"t": "search", "q": q})
+    # (limit: Zilean answers 100 by default, so two that both have more than 100 looked the same: Breaking Bad was 100
+    # beside 100 while ours had 397 to the public one's 842, 2026-12-16. It gives up to 1000 when asked.)
+    url = f"{base.rstrip('/')}/torznab/api?" + urllib.parse.urlencode({"t": "search", "q": q, "limit": LIMIT})
     t0 = time.time()
     try:
         req = urllib.request.Request(url, headers={"User-Agent": "Encore", "Accept": "application/xml"})

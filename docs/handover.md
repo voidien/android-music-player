@@ -328,6 +328,22 @@
 
 ## 2026-12-13 from 14:10 CST: a 4-hour /solo stretch (5): the new look built on GitHub, then the gaps
 
+- **0.2.366 (the owner, 2026-12-16: "Test our zilean against public"):** Server stats' Zilean check asks for up to 1000
+  results a search (`zilean.LIMIT`; Zilean's default is 100, so two that both had more than 100 looked caught up).
+  The owner's test from this PC (counts only): ours / public, first 1000 — Breaking Bad 397/842, The Office 658/1000,
+  Oppenheimer 207/374, Dune Part Two 211/376, One Piece 980/1000, Shogun 390/580, The Bear 270/919, Inside Out 2
+  100/199, Severance 294/971; at 100: Night at the Museum 22/49, Red Dwarf 36/100, Frieren 3/21, Planet Earth 18/39,
+  Spirited Away 53/85. Not ready for the switch (s1). Zilean ignores torznab's `offset` (same page again), so
+  past 1000 can't be counted. Also: CLAUDE.md's rule that waiting candidates go out together (2026-12-16).
+- **0.2.367 (the owner, 2026-12-16 07:13: "The onn box remote is no longer working for the new look" / "The remote works
+  on the player not the UI"):** the phone's remote on the onn box (app 1.0.198, WebView 156), the new look browsing:
+  arrows and OK did nothing. adb log (read with the owner's OK): each press reached `Bridge.remoteKey`, whose
+  Instrumentation injection always fails (INJECT_EVENTS) and falls back to `activity.dispatchKeyEvent(KeyEvent(DOWN,
+  code))`: a made-up press (no time, no device) the app's player takes but the new look's key handling
+  (`lib/input/dispatch.ts`) didn't move on (today's page's does). Fork `encore-tv-ui-367`, `lib/encore/screen.ts`
+  `pressKey`: browsing, arrows and OK are the page's own (as in a browser); the app's `remoteKey` only on the player
+  page with the app's player on (`appPlayerOn()`, `#/play/`), and Back always. Check "(0.2.367) … a phone's Down moves
+  it". Not tried: an app fix (the made-up press with real times), which needs a TV app release.
 - **The briefing (memory `briefing-2026-12-13-solo5`):** first one batch, n5 (the new look built in GitHub's Checks,
   the Omen runs only git) + n4 (TV-size side-by-side pictures) + release.sh's batched-line fix; s1 (SSH to iota, this
   stretch only, read-only: Live now's log); then the gaps between today's page and the new look, YouTube first, found
@@ -1088,6 +1104,8 @@
 - **0.2.365:** (built as 0.2.363) the new look's Play on puts a title on one of your screens (your TV), as today's Cast to a screen.
 - **0.2.365:** (built as 0.2.364) the checks clean up their temporary folders when they pass (your t1).
 - **0.2.365:** the new look's Theme colours (presets, Accent, Background) take effect; Default is Encore's own coral.
+- **0.2.367:** (built as 0.2.366) Server stats' Zilean check asks for up to 1000 results a search (Zilean's default 100 made a tie of two big ones look caught up); the owner's test: theirs isn't caught up yet. CLAUDE.md: waiting candidates go out together.
+- **0.2.367:** your phone's remote's arrows and OK move the new look on the TV app again: browsing, the page presses them itself (the app's made-up key press reached only its player); Back is still the app's.
 - **Where it stands (20:05, the end of the stretch):** released 0.2.161 – 0.2.174 (apps 1.0.187 – 1.0.189), each after a
   full local cycle (0.2.174: pytest 174, every suite, 711 page checks). Held: Xtream movies and series (main checkout,
   `roadie/still-watching-and-more`, until the owner has tried the new guide). Not tried on the box: the remote's arrows
@@ -1291,10 +1309,18 @@ computer (Omen, `~/Projects/encore`, through Remote Control). Read this, then CL
   - SponsorBlock's sponsor segments are always skipped automatically.
 - **Questions:** ask clarifying questions before building something new; the owner likes being interviewed. Then build without re-asking what they already decided.
 - **Releases are pre-approved:** "Release all when they are green going forward". When CI (checks.yml) is green on your branch, fast-forward `ccr-24ed2358-dv4y3a` (main: servers install from it) and `android-app` (the APK) to it.
+- **Waiting candidates go out together** (the owner, 2026-12-16: "whenever releases stack up … automatically squish the stack together like we did"): two or more waiting → one release; see "Batching waiting candidates" below. One alone still goes out alone.
 - **Commit messages** are written for the owner (what changed for them, not code talk). End each with the attribution lines your session's instructions give.
 
 ## Mechanics that bite
 
+- **Batching waiting candidates** (as 0.2.365 was, 2026-12-15 23:30: 354–365 in one, one GitHub run of ~20 min instead of twelve):
+  1. Stop anything releasing them one by one (your own chain only), between runs, never mid-release.
+  2. `git worktree add --detach ../encore-wt-batch <last release>`; replay each step in order (`git cherry-pick <its base>..<its head>`; a step already rebased onto the release is the start). The last step's `web-tv/next-source/BUILD` must name the fork branch going out.
+  3. `git reset --soft <last release>` and commit once. Message: a title "Encore TV 0.2.<highest>: …", a line for the owner, then every step's "- " lines (What's new shows them all).
+  4. Handover line file: one line per step, "- **0.2.<highest>:** (built as 0.2.N) …", the highest step's own line last.
+  5. `sh tools/gh-ci.sh` from inside the batch worktree; on CYCLE GREEN, `tools/release.sh gh <last> <highest> <msg> <lines>`. Then the fork's `encore` branch to the last step's fork branch, fast-forward the main checkout, remove the worktrees.
+  6. On a failure, keep the steps' own worktrees, find the step (run its block alone), fix it in that step, replay and run again.
 - **Version bump:** APP_VERSION in 5 places: `server/app.py`, `web/sw.js`, `web/app.js`, `web-tv/sw.js`, `web-tv/app.js`.
 - **The installer goes last.** Run `python3 tools/build_installer.py` after every other change, tests included (it bundles `tests/`). CI's "the installer holds this code" fails otherwise (0.2.104 did).
 - **Kotlin** (`android-tv/`) compiles only in CI (the android-tv job), unless you have the Android SDK.

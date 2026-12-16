@@ -26367,10 +26367,10 @@ index 000000000..084faa860
 +export type ItemPage = { Items: BaseItemDto[]; TotalRecordCount: number };
 diff --git a/packages/web/src/lib/encore/screen.ts b/packages/web/src/lib/encore/screen.ts
 new file mode 100644
-index 000000000..308d70dd2
+index 000000000..ad06d8fa1
 --- /dev/null
 +++ b/packages/web/src/lib/encore/screen.ts
-@@ -0,0 +1,620 @@
+@@ -0,0 +1,626 @@
 +/*
 + * Encore TV: this device as a screen your phones can play on and drive, as today's page is one (web-shared/screens.js
 + * `Screen`, Encore TV's config in web-tv/app.js). A TV running the new look wasn't one: Cast to a screen on a phone
@@ -26424,6 +26424,7 @@ index 000000000..308d70dd2
 +} from '@/lib/playback/now-playing';
 +import { encore } from './api';
 +import { isSleepChoice, setSleep, sleepState } from './sleep';
++import { appPlayerOn } from './app-engine';
 +import { inEncoreApp } from './play';
 +import { deviceId, reportedVideo } from './playback';
 +
@@ -26520,7 +26521,12 @@ index 000000000..308d70dd2
 +export function pressKey(k: string): void {
 +  if (!KEYS[k]) return;
 +  const app = bridge();
-+  if (typeof app?.remoteKey === 'function') {
++  // (0.2.367, the owner: "The remote works on the player not the UI") the app's `remoteKey` sends the key as a made-up
++  // press, which its own player takes but this page's key handling (lib/input/dispatch.ts) didn't: browsing, the
++  // arrows and OK are pressed here as a browser's are; the app's only while its video is up (its player page), and
++  // Back always, for the app's own Back
++  const appVideo = appPlayerOn() && location.hash.startsWith('#/play/');
++  if (typeof app?.remoteKey === 'function' && (k === 'back' || appVideo)) {
 +    try {
 +      app.remoteKey(k);
 +      return;
