@@ -204,6 +204,7 @@ class Job:
     def __init__(self, r):
         self.r, self.dir = r, folder(r["id"])
         self.parts, self.maps, self.tuner, self.seen, self.error = [], 0, None, set(), None
+        self.gen = 0   # (the tuner's ffmpeg: started again in place, livetv.Tuner.restart, is a new part too)
 
     def load(self):
         try:
@@ -230,13 +231,15 @@ class Job:
             return 0
 
     def take(self, t):
-        """New pieces from the tuner t, copied in (a tuner other than the last one: a new part, from its own start)."""
-        if t is not self.tuner:
-            self.tuner, self.seen = t, set()
+        """New pieces from the tuner t, copied in (a tuner other than the last one, or the same one started again: a new
+        part, from its own start)."""
+        gen = getattr(t, "gen", 0)
+        if t is not self.tuner or gen != self.gen:
+            self.tuner, self.gen, self.seen = t, gen, set()
             os.makedirs(self.dir, exist_ok=True)
             init = f"init-{self.maps}.mp4"
             try:
-                shutil.copyfile(os.path.join(t.dir, "init.mp4"), os.path.join(self.dir, init))
+                shutil.copyfile(os.path.join(t.dir, _files(t)[1]), os.path.join(self.dir, init))
             except OSError:
                 self.tuner = None   # (not written yet: next time)
                 return 0
@@ -259,10 +262,15 @@ class Job:
         return n
 
 
+def _files(t):
+    """(playlist, init piece) of the tuner's ffmpeg now."""
+    return t.files(t.gen) if hasattr(t, "files") else ("index.m3u8", "init.mp4")
+
+
 def pieces(t):
-    """The tuner's playlist now: [(piece, seconds)], oldest first."""
+    """The tuner's ffmpeg's playlist now: [(piece, seconds)], oldest first."""
     try:
-        with open(os.path.join(t.dir, "index.m3u8"), encoding="utf-8") as f:
+        with open(os.path.join(t.dir, _files(t)[0]), encoding="utf-8") as f:
             text = f.read()
     except OSError:
         return []

@@ -1,5 +1,14 @@
 [
  {
+  "version": "0.2.345",
+  "date": "2026-12-15",
+  "title": "Live TV starts a channel again when it stops coming through, so it goes on instead of repeating, and recordings go on too",
+  "notes": [
+   "Live TV: a channel that stops coming through is started again by itself, so it doesn't repeat its last seconds",
+   "Live TV recordings go on when the channel stalls, instead of stopping after a minute or two"
+  ]
+ },
+ {
   "version": "0.2.344",
   "date": "2026-12-15",
   "title": "The new look's Discover has a Live tab, as today's Watch → Live",
@@ -357,14 +366,6 @@
   "notes": [
    "The new look: Update now and Check now (Profiles & server) work again, and so do Speed's Clear and a grown-up stepping into a kids profile",
    "On a TV, the new look's menu has no Cast button (it's for phones and computers)"
-  ]
- },
- {
-  "version": "0.2.301",
-  "date": "2026-12-13",
-  "title": "In the TV app on a TV, the new look at the size it was made for (an app update)",
-  "notes": [
-   "The new look in the Encore TV app on a TV: laid out as on a computer's TV view, 1280 wide fitted to your screen (needs the app's update)"
   ]
  }
 ]

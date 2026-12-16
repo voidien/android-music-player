@@ -52,11 +52,21 @@ GUIDE_AHEAD = 36 * 3600                                                     # ho
 GUIDE_BEHIND = 3 * 3600
 IDLE_STOP = float(os.environ.get("LIVETV_IDLE_STOP", "60"))                 # a tuner nobody asks for, stopped
 TUNE_WAIT = float(os.environ.get("LIVETV_TUNE_WAIT", "25"))                 # first pieces ready, at most
+# (the owner's Rugrats repeating its last ~10 s: their 15 Dec export showed the tuner making no new pieces while a player
+# went on asking, so the players went back to their live point; a watched channel with nothing new this long is started
+# again at the source's newest point, its pieces numbered on: Tuner.restart)
+STALL = float(os.environ.get("LIVETV_STALL", "12"))
+WATCHED = 10                  # a tuner asked for within this many seconds has someone watching
+RESTARTS_MAX = 6              # started again for nothing (no piece since) at most this often in 10 minutes: a source
+                              # that's down isn't hammered (one that stalls every minute or two, as Pluto's 90's Kids
+                              # did in the owner's recordings, is started again each time)
+LIST_SIZE = 8                 # pieces in a tuner's playlist
 CHECK_HOUR = int(os.environ.get("LIVETV_CHECK_HOUR", "4"))                  # dead channels checked at this hour (local)
 GUIDES_MAX = int(os.environ.get("LIVETV_GUIDES_MAX", str(iptv.GUIDES_MAX)))  # guides read for one list
 NAMES_MAX = 30000                                                           # a guide's channels kept for Pick its guide…
 WANT_KEEP = 14 * 86400                                                      # a country looked at: its guides read first, this long
-SEG_RE = re.compile(r"^(s\d{1,9}\.m4s|init\.mp4)$")
+SEG_RE = re.compile(r"^(s\d{1,9}\.m4s|init\d{0,4}\.mp4)$")
+_PIECE_RE = re.compile(r"^s(\d{1,9})\.m4s$")
 KEY_RE = re.compile(r"^[0-9a-f]{12}$")
 SECRET = secrets.token_bytes(32)   # signs the pieces' links (new on restart)
 FFMPEG = os.environ.get("FFMPEG", "ffmpeg")
@@ -738,12 +748,27 @@ class Tuner:
         self.proc = None
         self.error = None
         self.stopping = False
+        self.gen = 0            # started again this many times (Tuner.restart): its files index<gen>.m3u8, init<gen>.mp4
+        self.gen_started = self.started
+        self.kept = []          # [(gen, "#EXTINF:…", "s000123.m4s")]: pieces of the ffmpegs before this one, still listed
+        self.next = 0           # the next piece's number when it's started again
+        self.bounds = []        # piece numbers where a new ffmpeg began (a break in the playlist: EXT-X-DISCONTINUITY)
+        self.restarts = []      # when it was started again after an ffmpeg that made nothing
 
     def start(self):
         if not iptv.address_ok(self.c["url"]):
             raise PermissionError(f"Encore won't play {self.name} from that address")
         shutil.rmtree(self.dir, ignore_errors=True)
         os.makedirs(self.dir, exist_ok=True)
+        self._spawn()
+
+    @staticmethod
+    def files(gen):
+        """(its playlist, its init piece) for the ffmpeg of that generation: the first one's names as they always were."""
+        return ("index.m3u8", "init.mp4") if gen == 0 else (f"index{gen}.m3u8", f"init{gen}.mp4")
+
+    def _spawn(self, start=None, newest=False):
+        index, init = self.files(self.gen)
         h = self.c.get("headers") or {}
         cmd = [FFMPEG, "-hide_banner", "-loglevel", "level+verbose", "-nostdin", "-user_agent", h.get("User-Agent") or iptv.UA]
         extra = "".join(f"{k}: {v}\r\n" for k, v in h.items() if k != "User-Agent")
@@ -753,11 +778,14 @@ class Tuner:
                 # (an ad spliced in with its clock a few seconds back: ffmpeg evens out only jumps over 10 s by itself, so
                 # one of 5-6 s showed those seconds again, the owner's note on 0.2.286; any over 1 s is evened out now)
                 "-dts_delta_threshold", "1",
+                # (started again: from the source's newest piece, not 3 back, so nothing seen already comes again)
+                *(["-live_start_index", "-1"] if newest and self.c["url"].split("?")[0].lower().endswith(".m3u8") else []),
                 *INPUT_ARGS, "-i", self.c["url"], "-map", "0:v:0?", "-map", "0:a:0?", "-c:v", "copy", "-c:a", "aac", "-b:a", "160k", "-ac", "2",
                 # (fragmented MP4: browsers play it as it is, as the app does; MPEG-TS would need a converter in the page)
-                "-f", "hls", "-hls_time", "4", "-hls_list_size", "8", "-hls_flags", "delete_segments+omit_endlist+independent_segments",
-                "-hls_segment_type", "fmp4", "-hls_fmp4_init_filename", "init.mp4",
-                "-hls_segment_filename", os.path.join(self.dir, "s%06d.m4s"), os.path.join(self.dir, "index.m3u8")]
+                "-f", "hls", "-hls_time", "4", "-hls_list_size", str(LIST_SIZE), "-hls_flags", "delete_segments+omit_endlist+independent_segments",
+                *(["-start_number", str(start)] if start is not None else []),
+                "-hls_segment_type", "fmp4", "-hls_fmp4_init_filename", init,
+                "-hls_segment_filename", os.path.join(self.dir, "s%06d.m4s"), os.path.join(self.dir, index)]
         # (started from one thread that lives as long as the server: Linux's death signal follows the thread that started it)
         self.proc = SPAWNER.submit(subprocess.Popen, cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, preexec_fn=_die_with_us).result()
         threading.Thread(target=self._errors, daemon=True).start()
@@ -785,7 +813,7 @@ class Tuner:
         if notes:
             self._told(notes)
         code = proc.wait()
-        if not self.stopping:
+        if not self.stopping and proc is self.proc:   # (one stopped by restart() isn't the tuner's any more)
             STOPPED[(self.aid, self.key)] = time.time()
             app.log(f"Live TV {self.name}: its tuner stopped by itself after {_took(time.time() - self.started)} "
                     f"(ffmpeg {code}{f': {self.error}' if self.error else ''})")
@@ -807,9 +835,121 @@ class Tuner:
     def alive(self):
         return self.proc is not None and self.proc.poll() is None
 
+    def _entries(self, gen):
+        """[("#EXTINF:…", "s000123.m4s")] in that ffmpeg's playlist (none yet: [])."""
+        try:
+            with open(os.path.join(self.dir, self.files(gen)[0]), encoding="utf-8") as f:
+                lines = [x.strip() for x in f]
+        except OSError:
+            return []
+        return [(lines[i - 1], x) for i, x in enumerate(lines) if _PIECE_RE.match(x) and i and lines[i - 1].startswith("#EXTINF")]
+
+    def last_piece(self):
+        """When its newest piece was written (the playlist is written as each piece is done), or this ffmpeg started."""
+        try:
+            return max(self.gen_started, os.path.getmtime(os.path.join(self.dir, self.files(self.gen)[0])))
+        except OSError:
+            return self.gen_started
+
+    def stalled(self, now=None):
+        """Someone's watching and it's making nothing new: its ffmpeg stopped, or nothing new for STALL seconds."""
+        now = now or time.time()
+        if self.gen == 0 and not os.path.exists(os.path.join(self.dir, "index.m3u8")):
+            return False   # (not playing yet: tune() waits for its first pieces, and gives up itself)
+        return now - self.used < WATCHED and (not self.alive() or now - self.last_piece() > STALL)
+
+    def may_restart(self, now=None):
+        now = now or time.time()
+        return len([x for x in self.restarts if now - x < 600]) < RESTARTS_MAX
+
+    def restart(self):
+        """Started again at the source's newest point, its pieces numbered on from the last one: the playlist keeps the
+        pieces before it, then a break (EXT-X-DISCONTINUITY) and the new ffmpeg's init piece, so a player goes on forward
+        rather than back to its live point."""
+        old, waited, dead = self.proc, time.time() - self.last_piece(), not self.alive()
+        code = old.poll() if old else None
+        self.proc = None   # (its reader: not the tuner's ffmpeg any more, so its end isn't logged as stopping by itself)
+        if old and old.poll() is None:
+            old.terminate()
+            try:
+                old.wait(5)
+            except subprocess.TimeoutExpired:
+                old.kill()
+        got = self._entries(self.gen)   # (after it's stopped: its last piece is written as it stops)
+        self.kept += [(self.gen, e, n) for e, n in got]
+        if got:
+            self.next = int(_PIECE_RE.match(got[-1][1]).group(1)) + 1
+        if self.next not in self.bounds:
+            self.bounds.append(self.next)
+        if self.gen and not got:
+            self.restarts.append(time.time())   # (the last one made nothing: counted towards giving up)
+        self.gen += 1
+        self.gen_started = time.time()
+        self.error = None
+        self._spawn(start=self.next, newest=True)
+        why = (f"its ffmpeg had stopped ({code})" if dead else
+               f"nothing new for {int(waited)} s, its ffmpeg still running")
+        app.log(f"Live TV {self.name}, watched: {why}; started again at the source's newest point, from piece "
+                f"{self.next} ({_took(time.time() - self.started)} in)")
+        problems.note("livetv", f"{self.name}: stopped making pieces", f"started again by itself ({why})")
+
+    def window(self):
+        """The pieces a player is given, oldest first: [(gen, "#EXTINF:…", name)], at most LIST_SIZE."""
+        return (self.kept + [(self.gen, e, n) for e, n in self._entries(self.gen)])[-LIST_SIZE:]
+
+    def tidy(self):
+        """The files of pieces before the last restart that are out of the playlist now, and their init pieces."""
+        shown = self.window()
+        keep = {n for _, _, n in shown}
+        gone = [n for _, _, n in self.kept if n not in keep]
+        self.kept = [k for k in self.kept if k[2] in keep]
+        gens = {g for g, _, _ in shown} | {self.gen}
+        for n in gone:
+            try:
+                os.remove(os.path.join(self.dir, n))
+            except OSError:
+                pass
+        for g in range(self.gen):
+            if g not in gens:
+                for name in self.files(g):
+                    try:
+                        os.remove(os.path.join(self.dir, name))
+                    except OSError:
+                        pass
+
+    def playlist(self, s):
+        """The playlist a player reads, its links signed (s). Never started again: ffmpeg's own; else the pieces of
+        each ffmpeg in turn, a break and its init piece between them, numbered on (EXT-X-DISCONTINUITY-SEQUENCE counts
+        the breaks gone from its top)."""
+        if self.gen == 0:
+            try:
+                with open(os.path.join(self.dir, "index.m3u8"), encoding="utf-8") as f:
+                    text = f.read()
+            except OSError:
+                raise LookupError("not ready yet")
+            body = re.sub(r"^(s\d+\.m4s)$", lambda m: f"{m.group(1)}?s={s}", text, flags=re.M)
+            return body.replace('URI="init.mp4"', f'URI="init.mp4?s={s}"')
+        shown = self.window()
+        if not shown:
+            raise LookupError("not ready yet")
+        first = int(_PIECE_RE.match(shown[0][2]).group(1))
+        longest = max([4.0] + [float(e.split(":", 1)[1].split(",")[0] or 0) for _, e, _ in shown])
+        out = ["#EXTM3U", "#EXT-X-VERSION:7", f"#EXT-X-TARGETDURATION:{int(-(-longest // 1))}",
+               f"#EXT-X-MEDIA-SEQUENCE:{first}", f"#EXT-X-DISCONTINUITY-SEQUENCE:{len([b for b in self.bounds if b <= first])}",
+               "#EXT-X-INDEPENDENT-SEGMENTS"]
+        gen = None
+        for g, e, n in shown:
+            if g != gen:
+                if gen is not None:
+                    out.append("#EXT-X-DISCONTINUITY")
+                out.append(f'#EXT-X-MAP:URI="{self.files(g)[1]}?s={s}"')
+                gen = g
+            out += [e, f"{n}?s={s}"]
+        return "\n".join(out) + "\n"
+
     def ready(self):
         try:
-            with open(os.path.join(self.dir, "index.m3u8"), encoding="utf-8") as f:
+            with open(os.path.join(self.dir, self.files(self.gen)[0]), encoding="utf-8") as f:
                 return f.read().count("#EXTINF") >= 2
         except OSError:
             return False
@@ -920,11 +1060,22 @@ def tune(row, s, c):
 def _reap():
     now = time.time()
     with TUNERS_LOCK:
-        gone = [(k, t) for k, t in TUNERS.items() if now - t.used > IDLE_STOP or not t.alive()]
+        again = [t for t in TUNERS.values() if t.stalled(now) and t.may_restart(now)]
+        gone = [(k, t) for k, t in TUNERS.items() if t not in again and (now - t.used > IDLE_STOP or not t.alive())]
         for k, _ in gone:
             TUNERS.pop(k, None)
     for _, t in gone:
         t.stop()
+    for t in again:
+        try:
+            t.restart()
+        except Exception as e:   # (couldn't start again: its playlist says it isn't on, the players say so)
+            app.log(f"Live TV {t.name}: not started again: {repr(e)[:200]}")
+    with TUNERS_LOCK:
+        on = list(TUNERS.values())
+    for t in on:
+        if t.gen:
+            t.tidy()
 
 
 def sig(uid, aid, key):
@@ -1220,18 +1371,13 @@ class LiveRoutes:
             raise PermissionError("not your link")
         with TUNERS_LOCK:
             t = TUNERS.get((aid, key))
-        if not t or not t.alive():
+        # (one whose ffmpeg stopped is started again by the reaper within seconds: what it has is given till then)
+        if not t or not (t.alive() or t.may_restart()):
             raise LookupError("this channel isn't on now: play it again")
         t.used = time.time()
         s = self.q1(qs, "s")
         if name == "index.m3u8":
-            try:
-                with open(os.path.join(t.dir, "index.m3u8"), encoding="utf-8") as f:
-                    text = f.read()
-            except OSError:
-                raise LookupError("not ready yet")
-            body = re.sub(r"^(s\d+\.m4s)$", lambda m: f"{m.group(1)}?s={s}", text, flags=re.M)
-            body = body.replace('URI="init.mp4"', f'URI="init.mp4?s={s}"').encode()
+            body = t.playlist(s).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/vnd.apple.mpegurl")
             self.send_header("Cache-Control", "no-store")
@@ -1276,5 +1422,5 @@ ROUTES = [
     ("POST", r"^/api/admin/livetv/(\d{1,9})/guidepick$", LiveRoutes.api_admin_livetv_guidepick, True),
     ("GET", r"^/api/tv/livetv/play/(lt:\d{1,9}:[0-9a-f]{12})$", LiveRoutes.api_tv_livetv_play, False),
     ("GET", r"^/api/tv/livetv/logo/(\d{1,9})/([0-9a-f]{12})$", LiveRoutes.api_tv_livetv_logo, False),
-    ("GET", r"^/api/tv/livetv/hls/(\d{1,9})/([0-9a-f]{12})/(index\.m3u8|init\.mp4|s\d{1,9}\.m4s)$", LiveRoutes.api_tv_livetv_hls, False),
+    ("GET", r"^/api/tv/livetv/hls/(\d{1,9})/([0-9a-f]{12})/(index\.m3u8|init\d{0,4}\.mp4|s\d{1,9}\.m4s)$", LiveRoutes.api_tv_livetv_hls, False),
 ]

@@ -143,6 +143,21 @@
   lists Live TV (`useLiveTvView`, not the nav setting), and opens `/live` (fork `encore-tv-ui-347`, `LIVE` in
   `app/discover/page.tsx`). A phone's bar has no room for Live TV, so this is how a phone reaches it from Discover.
   tv_web_test in the new look's Live TV block, at 412 px wide; the 0.2.316 check's "Anime last" now ignores Live.
+- **0.2.345 (Live TV: a tuner that stops making pieces is started again; the owner's "Fix now", 17:20):** their
+  Server stats export after a repeat (server 0.2.339) showed Edge getting 5 pieces at 17:10:44 and then none while still
+  playing at 17:11:17, and their Angry Beavers recordings on Pluto's 90's Kids each stopped after 1-3 min ("parts of it
+  are missing"): the tuner's ffmpeg stalls (or dies) and nothing started it again, so players went back to their live
+  point (the repeat) and recordings waited. Now `_reap` (every 5 s) restarts a tuner someone's watching or recording
+  (`used` within `WATCHED` 10 s) that has made nothing for `STALL` (12 s, `LIVETV_STALL`) or whose ffmpeg died:
+  `Tuner.restart` stops it, keeps its listed pieces (`kept`), and starts ffmpeg gen N+1 (`index<N>.m3u8`,
+  `init<N>.mp4`, `-start_number` = the next piece, `-live_start_index -1` for an HLS source); `Tuner.playlist` serves
+  the pieces of each in turn with `EXT-X-DISCONTINUITY` + the new `EXT-X-MAP` between, numbered on
+  (`EXT-X-DISCONTINUITY-SEQUENCE` = breaks gone from the top); never restarted = ffmpeg's own playlist as before.
+  Only restarts after one that made nothing count towards `RESTARTS_MAX` (6 in 10 min). A log line and What went
+  wrong ("<channel>: stopped making pieces") each time. Recordings follow it as a new part (`record.Job.take` keys on
+  the tuner's `gen`, `record._files`). Why it stalls is still open: 0.2.341's ad-break lines, in the owner's next
+  export, should say (the owner: no SSH to iota for the log, they export it). Tests: tests/test_livetv_restart.py
+  (a real ffmpeg frozen with SIGSTOP, then killed), livetv_test.py, test_live_record.py.
 
 ## 2026-12-13 from 14:10 CST: a 4-hour /solo stretch (5): the new look built on GitHub, then the gaps
 
@@ -885,6 +900,7 @@
 - **0.2.342:** the new look on AIOStreams' web app v2.39.2 (fork `encore-tv-ui-345`: search waits, tooltips and WebGPU off on TVs, standard gamepads, HDR subtitle brightness, own subtitle font); `aioreleases.CUT_BASE` v2.39.2 (the owner's AIOStreams swapped to the cut on v2.39.2, racknerd, 16:04).
 - **0.2.343:** the new look has a movie's collection under its page (fork `encore-tv-ui-346`: `MovieCollection`, `lib/encore/collection.ts`; release or story order kept per collection, This one / Seen / Watch next). tv_web_test.
 - **0.2.344:** the new look's Discover has a Live tab (fork `encore-tv-ui-347`: `LIVE` in app/discover/page.tsx, shown when the server lists Live TV, opens /live), as today's Watch → Live; the owner asked for it on their phone. tv_web_test in the Live TV block at a phone's width.
+- **0.2.345:** Live TV: a watched or recorded channel whose tuner makes nothing new for 12 s (or whose ffmpeg died) is started again at the source's newest point, its pieces numbered on with a break in the playlist (`Tuner.restart`, `Tuner.playlist`); recordings follow it as a new part. From the owner's export and Angry Beavers recordings. tests/test_livetv_restart.py.
 - **Where it stands (20:05, the end of the stretch):** released 0.2.161 – 0.2.174 (apps 1.0.187 – 1.0.189), each after a
   full local cycle (0.2.174: pytest 174, every suite, 711 page checks). Held: Xtream movies and series (main checkout,
   `roadie/still-watching-and-more`, until the owner has tried the new guide). Not tried on the box: the remote's arrows
