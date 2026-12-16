@@ -1,5 +1,13 @@
 [
  {
+  "version": "0.2.348",
+  "date": "2026-12-15",
+  "title": "Type on your phone into the new look on your TV",
+  "notes": [
+   "Type with your phone works with the new look on your TV"
+  ]
+ },
+ {
   "version": "0.2.347",
   "date": "2026-12-15",
   "title": "A TV showing the new look is a screen your phones can play on",
@@ -357,14 +365,6 @@
   "title": "A YouTube video that YouTube refuses at first is looked up again by itself",
   "notes": [
    "YouTube videos that YouTube refuses at first play on the first press (the server looks them up again by itself)"
-  ]
- },
- {
-  "version": "0.2.304",
-  "date": "2026-12-13",
-  "title": "In the TV app, the new look's player shows the title of what's playing",
-  "notes": [
-   "On the TV, the new look's player shows the title of what's playing, not the one before's"
   ]
  }
 ]

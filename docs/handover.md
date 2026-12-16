@@ -179,6 +179,12 @@
   in a browser what the new look plays isn't reported yet). Not yet: Type with your phone into the new look's boxes,
   tracks, volume, sleep while the new look itself plays in a browser. tv_web_test after 0.2.346's link checks
   (a browser, then the app's FAKE bridge).
+- **0.2.348 (the new look as a screen, part 2: Type with your phone):** fork `encore-tv-ui-350`, `lib/encore/screen.ts`:
+  a text box with the focus (`TEXT`, `isBox`; a `data-tt` id each) is told to the server (`/api/tv/screens/<id>/text`,
+  150 ms later, again after a reconnect), so the phone's remote opens its box; a `type` command fills the box it names
+  (else the open one, else Search opened for it: `searchBox`) through its own value setter (`setText`: React hears
+  it), and `enter` as its Enter key (the Search box's own onKeyDown searches). On a TV a box counts as open while it
+  has the focus (the new look has no TextLock). tv_web_test in the browser half of 0.2.347's checks.
 
 ## 2026-12-13 from 14:10 CST: a 4-hour /solo stretch (5): the new look built on GitHub, then the gaps
 
@@ -924,6 +930,7 @@
 - **0.2.345:** Live TV: a watched or recorded channel whose tuner makes nothing new for 12 s (or whose ffmpeg died) is started again at the source's newest point, its pieces numbered on with a break in the playlist (`Tuner.restart`, `Tuner.playlist`); recordings follow it as a new part. From the owner's export and Angry Beavers recordings. tests/test_livetv_restart.py.
 - **0.2.346:** the new look's `#/open?u=<link>` (fork `encore-tv-ui-348`: `lib/encore/ytlink.ts` as `web-shared/links.js`, `app/open/page.tsx`), so a YouTube link shared to the app opens there; today's `NewLook.open` hands a cold start at `#/open` to `/next/#/open…`. tv_web_test after the new look's playlist page.
 - **0.2.347:** the new look is a screen (fork `encore-tv-ui-349`, `lib/encore/screen.ts`): phones find a TV showing it; Play goes through today's page in the app (`#/from-phone`, `Screen.run`), the new look's player in a browser; the remote's keys move about it. tv_web_test in a browser and the app.
+- **0.2.348:** Type with your phone into the new look (fork `encore-tv-ui-350`, `lib/encore/screen.ts`: a focused box told to the server, `type` fills it via its value setter, Enter, else Search). tv_web_test.
 - **Where it stands (20:05, the end of the stretch):** released 0.2.161 – 0.2.174 (apps 1.0.187 – 1.0.189), each after a
   full local cycle (0.2.174: pytest 174, every suite, 711 page checks). Held: Xtream movies and series (main checkout,
   `roadie/still-watching-and-more`, until the owner has tried the new guide). Not tried on the box: the remote's arrows
