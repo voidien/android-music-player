@@ -2946,6 +2946,11 @@ try {
             while (Date.now() < end) { n = await nowOf(); if (n && test(n)) return n; await np.waitForTimeout(200); } return n; };
           const vid = () => np.evaluate(() => [...document.querySelectorAll("video")].filter((v) => v.currentSrc || v.src).map((v) => ({ t: v.currentTime, p: v.paused }))[0] || null);
           await np.waitForFunction(() => !/^#\/play\//.test(location.hash), null, { timeout: 15000 }).catch(() => {});   // (the first one played to its end)
+          // (0.2.352) Second Video in your own queue, which a video's Up next takes first: the phone's Next below goes there
+          // whatever the checks before watched (Up next skips watched videos; on a whole run all of this video's suggestions
+          // are, so Next had nothing to go to on GitHub, though it went to Second Video in a run of this part alone)
+          await np.evaluate(() => fetch("/api/tv/queue", { method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ op: "add", video: { type: "video", id: "vvvvvvvvvv2", title: "Second Video" } }) }));
           await cmd({ cmd: "play", video: { id: "mmmmmmmmmm1", title: "Old Muxed Video", type: "video", channel: { name: "Fake Channel", id: CH } }, at: 0 });
           await np.waitForFunction(() => [...document.querySelectorAll("video")].some((v) => (v.currentSrc || v.src) && !v.paused && v.currentTime > 0.2), null, { timeout: 20000 }).catch(() => {});
           const told = await seen((n) => n.video?.id === "mmmmmmmmmm1" && n.playing, 3000);
@@ -2966,9 +2971,9 @@ try {
             null, { timeout: 10000, polling: 50 }).then(() => true, () => false);
           ok(again && /^#\/play\/video:mmmmmmmmmm1\b/.test(decodeURIComponent(await np.evaluate(() => location.hash))),
             `the new look ${where}: a phone's Play of the video playing there plays it again from the phone's time (${JSON.stringify(await vid())})`);
-          // (0.2.352) the remote's Next is the player's own: this video's Up next (Second Video when First Video's watched
-          // mark is in; on GitHub's slower runs it may not be yet, so any video but this one counts). Sent once the screen
-          // says it plays this one again; the page's addresses kept on the way, to say where Next went if it didn't
+          // (0.2.352) the remote's Next is the player's own: this video's Up next (Second Video, from your own queue above;
+          // any video but this one counts). Sent once the screen says it plays this one again; the page's addresses kept
+          // on the way, to say where Next went if it didn't
           await seen((n) => n.video?.id === "mmmmmmmmmm1" && n.playing, 5000);
           await np.evaluate(() => { const h = window.__hashes = [location.hash];
             setInterval(() => { if (h[h.length - 1] !== location.hash) h.push(location.hash); }, 50); });
