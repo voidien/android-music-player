@@ -2955,6 +2955,13 @@ try {
           const moved = await seen((n) => n.video?.id === "mmmmmmmmmm1" && n.pos >= 2.9 && n.pos < 3.5);
           const v3 = await vid();
           ok(moved && moved.pos >= 2.9 && moved.pos < 3.5 && v3 && Math.abs(v3.t - 3) < 0.3, `the new look ${where}: the phone's jump moves its player (${JSON.stringify(moved)?.slice(-60)}, ${JSON.stringify(v3)})`);
+          // (0.2.357) a phone's Play of what already plays there starts it again from the phone's time, as today's page
+          // (its page's address was the same, so nothing happened and it played on to its end)
+          await cmd({ cmd: "play", video: { id: "mmmmmmmmmm1", title: "Old Muxed Video", type: "video", channel: { name: "Fake Channel", id: CH } }, at: 1 });
+          const again = await np.waitForFunction(() => [...document.querySelectorAll("video")].some((v) => (v.currentSrc || v.src) && !v.paused && v.currentTime >= 0.9 && v.currentTime < 2.5),
+            null, { timeout: 10000, polling: 50 }).then(() => true, () => false);
+          ok(again && /^#\/play\/video:mmmmmmmmmm1\b/.test(decodeURIComponent(await np.evaluate(() => location.hash))),
+            `the new look ${where}: a phone's Play of the video playing there plays it again from the phone's time (${JSON.stringify(await vid())})`);
           // (0.2.352) the remote's Next is the player's own: this video's Up next (Second Video: First Video is watched)
           await cmd({ cmd: "next" });
           ok(await np.waitForFunction(() => /^#\/play\/video:vvvvvvvvvv2\b/.test(decodeURIComponent(location.hash)), null, { timeout: 15000 }).then(() => true, () => false),
