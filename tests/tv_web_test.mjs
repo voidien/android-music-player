@@ -2969,6 +2969,21 @@ try {
           await cmd({ cmd: "stop" });
           ok(await np.waitForFunction(() => !/^#\/play\//.test(location.hash), null, { timeout: 15000 }).then(() => true, () => false),
             `the new look ${where}: a phone's Stop leaves the player (${await np.evaluate(() => location.hash)})`);
+          // (0.2.359) a movie there: the phone's remote lists its subtitles (and sound tracks) and picks one there, as with
+          // the TV app (the screen's state: tracks)
+          await cmd({ cmd: "play", video: { type: "addon", id: "a:movie:tt0000001", item: "tt0000001", kind: "movie", title: "Test Movie" }, at: 0 });
+          const listed = await seen((n) => n.video?.id === "a:movie:tt0000001" && n.tracks?.text?.length > 0, 30000);
+          ok(listed?.tracks?.text?.length > 0 && Array.isArray(listed.tracks.audio),
+            `the new look ${where}: the phone's remote has a movie's subtitles to pick from (${JSON.stringify(listed?.tracks)?.slice(0, 200)})`);
+          if (listed?.tracks?.text?.length) {
+            const want = listed.tracks.textOff ? 0 : -1;
+            await cmd({ cmd: "tracks", kind: "text", pick: want });
+            const picked = await seen((n) => want === -1 ? n.tracks?.textOff === true : n.tracks?.text?.[0]?.on === true && !n.tracks.textOff);
+            ok(want === -1 ? picked?.tracks?.textOff === true : picked?.tracks?.text?.[0]?.on === true,
+              `the new look ${where}: subtitles picked on the phone are on there (${want === -1 ? "off" : listed.tracks.text[0].label}: ${JSON.stringify(picked?.tracks)?.slice(0, 200)})`);
+          }
+          await cmd({ cmd: "stop" });
+          await np.waitForFunction(() => !/^#\/play\//.test(location.hash), null, { timeout: 15000 }).catch(() => {});
         } else {
           const handed = await np.waitForFunction(() => location.pathname === "/" && location.hash === "#/watch/vvvvvvvvvv1"
             && window.__fake?.log.some((l) => l[0] === "play" && l[1].id === "vvvvvvvvvv1" && l[1].startMs === 5000), null, { timeout: 20000 }).then(() => true, () => false);

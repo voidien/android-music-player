@@ -26072,10 +26072,10 @@ index 000000000..084faa860
 +export type ItemPage = { Items: BaseItemDto[]; TotalRecordCount: number };
 diff --git a/packages/web/src/lib/encore/screen.ts b/packages/web/src/lib/encore/screen.ts
 new file mode 100644
-index 000000000..d0967be1c
+index 000000000..4221ba1a3
 --- /dev/null
 +++ b/packages/web/src/lib/encore/screen.ts
-@@ -0,0 +1,473 @@
+@@ -0,0 +1,487 @@
 +/*
 + * Encore TV: this device as a screen your phones can play on and drive, as today's page is one (web-shared/screens.js
 + * `Screen`, Encore TV's config in web-tv/app.js). A TV running the new look wasn't one: Cast to a screen on a phone
@@ -26112,7 +26112,11 @@ index 000000000..d0967be1c
 +  titleOf,
 +} from '@/lib/playback/session';
 +import { navigate, to } from '@/lib/paths';
-+import { pressPlaying } from '@/lib/playback/now-playing';
++import {
++  pickPlayingTrack,
++  playingTracks,
++  pressPlaying,
++} from '@/lib/playback/now-playing';
 +import { encore } from './api';
 +import { inEncoreApp } from './play';
 +import { deviceId } from './playback';
@@ -26360,6 +26364,8 @@ index 000000000..d0967be1c
 +      pos: Math.max(0, el.currentTime || 0),
 +      dur: Number.isFinite(el.duration) ? el.duration : 0,
 +      playing: !el.paused,
++      // (its sound tracks and subtitles, for the remote's lists: picked there, as the TV app's)
++      tracks: playingTracks() ?? undefined,
 +      volume: Math.round(el.volume * 100),
 +      live: item.startsWith('channel:'),
 +    };
@@ -26482,7 +26488,15 @@ index 000000000..d0967be1c
 +    // the remote's Next and Previous: the player's own (its playlist, a video's Up next), in a browser
 +    else if ((c.cmd === 'next' || c.cmd === 'previous') && playingVideo())
 +      pressPlaying({ action: c.cmd });
-+    else if (c.cmd === 'key' && typeof c.key === 'string') pressKey(c.key);
++    // the remote's Audio and Subtitles: one picked from its list of the player's (told in the state), as the TV app's
++    else if (
++      c.cmd === 'tracks' &&
++      (c.kind === 'audio' || c.kind === 'text') &&
++      typeof c.pick === 'number' &&
++      playingVideo()
++    ) {
++      if (pickPlayingTrack(c.kind, c.pick)) setTimeout(report, 300);
++    } else if (c.cmd === 'key' && typeof c.key === 'string') pressKey(c.key);
 +    else if (c.cmd === 'type') void type(c);
 +    else if (c.cmd === 'stop') {
 +      driven = 0;
@@ -28529,15 +28543,61 @@ index 29010aa14..27f6c1dfe 100644
    /** One of its own tracks, or a server subtitle. */
    setSubtitle(id: string | null): void;
 diff --git a/packages/web/src/lib/playback/now-playing.ts b/packages/web/src/lib/playback/now-playing.ts
-index 65f40e88b..7c8ddcb50 100644
+index 65f40e88b..110ce3d1a 100644
 --- a/packages/web/src/lib/playback/now-playing.ts
 +++ b/packages/web/src/lib/playback/now-playing.ts
-@@ -31,6 +31,16 @@ export function endNowPlaying(): void {
+@@ -31,6 +31,62 @@ export function endNowPlaying(): void {
    appBridge()?.send({ type: 'now-playing', item: null });
  }
  
 +/** Encore TV: the player's presses for what isn't a media key, as a phone's remote (lib/encore/screen.ts). */
 +let playingAct: ((key: MediaKey) => void) | null = null;
++
++/** Encore TV: the player showing's sound tracks and subtitles, for a phone's remote (lib/encore/screen.ts). */
++let playingNow: { readonly current: { player: PlayerController } } | null =
++  null;
++
++export interface PlayingTracks {
++  audio: { label: string; on: boolean }[];
++  text: { label: string; on: boolean }[];
++  textOff: boolean;
++}
++
++/** Its sound tracks and subtitles, as the TV app tells a phone's remote; null when no player shows. */
++export function playingTracks(): PlayingTracks | null {
++  const player = playingNow?.current.player;
++  if (!player) return null;
++  const { audio, subtitle } = player.state;
++  return {
++    audio: player.audioTracks.map((t) => ({
++      label: t.label,
++      on: t.id === audio,
++    })),
++    text: player.subtitleTracks.map((t) => ({
++      label: t.label,
++      on: t.id === subtitle,
++    })),
++    textOff: !subtitle,
++  };
++}
++
++/** One picked from a phone's list of them, by its place in it; subtitles -1 is off. */
++export function pickPlayingTrack(
++  kind: 'audio' | 'text',
++  pick: number
++): boolean {
++  const player = playingNow?.current.player;
++  if (!player) return false;
++  if (kind === 'text') {
++    if (pick === -1) player.setSubtitle(null);
++    else if (player.subtitleTracks[pick])
++      player.setSubtitle(player.subtitleTracks[pick].id);
++    else return false;
++  } else if (player.audioTracks[pick])
++    player.setAudio(player.audioTracks[pick].id);
++  else return false;
++  return true;
++}
 +
 +/** Presses a media key on the player showing; false when none is. */
 +export function pressPlaying(key: MediaKey): boolean {
@@ -28549,21 +28609,23 @@ index 65f40e88b..7c8ddcb50 100644
  interface Actions {
    onStop(): void;
    onNext?: () => void;
-@@ -105,6 +115,13 @@ export function useNowPlaying(
+@@ -105,6 +161,15 @@ export function useNowPlaying(
      [act]
    );
  
 +  React.useEffect(() => {
 +    playingAct = act;
++    playingNow = latest;
 +    return () => {
 +      if (playingAct === act) playingAct = null;
++      if (playingNow === latest) playingNow = null;
 +    };
-+  }, [act]);
++  }, [act, latest]);
 +
    React.useEffect(() => {
      const shell = appBridge();
      if (!shell || !started) return;
-@@ -269,11 +286,16 @@ export function useNowPlaying(
+@@ -269,11 +334,16 @@ export function useNowPlaying(
        if (expected != null && Math.abs(expected - positionMs) < DRIFT_MS)
          return;
        told.current = { at: Date.now(), positionMs };
