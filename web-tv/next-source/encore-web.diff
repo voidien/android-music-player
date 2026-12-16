@@ -24488,10 +24488,10 @@ index 000000000..efaeb1e01
 +}
 diff --git a/packages/web/src/lib/encore/router.ts b/packages/web/src/lib/encore/router.ts
 new file mode 100644
-index 000000000..6a31746f1
+index 000000000..5f18ef578
 --- /dev/null
 +++ b/packages/web/src/lib/encore/router.ts
-@@ -0,0 +1,1491 @@
+@@ -0,0 +1,1523 @@
 +/*
 + * Encore TV: the app's requests, answered from Encore's own API. The screens
 + * ask their client for paths like `/UserItems/Resume`; in Encore's build the
@@ -25616,6 +25616,38 @@ index 000000000..6a31746f1
 +      const item = await itemById(decodeURIComponent(match[2]));
 +      if (!item) throw new JellyfinError(404, t`This item was not found`);
 +      return item;
++    },
++  ],
++  // The new look's settings that follow you (lib/settings/store.ts's "synced" ones: Next episode's countdown, the
++  // subtitles' look, ...): kept on the profile (settings `tv_web_prefs`), the same on every device, as today's page
++  // keeps its own (the owner's s2, 2026-12-15). Its other preferences (a show's tracks) stay unanswered, as before.
++  [
++    'GET',
++    /^\/DisplayPreferences\/aiostreams-web$/,
++    async ({ signal }) => {
++      const me = await encore<{
++        settings?: { tv_web_prefs?: Record<string, string> };
++      }>('GET', '/api/me', undefined, signal);
++      return {
++        Id: 'aiostreams-web',
++        Client: 'aiostreams-web',
++        CustomPrefs: me.settings?.tv_web_prefs ?? {},
++      };
++    },
++  ],
++  [
++    'POST',
++    /^\/DisplayPreferences\/aiostreams-web$/,
++    async ({ body }) => {
++      const prefs =
++        (body as { CustomPrefs?: Record<string, unknown> } | undefined)
++          ?.CustomPrefs ?? {};
++      await encore('POST', '/api/me/settings', {
++        tv_web_prefs: Object.fromEntries(
++          Object.entries(prefs).filter(([, v]) => typeof v === 'string')
++        ),
++      });
++      return {};
 +    },
 +  ],
 +  // Up next after a YouTube video (their player's next, as for an episode: lib/jellyfin/queries.ts useAdjacentEpisodes)
