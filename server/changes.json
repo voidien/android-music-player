@@ -1,5 +1,13 @@
 [
  {
+  "version": "0.2.351",
+  "date": "2026-12-15",
+  "title": "Your phone's remote sees what the new look plays in a browser, and works it",
+  "notes": [
+   "The new look in a browser tells your phone's remote what it plays, and does what the remote says"
+  ]
+ },
+ {
   "version": "0.2.350",
   "date": "2026-12-15",
   "title": "The new look's remote has the phone's typing notification",
@@ -354,15 +362,6 @@
   "title": "The new look's Home opens with \"Hi\" and a box that searches YouTube, as today's Home",
   "notes": [
    "The new look's Home: \"Hi\", Search YouTube and your recent searches at the top, as today's Home"
-  ]
- },
- {
-  "version": "0.2.307",
-  "date": "2026-12-13",
-  "title": "The new look's Search puts YouTube first, and has Anime too",
-  "notes": [
-   "The new look's Search: YouTube first, then Movies and shows, then Anime, as today's page",
-   "Search opens on YouTube, then on the last one you picked"
   ]
  }
 ]

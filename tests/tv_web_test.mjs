@@ -2939,6 +2939,26 @@ try {
         if (!inApp) {
           const playing = await np.waitForFunction(() => /^#\/play\/video:vvvvvvvvvv1\?.*start=5000/.test(decodeURIComponent(location.hash)), null, { timeout: 20000 }).then(() => true, () => false);
           ok(sent === 200 && playing, `the new look ${where}: a phone's Play plays it in the new look's player, from the phone's time (${decodeURIComponent(await np.evaluate(() => location.hash))})`);
+          // (0.2.351) …and says what it plays: the phone's remote sees what it put on, where it is and playing; its Pause
+          // and a jump work the player's video (a video with no SponsorBlock marks, from the start: the fake ones are 6 s)
+          const nowOf = () => page.evaluate((sid) => fetch("/api/tv/screens").then((r) => r.json()).then((d) => d.screens.find((x) => x.id === sid)?.state || null), sid);   // (what it reports: the remote's state)
+          const seen = async (test, ms = 15000) => { const end = Date.now() + ms; let n = null;
+            while (Date.now() < end) { n = await nowOf(); if (n && test(n)) return n; await np.waitForTimeout(200); } return n; };
+          const vid = () => np.evaluate(() => [...document.querySelectorAll("video")].filter((v) => v.currentSrc || v.src).map((v) => ({ t: v.currentTime, p: v.paused }))[0] || null);
+          await np.waitForFunction(() => !/^#\/play\//.test(location.hash), null, { timeout: 15000 }).catch(() => {});   // (the first one played to its end)
+          await cmd({ cmd: "play", video: { id: "mmmmmmmmmm1", title: "Old Muxed Video", type: "video", channel: { name: "Fake Channel", id: CH } }, at: 0 });
+          await np.waitForFunction(() => [...document.querySelectorAll("video")].some((v) => (v.currentSrc || v.src) && !v.paused && v.currentTime > 0.2), null, { timeout: 20000 }).catch(() => {});
+          const told = await seen((n) => n.video?.id === "mmmmmmmmmm1" && n.playing, 3000);
+          ok(told?.video?.title === "Old Muxed Video" && told.playing && told.dur > 5,
+            `the new look ${where}: the phone sees what it put on playing there (${JSON.stringify(told)?.slice(0, 160)}, ${JSON.stringify(await vid())})`);
+          await cmd({ cmd: "pause" });
+          const paused = await seen((n) => n.video?.id === "mmmmmmmmmm1" && !n.playing);
+          ok(paused && !paused.playing && (await vid())?.p === true,
+            `the new look ${where}: the phone's Pause pauses its player, and the phone sees it paused (${JSON.stringify(paused)?.slice(-60)}, ${JSON.stringify(await vid())})`);
+          await cmd({ cmd: "seek", at: 3 });
+          const moved = await seen((n) => n.video?.id === "mmmmmmmmmm1" && n.pos >= 2.9 && n.pos < 3.5);
+          const v3 = await vid();
+          ok(moved && moved.pos >= 2.9 && moved.pos < 3.5 && v3 && Math.abs(v3.t - 3) < 0.3, `the new look ${where}: the phone's jump moves its player (${JSON.stringify(moved)?.slice(-60)}, ${JSON.stringify(v3)})`);
           await cmd({ cmd: "stop" });
           ok(await np.waitForFunction(() => !/^#\/play\//.test(location.hash), null, { timeout: 15000 }).then(() => true, () => false),
             `the new look ${where}: a phone's Stop leaves the player (${await np.evaluate(() => location.hash)})`);

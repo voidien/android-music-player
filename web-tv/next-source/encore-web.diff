@@ -25750,10 +25750,10 @@ index 000000000..6a31746f1
 +export type ItemPage = { Items: BaseItemDto[]; TotalRecordCount: number };
 diff --git a/packages/web/src/lib/encore/screen.ts b/packages/web/src/lib/encore/screen.ts
 new file mode 100644
-index 000000000..87b45b646
+index 000000000..1b4b79d7b
 --- /dev/null
 +++ b/packages/web/src/lib/encore/screen.ts
-@@ -0,0 +1,384 @@
+@@ -0,0 +1,450 @@
 +/*
 + * Encore TV: this device as a screen your phones can play on and drive, as today's page is one (web-shared/screens.js
 + * `Screen`, Encore TV's config in web-tv/app.js). A TV running the new look wasn't one: Cast to a screen on a phone
@@ -25772,8 +25772,11 @@ index 000000000..87b45b646
 + *  - Type with your phone (0.2.348, today's `TypeIn`): a text box with the focus here is told to the server
 + *    (`/api/tv/screens/<id>/text`: which box, its name and kind), so the phone's remote opens one to type in; what's
 + *    typed there fills it (React hears it), Enter as its Enter. With none open, Search opens for it.
++ *  - Pause, Play, a jump and the volume (0.2.351) work the new look's player's video in a browser.
 + * It says what it plays (`/api/tv/screens/<id>/state`) every 5 s for 10 minutes after a phone's last command, as
-+ * today's does; nothing plays in the new look in the app, so there it says nothing is.
++ * today's does: in a browser what a phone put on, while the player plays it (where it is, how long, playing or not,
++ * the volume; at once when its video starts, pauses or jumps); else, and in the app (where nothing plays in the new
++ * look), that nothing is.
 + */
 +import { t } from '@lingui/core/macro';
 +import { toast } from 'sonner';
@@ -25841,20 +25844,31 @@ index 000000000..87b45b646
 +
 +/** Where the new look's player plays what a phone sent, or null for something it doesn't know. */
 +export function phonePlayPath(v: PhoneVideo, at = 0): string | null {
-+  const ms = Math.max(0, at) * 1000;
++  const item = phoneItem(v);
++  if (!item) return null;
++  if (item.startsWith('channel:')) return to.play(item, '');
++  return to.play(item, '', Math.max(0, at) * 1000);
++}
++
++/** The new look's item for what a phone plays: a movie or an episode, a channel, a recording, a YouTube video. */
++export function phoneItem(v: PhoneVideo): string | null {
 +  if (v.type === 'addon' && v.item)
-+    return to.play(
-+      v.kind === 'movie' ? `movie:${v.item}` : `episode:${v.item}`,
-+      '',
-+      ms
-+    );
-+  if (v.type === 'livetv' || v.id.startsWith('lt:'))
-+    return to.play(`channel:${v.id}`, '');
++    return v.kind === 'movie' ? `movie:${v.item}` : `episode:${v.item}`;
++  if (v.type === 'livetv' || v.id.startsWith('lt:')) return `channel:${v.id}`;
 +  const rec = /^rec:(\d{1,9})$/.exec(v.id);
-+  if (v.type === 'recording' || rec)
-+    return rec ? to.play(`recording:${rec[1]}`, '', ms) : null;
-+  if (/^[A-Za-z0-9_-]{11}$/.test(v.id)) return to.play(`video:${v.id}`, '', ms);
++  if (v.type === 'recording' || rec) return rec ? `recording:${rec[1]}` : null;
++  if (/^[A-Za-z0-9_-]{11}$/.test(v.id)) return `video:${v.id}`;
 +  return null;
++}
++
++/** The new look's player's video in a browser, while it plays something (the app plays in its own player). */
++function playingVideo(): HTMLVideoElement | null {
++  if (inEncoreApp() || !playbackNow()) return null;
++  return (
++    [...document.querySelectorAll('video')].find(
++      (v) => v.currentSrc || v.src
++    ) ?? null
++  );
 +}
 +
 +const KEYS: Record<string, string> = {
@@ -25977,6 +25991,8 @@ index 000000000..87b45b646
 +  let telling: ReturnType<typeof setTimeout> | undefined;
 +  let want: PhoneCommand | null = null;
 +  let seq = 0;
++  // what a phone put on here (in a browser), told back to it while the player plays it
++  let fromPhone: { video: PhoneVideo; item: string } | null = null;
 +
 +  const report = () => {
 +    if (Date.now() - driven > 600000) {
@@ -25984,14 +26000,55 @@ index 000000000..87b45b646
 +      timer = undefined;
 +      return;
 +    }
-+    // (in a browser, what the new look plays isn't told yet: the phone shows its own)
-+    const body = { pos: 0, dur: 0, playing: false };
++    const body = nowPlaying() ?? { pos: 0, dur: 0, playing: false };
 +    void encore(
 +      'POST',
 +      `/api/tv/screens/${encodeURIComponent(id)}/state`,
 +      body
 +    ).catch(() => {});
 +  };
++  // (in a browser: what a phone put on, while the player plays it; else nothing, and the phone shows its own)
++  const nowPlaying = () => {
++    const now = playbackNow();
++    const item = now && 'itemId' in now ? now.itemId : null;
++    const el = playingVideo();
++    if (!fromPhone || !el || item !== fromPhone.item) return null;
++    return {
++      video: fromPhone.video,
++      pos: Math.max(0, el.currentTime || 0),
++      dur: Number.isFinite(el.duration) ? el.duration : 0,
++      playing: !el.paused,
++      volume: Math.round(el.volume * 100),
++      live: item.startsWith('channel:'),
++    };
++  };
++  // the remote's Pause, Play, a jump and the volume, on the player's video
++  const control = (c: PhoneCommand) => {
++    const el = playingVideo();
++    if (!el) return;
++    const num = (x: unknown) =>
++      typeof x === 'number' && Number.isFinite(x) ? x : null;
++    if (c.cmd === 'pause') el.pause();
++    else if (c.cmd === 'resume') void el.play().catch(() => {});
++    else if (c.cmd === 'seek') {
++      const at = num(c.at) ?? Math.max(0, el.currentTime + (num(c.by) ?? 0));
++      el.currentTime = Number.isFinite(el.duration)
++        ? Math.min(at, el.duration)
++        : at;
++    } else if (c.cmd === 'volume') {
++      const level =
++        num(c.level) ?? Math.round(el.volume * 100) + (num(c.by) ?? 0);
++      el.volume = Math.max(0, Math.min(100, Math.round(level))) / 100;
++    }
++  };
++  // (its video starting, pausing or jumping is told at once, while a phone drives this)
++  let soon: ReturnType<typeof setTimeout> | undefined;
++  const onMedia = (e: Event) => {
++    if (!(e.target instanceof HTMLVideoElement) || !timer) return;
++    clearTimeout(soon);
++    soon = setTimeout(report, 200);
++  };
++  const MEDIA = ['playing', 'pause', 'seeked'];
 +  const drive = () => {
 +    driven = Date.now();
 +    setTimeout(report, 400);
@@ -26074,11 +26131,17 @@ index 000000000..87b45b646
 +  const handle = (c: PhoneCommand) => {
 +    if (c?.type !== 'command') return;
 +    drive();
-+    if (c.cmd === 'play') play(c);
++    if (c.cmd === 'play') {
++      const item = c.video?.id && !inEncoreApp() ? phoneItem(c.video) : null;
++      fromPhone = item ? { video: c.video!, item } : null;
++      play(c);
++    } else if (['pause', 'resume', 'seek', 'volume'].includes(c.cmd))
++      control(c);
 +    else if (c.cmd === 'key' && typeof c.key === 'string') pressKey(c.key);
 +    else if (c.cmd === 'type') void type(c);
 +    else if (c.cmd === 'stop') {
 +      driven = 0;
++      fromPhone = null;
 +      // (its page showing: off it, as the player's own Stop; else the mini player goes)
 +      if (location.hash.startsWith('#/play/')) stopPlayback(to.home);
 +      else if (playbackNow()) closePlayback();
@@ -26121,6 +26184,7 @@ index 000000000..87b45b646
 +    }
 +  };
 +  window.addEventListener('online', online);
++  for (const ev of MEDIA) document.addEventListener(ev, onMedia, true);
 +  document.addEventListener('focusin', focusIn);
 +  document.addEventListener('focusout', focusOut);
 +  if (isBox(document.activeElement))
@@ -26129,6 +26193,8 @@ index 000000000..87b45b646
 +  return () => {
 +    stopped = true;
 +    window.removeEventListener('online', online);
++    for (const ev of MEDIA) document.removeEventListener(ev, onMedia, true);
++    clearTimeout(soon);
 +    document.removeEventListener('focusin', focusIn);
 +    document.removeEventListener('focusout', focusOut);
 +    clearTimeout(again);
