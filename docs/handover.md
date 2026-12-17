@@ -615,6 +615,15 @@
   tv_web_test "(0.2.403, the owner". Also the flaky "(0.2.373) … its ⏮ (CH−) goes to the episode before" (failed once in
   0.2.400's Checks, twice in 0.2.403's): pressed before next-episode.tsx knows the episode before, ⏮ starts this one
   again (`seekStart`); the test now presses again every 4 s, up to 5 times.
+- **0.2.404 (the owner, 2026-12-16, on the onn box: "the video never continues when I go back to browse for another
+  video. I want that feature to be default"):** the new look's corner player on a TV too (Back's default was already
+  `minimise` in Encore, but `canMinimise` left TVs out). Fork `encore-tv-ui-404`: `canMinimise` (`lib/playback/session.ts`)
+  takes TVs in Encore's build; `CornerPlayer`'s `appCornered` too, so the app draws its video in the card
+  (`MainActivity.setCorner`, no app change); a TV focus ring on the card's name and buttons; the app's `dock` command
+  (Play/Pause held while browsing) focuses its name (`tv-app.ts`), OK opens the player; `appVideoBack()`
+  (`app-engine.ts`), from the player page on a TV, shows the app's video view whole again (a phone's AppWatchPage did
+  that with `appCorner(null)`). Only a page's own navigation counts as Back: a hash set from outside is a "replace"
+  that stops it (0.2.295). Check: tv_web_test "(0.2.404, the owner". Not tried on the box yet.
 - **The briefing (memory `briefing-2026-12-13-solo5`):** first one batch, n5 (the new look built in GitHub's Checks,
   the Omen runs only git) + n4 (TV-size side-by-side pictures) + release.sh's batched-line fix; s1 (SSH to iota, this
   stretch only, read-only: Live now's log); then the gaps between today's page and the new look, YouTube first, found
@@ -1413,6 +1422,7 @@
 - **0.2.402:** (built as 0.2.401) the TV app answers the remote's mic key: on a box whose Google Assistant is off, pressing it anywhere opens Encore TV, listens, and searches YouTube for your words.
 - **0.2.402:** the TV app waits for Live TV to carry on after an ad break, instead of starting again and playing the last 15 seconds a second time.
 - **0.2.403:** the new look's Discover opens Movies and Shows on all of TMDB, unless you picked another list there on that device; Anime keeps its own lists.
+- **0.2.404:** on a TV the new look keeps a video playing in the corner when you go back to browse, as today's page does: hold Play/Pause to get to it, OK opens it again, ✕ stops it.
 - **Where it stands (20:05, the end of the stretch):** released 0.2.161 – 0.2.174 (apps 1.0.187 – 1.0.189), each after a
   full local cycle (0.2.174: pytest 174, every suite, 711 page checks). Held: Xtream movies and series (main checkout,
   `roadie/still-watching-and-more`, until the owner has tried the new guide). Not tried on the box: the remote's arrows

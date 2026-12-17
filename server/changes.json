@@ -1,5 +1,13 @@
 [
  {
+  "version": "0.2.404",
+  "date": "2026-12-16",
+  "title": "On a TV the new look keeps a video playing in the corner while you browse",
+  "notes": [
+   "On a TV, the new look keeps a video playing in the corner when you go back to browse: hold Play/Pause to get to it, OK opens it again, ✕ stops it"
+  ]
+ },
+ {
   "version": "0.2.403",
   "date": "2026-12-16",
   "title": "Discover opens on all of TMDB for Movies and Shows",
@@ -367,15 +375,6 @@
   "title": "The new look's Related videos say their channel, views and how long ago they came out",
   "notes": [
    "The new look: each Related video says its channel, views and age, as today's Up next"
-  ]
- },
- {
-  "version": "0.2.327",
-  "date": "2026-12-13",
-  "title": "The TV app's Stats says which decoder plays the picture and which Dolby Vision kinds the device takes, and live stream cards say how long they've been on",
-  "notes": [
-   "The app's Stats: the video decoder in use, and the Dolby Vision profiles this device takes",
-   "The new look: a live stream's card says how long ago it started, as today's"
   ]
  }
 ]

@@ -10777,7 +10777,7 @@ index 000000000..c302143dc
 +  return null;
 +}
 diff --git a/packages/web/src/app/player/page.tsx b/packages/web/src/app/player/page.tsx
-index 27204632f..6b7abbbdf 100644
+index 27204632f..06a47f30f 100644
 --- a/packages/web/src/app/player/page.tsx
 +++ b/packages/web/src/app/player/page.tsx
 @@ -15,8 +15,15 @@ import {
@@ -10791,7 +10791,7 @@ index 27204632f..6b7abbbdf 100644
  import { useItem } from '@/lib/jellyfin/queries';
 +import { AppActions } from '@/features/player/app-actions';
 +import { AppAddonActions } from '@/features/player/app-addon-actions';
-+import { appNote, appPlayerOn } from '@/lib/encore/app-engine';
++import { appNote, appPlayerOn, appVideoBack } from '@/lib/encore/app-engine';
 +import { playClock, playStarted } from '@/lib/encore/reports';
  import {
    useLaterSubtitles,
@@ -11085,10 +11085,15 @@ index 27204632f..6b7abbbdf 100644
    });
    const act = useNowPlaying(item, player, {
      onStop: stop,
-@@ -1085,6 +1250,12 @@ function Player({
+@@ -1085,6 +1250,17 @@ function Player({
    const pip = useAppPip();
    const covered = !pip && (!player.state.started || !!launched);
    React.useLayoutEffect(() => onCovered(covered), [covered, onCovered]);
++  // (Encore TV, 0.2.404: on a TV, the player again after the corner player: the app's video whole again)
++  React.useEffect(() => {
++    if (__ENCORE__ && !mini && appPlayerOn() && !appVideoAbove())
++      appVideoBack();
++  }, [mini]);
 +  // (Encore TV: the app's video and controls above the page on a phone or a tablet: the video's page under them, not a
 +  // second player, the owner's note on 0.2.284)
 +  if (appVideoAbove() && !mini && !player.state.error && !next.asking)
@@ -11098,7 +11103,7 @@ index 27204632f..6b7abbbdf 100644
    return (
      <PlayerSurface
        video={hostPlayer ? undefined : video}
-@@ -1126,7 +1297,7 @@ function Player({
+@@ -1126,7 +1302,7 @@ function Player({
                    skipping={skipping}
                    onBack={back}
                    onMinimise={minimise}
@@ -11107,7 +11112,7 @@ index 27204632f..6b7abbbdf 100644
                    onVersions={switchVersion}
                    onPrevious={next.previous ? next.playPrevious : undefined}
                    onNext={next.next ? next.playNext : undefined}
-@@ -1138,7 +1309,8 @@ function Player({
+@@ -1138,7 +1314,8 @@ function Player({
                        ? { id: next.playlist, onPlay: next.playEntry }
                        : undefined
                    }
@@ -19897,25 +19902,24 @@ index 412d6ea32..77674be3d 100644
      Date.now() + Math.max(0, durationMs - at) / (rate || 1)
    );
 diff --git a/packages/web/src/features/player/mini-player.tsx b/packages/web/src/features/player/mini-player.tsx
-index e3fa83bef..2d06add9f 100644
+index e3fa83bef..5840e0d14 100644
 --- a/packages/web/src/features/player/mini-player.tsx
 +++ b/packages/web/src/features/player/mini-player.tsx
-@@ -8,6 +8,8 @@ import { useSession } from '@/lib/jellyfin/session';
+@@ -8,6 +8,7 @@ import { useSession } from '@/lib/jellyfin/session';
  import { landscapeUrl } from '@/lib/artwork/urls';
  import { itemSubtitle, itemTitle } from '@/lib/format';
  import { appBridge } from '@/lib/hosts/shell/bridge';
 +import { appCorner, appCornerGone, appPlayerOn } from '@/lib/encore/app-engine';
-+import { currentHost } from '@/lib/hosts';
  import type { PlayerController } from '@/lib/playback/controller';
  import type { VideoFrame } from '@/lib/playback/engine';
  import { usePlayhead } from '@/lib/playback/playhead';
-@@ -472,6 +474,22 @@ function CornerPlayer({ item, player, error, onVideoPlace }: MiniPlayerProps) {
+@@ -472,6 +473,22 @@ function CornerPlayer({ item, player, error, onVideoPlace }: MiniPlayerProps) {
        : undefined;
    const videoTransform = `translate(${room.x}px, ${room.y}px) ${offset}`;
    const { radius, bottomRadius } = frame;
 +  // (Encore TV, 0.2.290: in the app on a phone the app draws its video where this card's picture is, as today's corner
-+  // player; a tap on it there opens the player again)
-+  const appCornered = __ENCORE__ && appPlayerOn() && !currentHost().tv;
++  // player; a tap on it there opens the player again. 0.2.404: on a TV too, OK on its name opens it)
++  const appCornered = __ENCORE__ && appPlayerOn();
 +  React.useLayoutEffect(() => {
 +    if (!appCornered) return;
 +    appCorner(
@@ -19932,6 +19936,24 @@ index e3fa83bef..2d06add9f 100644
    React.useLayoutEffect(() => {
      onVideoPlace?.({
        width: room.width,
+@@ -552,7 +569,7 @@ function CornerPlayer({ item, player, error, onVideoPlace }: MiniPlayerProps) {
+         <button
+           type="button"
+           data-ui="mini-player-title"
+-          className="min-w-0 flex-1 py-1 text-start"
++          className="min-w-0 flex-1 rounded-lg py-1 text-start focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-[--ring]"
+           onClick={expandPlayback}
+         >
+           <p data-name="name" className="truncate text-sm font-semibold">
+@@ -607,7 +624,7 @@ function MiniButton({
+       aria-label={label}
+       title={label}
+       onClick={onClick}
+-      className="flex size-10 flex-none items-center justify-center rounded-full text-xl transition-colors hover:bg-white/10 focus-visible:bg-white/10 focus-visible:outline-none"
++      className="flex size-10 flex-none items-center justify-center rounded-full text-xl transition-colors hover:bg-white/10 focus-visible:bg-white/10 focus-visible:outline focus-visible:outline-[3px] focus-visible:-outline-offset-[3px] focus-visible:outline-[--ring]"
+     >
+       {children}
+     </button>
 diff --git a/packages/web/src/features/player/next-episode.tsx b/packages/web/src/features/player/next-episode.tsx
 index ed5f46202..0a111cf56 100644
 --- a/packages/web/src/features/player/next-episode.tsx
@@ -25183,10 +25205,10 @@ index 000000000..3a6fab6c4
 +});
 diff --git a/packages/web/src/lib/encore/app-engine.ts b/packages/web/src/lib/encore/app-engine.ts
 new file mode 100644
-index 000000000..ae8b245ab
+index 000000000..3620266d9
 --- /dev/null
 +++ b/packages/web/src/lib/encore/app-engine.ts
-@@ -0,0 +1,969 @@
+@@ -0,0 +1,989 @@
 +/**
 + * Encore TV: the bridge from their player to the Encore TV app's own (ExoPlayer, Android), over the calls today's page
 + * makes (`NativeEngine` in web-tv/app.js: `EncoreTVAndroid.play(json)`, `pause`, `resume`, `seek(ms)`, `stop`; what it
@@ -25309,6 +25331,8 @@ index 000000000..ae8b245ab
 +export const APP_PLAYER_KEY = 'encore.next.appPlayer';
 +
 +let cornerSent = '';
++/** (0.2.404) The video went to the corner and its view hasn't been shown whole again (a TV has no AppWatchPage to). */
++let cornerLeft = false;
 +let cornerTap: (() => void) | null = null;
 +let appBack: (() => void) | null = null;
 +
@@ -25346,6 +25370,7 @@ index 000000000..ae8b245ab
 +      })
 +    : 'null';
 +  if (msg === cornerSent) return;
++  cornerLeft = !!at;
 +  try {
 +    if (at && !cornerSent.startsWith('{')) app.showVideo?.(false);
 +    app.videoCorner(msg);
@@ -25354,6 +25379,23 @@ index 000000000..ae8b245ab
 +    console.warn('Encore TV app', e);
 +  }
 +  cornerSent = msg;
++}
++
++/**
++ * (0.2.404) The player's page again after the corner player, on a TV: the app's corner emptied and its video view
++ * shown whole, as AppWatchPage's `appCorner(null)` does on a phone.
++ */
++export function appVideoBack(): void {
++  if (!cornerLeft) return;
++  cornerLeft = false;
++  const app = win().EncoreTVAndroid;
++  cornerSent = 'null';
++  try {
++    app?.videoCorner?.('null');
++    app?.showVideo?.(true);
++  } catch (e) {
++    console.warn('Encore TV app', e);
++  }
 +}
 +
 +/** The corner player gone (closed, or the player stopped): the app's corner emptied, its video view left off. */
@@ -34720,10 +34762,10 @@ index 000000000..50a3f1a2c
 +export type ServerSound = ReturnType<typeof serverSound>;
 diff --git a/packages/web/src/lib/encore/tv-app.ts b/packages/web/src/lib/encore/tv-app.ts
 new file mode 100644
-index 000000000..f87379d4d
+index 000000000..c514365f1
 --- /dev/null
 +++ b/packages/web/src/lib/encore/tv-app.ts
-@@ -0,0 +1,233 @@
+@@ -0,0 +1,241 @@
 +/*
 + * Encore TV: the new look inside the Encore TV app on a TV, as today's page has it (the owner's b1-b3 on the gaps page):
 + * - Back (MainActivity.handleBack): an open menu, window or Who's watching? closes first (the page asks the app for
@@ -34736,7 +34778,7 @@ index 000000000..f87379d4d
 + *   Search page's mic asks the same prompt (`listen`, lib/hosts/encore-app.ts).
 + */
 +import { backIsFree, runAction } from '@/lib/input/dispatch';
-+import { overlayOpen } from '@/lib/input/focus';
++import { focusOn, overlayOpen } from '@/lib/input/focus';
 +import { navigate, to } from '@/lib/paths';
 +import { appVideoOpen } from './app-engine';
 +
@@ -34945,6 +34987,14 @@ index 000000000..f87379d4d
 +      if (overlayOpen() || !backIsFree()) runAction('back', 'Back');
 +      else history.back();
 +      setTimeout(check, 50);
++      return;
++    }
++    if (m?.type === 'command' && m.name === 'dock') {
++      // (Play/Pause held while you browse with a video in the corner: to the corner player, as on today's page)
++      const title = document.querySelector<HTMLElement>(
++        '[data-ui="mini-player-title"]'
++      );
++      if (title) focusOn(title);
 +      return;
 +    }
 +    if (m?.type === 'command' && m.name === 'search') {
@@ -36684,7 +36734,7 @@ index 65f40e88b..0d4459319 100644
      tell();
      return playhead.subscribe(tell);
 diff --git a/packages/web/src/lib/playback/session.ts b/packages/web/src/lib/playback/session.ts
-index 0ccca13f0..ecc558172 100644
+index 0ccca13f0..32a8c0603 100644
 --- a/packages/web/src/lib/playback/session.ts
 +++ b/packages/web/src/lib/playback/session.ts
 @@ -3,6 +3,7 @@ import { currentHost } from '@/lib/hosts';
@@ -36695,7 +36745,7 @@ index 0ccca13f0..ecc558172 100644
  import { chosenPlayer } from './player-choice';
  
  /** The title the player plays, which plays on in the mini player while pages open over it. */
-@@ -66,14 +67,18 @@ const onPlayerPage = () => /^#\/play\/(?!trailer\/)/.test(window.location.hash);
+@@ -66,14 +67,21 @@ const onPlayerPage = () => /^#\/play\/(?!trailer\/)/.test(window.location.hash);
  /** Apps that can draw their video small over the page, and the page's own video. */
  function framed(): boolean {
    const host = currentHost();
@@ -36706,7 +36756,11 @@ index 0ccca13f0..ecc558172 100644
 +    : !host.play;
  }
  
- export const canMinimise = (): boolean => !currentHost().tv && framed();
+-export const canMinimise = (): boolean => !currentHost().tv && framed();
++// (Encore TV, 0.2.404: on a TV too, the owner: "the video never continues when I go back to browse", as today's
++// corner player; the app draws its video there, MainActivity.setCorner)
++export const canMinimise = (): boolean =>
++  (__ENCORE__ || !currentHost().tv) && framed();
  
 -/** A page's preview, which TVs show too, needs the app's own player. */
 +/** A page's preview, which TVs show too, needs the app's own player. (Encore TV: none until their player comes in
