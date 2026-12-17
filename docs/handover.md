@@ -662,6 +662,13 @@
   `MatroskaDamageTest` (a built MKV with the same damage). The relay guard of 0.2.406 stays (it did no harm and the
   page's loop fix was real). Also seen: today's page / a remote play without a version picked VC-1 on the box, which
   has no VC-1 decoder (stuck at 31 s); the new look skips it. Not fixed.
+- **0.2.408 (the owner, after app build 200 went out: "I don't see a spot for an app update with the new look"):** fork
+  `encore-tv-ui-408`. The new look's only update card was AIOStreams' own Android app's (`host.name === 'android-app'`),
+  never shown in Encore TV's app; the app's own "Update Encore TV?" asks only as it opens, at most every 6 h. Now
+  Settings → Encore TV app (`app/settings/encore-app.tsx`, shown when `window.EncoreTVAndroid.appVersion` exists, the
+  app's player switch either way): this app's version, a newer build from `/api/updates?app=tv`'s `app` with what's
+  new in every build since (a rebuild with nothing of its own isn't offered, as today's `Updates.appReady`), Update
+  (the bridge's `installUpdate`) or Check for updates (`checkForUpdate`). Check: tv_web_test "(0.2.408, the owner".
 - **The briefing (memory `briefing-2026-12-13-solo5`):** first one batch, n5 (the new look built in GitHub's Checks,
   the Omen runs only git) + n4 (TV-size side-by-side pictures) + release.sh's batched-line fix; s1 (SSH to iota, this
   stretch only, read-only: Live now's log); then the gaps between today's page and the new look, YouTube first, found
