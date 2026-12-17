@@ -1,5 +1,14 @@
 [
  {
+  "version": "0.2.405",
+  "date": "2026-12-16",
+  "title": "The TV's corner player no longer freezes the video, and Reload after a server update works with the remote",
+  "notes": [
+   "On a TV, the new look's corner player shows the video's picture while it plays on, and opening it again no longer freezes the picture",
+   "On a TV, \"Your server updated\"'s Reload can be reached with the remote and reloads the page"
+  ]
+ },
+ {
   "version": "0.2.404",
   "date": "2026-12-16",
   "title": "On a TV the new look keeps a video playing in the corner while you browse",
@@ -367,14 +376,6 @@
   "title": "The new look's channel page writes its subscribers as today's page does",
   "notes": [
    "The new look: a channel's subscribers written as today's (1.0K, not 1K)"
-  ]
- },
- {
-  "version": "0.2.328",
-  "date": "2026-12-13",
-  "title": "The new look's Related videos say their channel, views and how long ago they came out",
-  "notes": [
-   "The new look: each Related video says its channel, views and age, as today's Up next"
   ]
  }
 ]

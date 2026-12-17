@@ -19902,24 +19902,35 @@ index 412d6ea32..77674be3d 100644
      Date.now() + Math.max(0, durationMs - at) / (rate || 1)
    );
 diff --git a/packages/web/src/features/player/mini-player.tsx b/packages/web/src/features/player/mini-player.tsx
-index e3fa83bef..5840e0d14 100644
+index e3fa83bef..c02add263 100644
 --- a/packages/web/src/features/player/mini-player.tsx
 +++ b/packages/web/src/features/player/mini-player.tsx
-@@ -8,6 +8,7 @@ import { useSession } from '@/lib/jellyfin/session';
+@@ -8,6 +8,13 @@ import { useSession } from '@/lib/jellyfin/session';
  import { landscapeUrl } from '@/lib/artwork/urls';
  import { itemSubtitle, itemTitle } from '@/lib/format';
  import { appBridge } from '@/lib/hosts/shell/bridge';
-+import { appCorner, appCornerGone, appPlayerOn } from '@/lib/encore/app-engine';
++import {
++  appCorner,
++  appCornerGone,
++  appPlayerOn,
++  appVideoAway,
++} from '@/lib/encore/app-engine';
++import { currentHost } from '@/lib/hosts';
  import type { PlayerController } from '@/lib/playback/controller';
  import type { VideoFrame } from '@/lib/playback/engine';
  import { usePlayhead } from '@/lib/playback/playhead';
-@@ -472,6 +473,22 @@ function CornerPlayer({ item, player, error, onVideoPlace }: MiniPlayerProps) {
+@@ -472,6 +479,27 @@ function CornerPlayer({ item, player, error, onVideoPlace }: MiniPlayerProps) {
        : undefined;
    const videoTransform = `translate(${room.x}px, ${room.y}px) ${offset}`;
    const { radius, bottomRadius } = frame;
 +  // (Encore TV, 0.2.290: in the app on a phone the app draws its video where this card's picture is, as today's corner
-+  // player; a tap on it there opens the player again. 0.2.404: on a TV too, OK on its name opens it)
-+  const appCornered = __ENCORE__ && appPlayerOn();
++  // player; a tap on it there opens the player again. 0.2.405: on a TV the app's video plays on out of sight and the
++  // card shows its picture, appVideoAway: drawn in the corner, the onn box's picture froze)
++  const tvApp = __ENCORE__ && appPlayerOn() && !!currentHost().tv;
++  const appCornered = __ENCORE__ && appPlayerOn() && !currentHost().tv;
++  React.useLayoutEffect(() => {
++    if (tvApp) appVideoAway();
++  }, [tvApp]);
 +  React.useLayoutEffect(() => {
 +    if (!appCornered) return;
 +    appCorner(
@@ -19936,7 +19947,16 @@ index e3fa83bef..5840e0d14 100644
    React.useLayoutEffect(() => {
      onVideoPlace?.({
        width: room.width,
-@@ -552,7 +569,7 @@ function CornerPlayer({ item, player, error, onVideoPlace }: MiniPlayerProps) {
+@@ -526,7 +554,7 @@ function CornerPlayer({ item, player, error, onVideoPlace }: MiniPlayerProps) {
+         )}
+         style={{ width: room.width, height: room.height }}
+       >
+-        {backdrop && (!started || frame.hidden || elsewhere) && (
++        {backdrop && (!started || frame.hidden || elsewhere || tvApp) && (
+           <CachedImage
+             data-ui="mini-player-image"
+             src={backdrop}
+@@ -552,7 +580,7 @@ function CornerPlayer({ item, player, error, onVideoPlace }: MiniPlayerProps) {
          <button
            type="button"
            data-ui="mini-player-title"
@@ -19945,7 +19965,7 @@ index e3fa83bef..5840e0d14 100644
            onClick={expandPlayback}
          >
            <p data-name="name" className="truncate text-sm font-semibold">
-@@ -607,7 +624,7 @@ function MiniButton({
+@@ -607,7 +635,7 @@ function MiniButton({
        aria-label={label}
        title={label}
        onClick={onClick}
@@ -25205,10 +25225,10 @@ index 000000000..3a6fab6c4
 +});
 diff --git a/packages/web/src/lib/encore/app-engine.ts b/packages/web/src/lib/encore/app-engine.ts
 new file mode 100644
-index 000000000..3620266d9
+index 000000000..57e0299e8
 --- /dev/null
 +++ b/packages/web/src/lib/encore/app-engine.ts
-@@ -0,0 +1,989 @@
+@@ -0,0 +1,997 @@
 +/**
 + * Encore TV: the bridge from their player to the Encore TV app's own (ExoPlayer, Android), over the calls today's page
 + * makes (`NativeEngine` in web-tv/app.js: `EncoreTVAndroid.play(json)`, `pause`, `resume`, `seek(ms)`, `stop`; what it
@@ -25331,8 +25351,8 @@ index 000000000..3620266d9
 +export const APP_PLAYER_KEY = 'encore.next.appPlayer';
 +
 +let cornerSent = '';
-+/** (0.2.404) The video went to the corner and its view hasn't been shown whole again (a TV has no AppWatchPage to). */
-+let cornerLeft = false;
++/** (0.2.405) On a TV the corner card hid the app's video, which plays on behind the page, until the player's again. */
++let videoAway = false;
 +let cornerTap: (() => void) | null = null;
 +let appBack: (() => void) | null = null;
 +
@@ -25370,7 +25390,6 @@ index 000000000..3620266d9
 +      })
 +    : 'null';
 +  if (msg === cornerSent) return;
-+  cornerLeft = !!at;
 +  try {
 +    if (at && !cornerSent.startsWith('{')) app.showVideo?.(false);
 +    app.videoCorner(msg);
@@ -25382,17 +25401,26 @@ index 000000000..3620266d9
 +}
 +
 +/**
-+ * (0.2.404) The player's page again after the corner player, on a TV: the app's corner emptied and its video view
-+ * shown whole, as AppWatchPage's `appCorner(null)` does on a phone.
++ * (0.2.405) The corner player on a TV: the app's video view goes out of sight while it plays on behind the page (as
++ * today's page on a TV), not drawn in the corner: moving the video's surface there and back froze the onn box's
++ * picture (its AV1 decoder kept drawing to the surface it had left, the owner's box log, 2026-12-16 22:37).
 + */
-+export function appVideoBack(): void {
-+  if (!cornerLeft) return;
-+  cornerLeft = false;
-+  const app = win().EncoreTVAndroid;
-+  cornerSent = 'null';
++export function appVideoAway(): void {
++  if (videoAway) return;
++  videoAway = true;
 +  try {
-+    app?.videoCorner?.('null');
-+    app?.showVideo?.(true);
++    win().EncoreTVAndroid?.showVideo?.(false);
++  } catch (e) {
++    console.warn('Encore TV app', e);
++  }
++}
++
++/** (0.2.405) The player's page again after the corner player on a TV: the app's video view shown again. */
++export function appVideoBack(): void {
++  if (!videoAway) return;
++  videoAway = false;
++  try {
++    win().EncoreTVAndroid?.showVideo?.(true);
 +  } catch (e) {
 +    console.warn('Encore TV app', e);
 +  }
@@ -36306,10 +36334,31 @@ index 8e7864bf9..791b581c0 100644
      if (found) return found;
    }
 diff --git a/packages/web/src/lib/input/focus.ts b/packages/web/src/lib/input/focus.ts
-index 5297e9ddd..c787a8d27 100644
+index 5297e9ddd..2a0b03b0d 100644
 --- a/packages/web/src/lib/input/focus.ts
 +++ b/packages/web/src/lib/input/focus.ts
-@@ -617,14 +617,20 @@ function onScreen(el: HTMLElement): boolean {
+@@ -119,11 +119,18 @@ function scope(): Element {
+   return openDialogs().at(-1) ?? document.body;
+ }
+ 
+-/** Out of reach by its markup alone, before anything is measured. */
++/**
++ * Out of reach by its markup alone, before anything is measured. A toast with
++ * buttons is passed over for them: focus on the toast itself had nowhere to go
++ * and OK did nothing (Encore TV, 0.2.405: the owner's TV, "Your server updated"'s
++ * Reload never took the press).
++ */
+ const ruledOut = (el: HTMLElement) =>
+   el.matches(
+     ':disabled, input[type=hidden], [contenteditable=false], [role=tabpanel], [tabindex="-1"]:not([role=tab]):not([role=radio])'
+-  ) || !!el.closest('[inert], [aria-hidden=true], [data-nav=skip]');
++  ) ||
++  !!el.closest('[inert], [aria-hidden=true], [data-nav=skip]') ||
++  (el.matches('[data-sonner-toast]') && !!el.querySelector('button'));
+ 
+ /** A focusable standing for its whole card (`data-nav-card`) is measured as its `data-nav-box`. */
+ const rectOf = (el: HTMLElement) => {
+@@ -617,14 +624,20 @@ function onScreen(el: HTMLElement): boolean {
    return !group || !clippedAway(group, group.getBoundingClientRect());
  }
  

@@ -3633,7 +3633,8 @@ try {
     }
     {   // (0.2.404, the owner: "the video never continues when I go back to browse for another video. I want that feature to
       // be default") the new look on a TV through the TV app's player: Back on its video leaves it playing in the corner
-      // player, drawn by the app (as today's corner player); Play/Pause held goes to it, OK opens the player again, ✕ stops
+      // player; Play/Pause held goes to it, OK opens the player again, ✕ stops. (0.2.405: the app's video plays on out of
+      // sight and the card shows its picture, as today's page on a TV: drawn in the corner, the onn box's picture froze)
       const mctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, storageState: await ctx.storageState() });
       await mctx.addInitScript(FAKE);
       await mctx.addInitScript(() => {
@@ -3654,24 +3655,61 @@ try {
       const cornered = () => !/#\/play\//.test(location.hash) && !window.__fake.log.some((l) => l[0] === "stop")
         && !!document.querySelector("[data-ui=mini-player]")
         && window.__fake.log.filter((l) => l[0] === "showVideo").at(-1)?.[1] === false
-        && window.__fake.log.filter((l) => l[0] === "videoCorner").at(-1)?.[1]?.w > 0;
+        && !window.__fake.log.some((l) => l[0] === "videoCorner" && l[1])
+        && !!document.querySelector("[data-ui=mini-player] [data-ui=mini-player-image]");
       ok(!!id && await waitFor(mp, cornered, null, { timeout: 15000 }).catch(() => false),
-        `the new look on a TV: Back on the app's video leaves it playing in the corner, drawn by the app (${mp.url()}; ${JSON.stringify(await mp.evaluate(() => [!!document.querySelector("[data-ui=mini-player]"), document.querySelector("[data-ui=mini-player]")?.getAttribute("style"), window.__fake.log.filter((l) => /^(showVideo|videoCorner|stop|play)$/.test(l[0])).map((l) => [l[0], l[0] === "play" ? l[1].id : l[1]])]))})`);
+        `the new look on a TV: Back on the app's video leaves it playing out of sight, the corner card showing its picture (the app draws nothing there) (${mp.url()}; ${JSON.stringify(await mp.evaluate(() => [!!document.querySelector("[data-ui=mini-player]"), document.querySelector("[data-ui=mini-player]")?.getAttribute("style"), window.__fake.log.filter((l) => /^(showVideo|videoCorner|stop|play)$/.test(l[0])).map((l) => [l[0], l[0] === "play" ? l[1].id : l[1]])]))})`);
       await mp.evaluate(() => window.__encoreTVNative(JSON.stringify({ type: "command", name: "dock" })));
       ok(await waitFor(mp, () => document.activeElement?.dataset?.ui === "mini-player-title", null, { timeout: 5000 }).catch(() => false),
         "the new look on a TV: Play/Pause held while browsing goes to the corner player");
       await mp.keyboard.press("Enter");
-      ok(await waitFor(mp, () => /#\/play\//.test(location.hash) && window.__fake.log.filter((l) => l[0] === "videoCorner").at(-1)?.[1] === null
+      ok(await waitFor(mp, () => /#\/play\//.test(location.hash) && !document.querySelector("[data-ui=mini-player]")
         && window.__fake.log.filter((l) => l[0] === "showVideo").at(-1)?.[1] === true && !window.__fake.log.some((l) => l[0] === "stop"), null, { timeout: 10000 }).catch(() => false),
         `the new look on a TV: OK on the corner player opens the video again, where it was (${mp.url()}; ${JSON.stringify(await mp.evaluate(() => window.__fake.log.filter((l) => /^(showVideo|videoCorner|stop|play)$/.test(l[0])).map((l) => [l[0], l[0] === "play" ? l[1].id : l[1]])))})`);
       await mp.evaluate(() => window.__encoreTVNative(JSON.stringify({ type: "command", name: "back" })));
       await waitFor(mp, cornered, null, { timeout: 15000 }).catch(() => {});
       await mp.locator("[data-ui=mini-player] [data-name=close]").click({ timeout: 10000 }).catch(() => {});
-      ok(await waitFor(mp, () => window.__fake.log.some((l) => l[0] === "stop") && window.__fake.log.filter((l) => l[0] === "videoCorner").at(-1)?.[1] === null
-        && !document.querySelector("[data-ui=mini-player]"), null, { timeout: 10000 }).catch(() => false),
-        "the new look on a TV: the corner player's ✕ stops the video and empties the corner");
+      ok(await waitFor(mp, () => window.__fake.log.some((l) => l[0] === "stop") && !document.querySelector("[data-ui=mini-player]"), null, { timeout: 10000 }).catch(() => false),
+        "the new look on a TV: the corner player's ✕ stops the video");
       await mctx.close();
       await noError("the corner player on a TV");
+    }
+    {   // (0.2.405, the owner: "The reload button on the top of the app on the TV doesn't work. It just doesn't seem to
+      // accept the click") "Your server updated"'s Reload: the remote's Up reached the toast itself, never its button, and
+      // OK there did nothing; the toast is passed over for its buttons now (lib/input/focus.ts `ruledOut`)
+      const rctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, storageState: await ctx.storageState() });
+      await rctx.addInitScript(FAKE);
+      await rctx.addInitScript(() => { window.EncoreTVAndroid.isTV = () => true; localStorage.setItem("encore.newLook", "1"); localStorage.setItem("encore.next.appPlayer", "1"); });
+      let ver = "0.2.400";
+      await rctx.route(/\/api\/updates\?app=tv/, async (r) => {
+        const res = await r.fetch(), j = await res.json();
+        j.version = ver; j.seen = ver;
+        await r.fulfill({ response: res, json: j });
+      });
+      const rp = await rctx.newPage();
+      let loads = 0;
+      rp.on("load", () => loads++);
+      await rp.clock.install();
+      await rp.goto(BASE + "/next/#/");
+      await rp.waitForTimeout(4000);
+      ver = "0.2.401";
+      await rp.clock.fastForward("11:00");   // (it asks every 10 minutes)
+      await rp.clock.runFor(2000).catch(() => {});
+      const shown = await rp.waitForSelector("[data-sonner-toast] [data-action]", { timeout: 15000 }).then(() => true, () => false);
+      const on = () => rp.evaluate(() => document.activeElement?.hasAttribute("data-action") && !!document.activeElement.closest("[data-sonner-toast]"));
+      let reached = false;
+      for (let i = 0; i < 6 && !reached; i++) {
+        await rp.keyboard.press("ArrowUp");
+        await rp.clock.runFor(300).catch(() => {});
+        reached = await on();
+      }
+      ok(shown && reached, `the new look on a TV: "Your server updated"'s Reload is reached with the remote's Up (${shown}, ${await rp.evaluate(() => document.activeElement?.outerHTML.slice(0, 120))})`);
+      const before = loads;
+      await rp.keyboard.press("Enter");
+      await rp.clock.runFor(3000).catch(() => {});
+      for (let i = 0; i < 30 && loads === before; i++) await rp.waitForTimeout(200);
+      ok(loads > before, "the new look on a TV: OK on it reloads the page");
+      await rctx.close();
     }
     {   // (0.2.374, the owner's a4 on the gaps page) the sleep timer through the TV app's own player: the app's Sleep timer
       // list sets it, the page tells the app what's set, and near the end the app fades, pauses and goes black itself

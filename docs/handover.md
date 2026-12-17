@@ -624,6 +624,15 @@
   (`app-engine.ts`), from the player page on a TV, shows the app's video view whole again (a phone's AppWatchPage did
   that with `appCorner(null)`). Only a page's own navigation counts as Back: a hash set from outside is a "replace"
   that stops it (0.2.295). Check: tv_web_test "(0.2.404, the owner". Not tried on the box yet.
+- **0.2.405 (the owner on the box, 2026-12-16 22:40: "resuming from the mini player froze the video", and "The reload
+  button … doesn't seem to accept the click"):** fork `encore-tv-ui-405`. (1) The box's log (read with their OK):
+  drawn in the corner (0.2.404), the app swapped the video's surface back and forth (22:37:38, 22:37:59) and the onn's
+  `c2.amlogic.av1.decoder` kept drawing to the old one ("stale buffer … old generation"): frozen, seeking too. The
+  owner's pick: on a TV the app's video plays on out of sight (`appVideoAway`, `showVideo(false)`) and the card shows
+  its picture, as today's page on a TV; the player page shows it again (`appVideoBack`). Phones still draw it in the
+  corner. (2) "Your server updated"'s Reload (a sonner toast's action): the remote's Up landed on the toast's `li`
+  (tabindex 0), nothing moved on to its button and OK there did nothing; `ruledOut` in lib/input/focus.ts passes a
+  toast with buttons over for them. Checks: tv_web_test "(0.2.404, the owner" (updated) and "(0.2.405, the owner".
 - **The briefing (memory `briefing-2026-12-13-solo5`):** first one batch, n5 (the new look built in GitHub's Checks,
   the Omen runs only git) + n4 (TV-size side-by-side pictures) + release.sh's batched-line fix; s1 (SSH to iota, this
   stretch only, read-only: Live now's log); then the gaps between today's page and the new look, YouTube first, found
@@ -1423,6 +1432,7 @@
 - **0.2.402:** the TV app waits for Live TV to carry on after an ad break, instead of starting again and playing the last 15 seconds a second time.
 - **0.2.403:** the new look's Discover opens Movies and Shows on all of TMDB, unless you picked another list there on that device; Anime keeps its own lists.
 - **0.2.404:** on a TV the new look keeps a video playing in the corner when you go back to browse, as today's page does: hold Play/Pause to get to it, OK opens it again, ✕ stops it.
+- **0.2.405:** on a TV, the new look's corner player shows the video's picture while it plays on (drawn there, the onn box's picture froze when you opened it again), and "Your server updated"'s Reload can be reached with the remote.
 - **Where it stands (20:05, the end of the stretch):** released 0.2.161 – 0.2.174 (apps 1.0.187 – 1.0.189), each after a
   full local cycle (0.2.174: pytest 174, every suite, 711 page checks). Held: Xtream movies and series (main checkout,
   `roadie/still-watching-and-more`, until the owner has tried the new guide). Not tried on the box: the remote's arrows
