@@ -61,7 +61,7 @@ import settings  # noqa: E402
 import tmdb  # noqa: E402
 import trakt  # noqa: E402
 
-APP_VERSION = "0.2.405"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
+APP_VERSION = "0.2.406"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
 
 # ---------------------------------------------------------------- config
 DATA_DIR = os.path.abspath(os.environ.get("DATA_DIR", "./data"))
@@ -384,6 +384,28 @@ class ErrorVideo(urllib.error.HTTPError):
     def __init__(self, url, reason):
         super().__init__(url, 451 if reason == ERROR_VIDEO_GONE else 424, f"the addon's error video ({reason})", {}, None)
         self.why = reason
+
+
+class WrongPart(Exception):
+    """A version's source answered a request for bytes from `pos` with another part of the file (a whole-file 200, or
+    a range starting elsewhere): passed on, the device's player reads garbage ("No valid varint length mask found":
+    the owner's Fringe on the onn box, 2026-12-17, every version failing in a loop)."""
+
+    def __init__(self, pos, got):
+        super().__init__(f"asked for bytes from {pos}, the source sent {got}")
+        self.pos, self.got = pos, got
+
+
+def check_part(r, pos):
+    """Raises WrongPart unless the source's answer `r` starts at byte `pos` (206 from there, or a 200 when pos is 0)."""
+    status = getattr(r, "status", None) or getattr(r, "code", None)
+    if status == 206:
+        m = re.match(r"bytes (\d+)-", (r.headers.get("Content-Range") or "").strip())
+        if m and int(m.group(1)) != pos:
+            raise WrongPart(pos, f"bytes from {m.group(1)}")
+        return
+    if status == 200 and pos > 0:
+        raise WrongPart(pos, "the whole file (it ignored the range)")
 
 
 class _SameHostsRedirects(urllib.request.HTTPRedirectHandler):
@@ -723,6 +745,7 @@ class WarmPiece:
     def fill(self, url, headers):
         try:
             with upstream(url, headers, f"bytes={self.a}-{self.z}") as r:
+                check_part(r, self.a)
                 while True:
                     chunk = r.read(1 << 16)
                     if not chunk:
@@ -2222,6 +2245,14 @@ class Handler(tv.TVRoutes, pinlock.PinRoutes, kids.KidsRoutes, devices.DeviceRou
             err = HTTPError(e.code, f"This version won't play: {ERROR_VIDEOS[e.why]}")
             err.error_video = e.why
             raise err
+        except WrongPart as e:
+            # (never another part of the file passed on as this one: the device's player reads it as garbage. A 424, so
+            # the page tries another version, as for an error video)
+            log(f"relay: {kind} {str(what)[:80]}: its source sent the wrong part of the file ({e})"
+                + (" partway through" if getattr(self, "_sent", False) else ""))
+            if kind in ("movie", "series"):
+                problems.note("service", "a version's source sent the wrong part", f"{e.got}: {kind} {str(what)[:80]}")
+            raise HTTPError(424, "This version won't play: its source sent the wrong part of the file")
         except urllib.error.HTTPError as e:
             # (the device only sees a 502, ERROR_CODE_IO_BAD_HTTP_STATUS: what the source said, for the log; the owner's
             # Red Dwarf, 2026-12-13. Its site only, never the link: links hold keys)
@@ -2265,6 +2296,12 @@ class Handler(tv.TVRoutes, pinlock.PinRoutes, kids.KidsRoutes, devices.DeviceRou
         warm = WARM.find(info["url"], start) if self.command != "HEAD" else None   # fetched ahead (tv warm)
         first = None if warm else upstream(info["url"], info["headers"], f"bytes={pos}-{piece_end(info, pos, end)}",
                                            "HEAD" if self.command == "HEAD" else "GET", info.get("hosts", STREAM_HOSTS), quiet_limit(info))
+        if first is not None and self.command != "HEAD":
+            try:
+                check_part(first, pos)
+            except WrongPart:
+                first.close()
+                raise
         self.send_response(status)
         self.send_header("Content-Type", info.get("mime") or "audio/webm")
         self.send_header("Accept-Ranges", "bytes")
@@ -2312,6 +2349,11 @@ class Handler(tv.TVRoutes, pinlock.PinRoutes, kids.KidsRoutes, devices.DeviceRou
             try:
                 r = upstream(info["url"], info["headers"], f"bytes={pos}-{piece_end(info, pos, end)}",
                              hosts=info.get("hosts", STREAM_HOSTS), timeout=quiet_limit(info))
+                try:
+                    check_part(r, pos)
+                except WrongPart:
+                    r.close()
+                    raise
                 return r, info
             except urllib.error.HTTPError as e:
                 if e.code in (403, 410) and refresh and attempt < 2:

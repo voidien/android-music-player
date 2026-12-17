@@ -1,5 +1,15 @@
 [
  {
+  "version": "0.2.406",
+  "date": "2026-12-17",
+  "title": "A show whose versions all fail no longer loops through them forever, and the server never passes on the wrong part of a file",
+  "notes": [
+   "A movie or episode whose versions all fail on the TV now stops after trying 3, instead of switching between them until the app is closed",
+   "A version that never starts moves on to the next after 45 seconds",
+   "The server refuses a version whose source sends the wrong part of the file, so another version is tried instead of one that can't play"
+  ]
+ },
+ {
   "version": "0.2.405",
   "date": "2026-12-16",
   "title": "The TV's corner player no longer freezes the video, and Reload after a server update works with the remote",
@@ -368,14 +378,6 @@
    "VC-1 and MPEG-2 versions aren't picked where the picture has no decoder (browsers now; the app from 1.0.198), and Versions… says why",
    "The app (1.0.198): says whether the device decodes VC-1 and MPEG-2; Stats says when a picture has no decoder here",
    "The new look: the same rule for its picks; a round channel card without its picture shows its name centred"
-  ]
- },
- {
-  "version": "0.2.329",
-  "date": "2026-12-13",
-  "title": "The new look's channel page writes its subscribers as today's page does",
-  "notes": [
-   "The new look: a channel's subscribers written as today's (1.0K, not 1K)"
   ]
  }
 ]

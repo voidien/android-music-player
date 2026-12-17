@@ -703,6 +703,52 @@ def test_relay_log_names_the_site_never_the_link():
     assert app.source_site(urllib.error.HTTPError("", 404, "x", {}, io.BytesIO())) == "?"
 
 
+def test_relay_never_passes_on_the_wrong_part(monkeypatch):
+    """(0.2.406, the owner's Fringe on the onn box, 2026-12-17: every version failed, "No valid varint length mask found")
+    a source that answers a request for bytes from N with the whole file, or another range, is never relayed as that
+    part: the device gets a 424 and the page tries another version. From byte 0 a whole-file 200 is fine."""
+    import io
+    import app
+
+    class Answer(io.BytesIO):
+        def __init__(self, status, data, content_range=None):
+            super().__init__(data)
+            self.status = status
+            self.headers = {"Content-Range": content_range} if content_range else {}
+
+    assert app.check_part(Answer(200, b""), 0) is None
+    assert app.check_part(Answer(206, b"", "bytes 500-999/1000"), 500) is None
+    for bad, pos in ((Answer(200, b""), 500), (Answer(206, b"", "bytes 0-999/1000"), 500)):
+        try:
+            app.check_part(bad, pos)
+            raise AssertionError("the wrong part passed")
+        except app.WrongPart:
+            pass
+
+    data = bytes(range(256)) * 4
+    sent = []
+
+    class Fake:
+        command = "GET"
+        headers = {"Range": "bytes=500-"}
+        wfile = io.BytesIO()
+        send_response = lambda self, code: sent.append(code)   # noqa: E731
+        send_header = lambda self, k, v: None   # noqa: E731
+        end_headers = lambda self: None   # noqa: E731
+        _open_piece = app.Handler._open_piece
+
+    info = {"url": "https://dl.example/d/X/file.mkv", "headers": {}, "size": len(data), "piece": 0}
+    monkeypatch.setattr(app, "upstream", lambda *a, **k: Answer(200, data))
+    try:
+        app.Handler.relay(Fake(), info)
+        raise AssertionError("relayed the whole file as bytes 500-")
+    except app.WrongPart:
+        assert sent == [] and Fake.wfile.getvalue() == b""
+    monkeypatch.setattr(app, "upstream", lambda *a, **k: Answer(206, data[500:], f"bytes 500-{len(data) - 1}/{len(data)}"))
+    app.Handler.relay(Fake(), info)
+    assert sent == [206] and Fake.wfile.getvalue() == data[500:]
+
+
 def test_addon_error_video_is_never_followed():
     """AIOStreams' "Removed by your debrid" clip (a redirect to its /static/<reason>.mp4) fails the version, so the
     device tries another (the owner's Fringe, 2026-12-13); a real file's address is left alone."""

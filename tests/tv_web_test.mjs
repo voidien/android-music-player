@@ -88,7 +88,7 @@ const procs = [spawn("python3", [path.join(ROOT, "tests/mock_media.py"), String(
 const FAKE = () => {
   const log = [], P = { id: null, pos: 0, playing: false, shown: null };
   const emit = (m) => setTimeout(() => window.__encoreTVNative && window.__encoreTVNative(JSON.stringify(m)), 0);
-  const state = () => P.id && emit({ type: "state", id: P.id, pos: P.pos, dur: P.dur || 6, playing: P.playing, heights: [360, 720] });
+  const state = () => P.id && emit({ type: "state", id: P.id, pos: P.pos, dur: P.dur || 6, playing: P.playing, buffering: !!P.buffering, heights: [360, 720] });
   setInterval(() => {
     if (!P.playing || !P.id || P.hold) return;   // hold: the test stops the clock while it looks around
     P.pos = Math.round((P.pos + 0.1) * 10) / 10;   // real time: a 6-second video lasts 6 seconds
@@ -105,7 +105,10 @@ const FAKE = () => {
     note: (t, ms) => notes.push([t, ms]),
     showKeyboard: () => log.push(["showKeyboard"]),
     videoCorner: (j) => log.push(["videoCorner", j === "null" ? null : JSON.parse(j)]),
-    play: (j) => { const d = JSON.parse(j); log.push(["play", d]); P.id = d.id; P.pos = d.startMs / 1000; P.playing = true; P.dur = null; state(); },
+    play: (j) => { const d = JSON.parse(j); log.push(["play", d]); P.id = d.id; P.pos = d.startMs / 1000; P.playing = true; P.dur = null;
+      // (failAll: each version still loading, then the app's player fails it, as the onn box's Fringe did, 0.2.406)
+      if (P.failAll) { P.buffering = true; P.hold = true; state(); setTimeout(() => emit({ type: "error", id: d.id, message: "Source error" }), 300); return; }
+      P.buffering = false; state(); },
     upNext: (j) => log.push(["upNext", j === "null" ? null : JSON.parse(j)]),
     setBack: (k) => log.push(["setBack", k]),
     setSleep: (j) => log.push(["setSleep", j === "null" ? null : JSON.parse(j)]),
@@ -3710,6 +3713,33 @@ try {
       for (let i = 0; i < 30 && loads === before; i++) await rp.waitForTimeout(200);
       ok(loads > before, "the new look on a TV: OK on it reloads the page");
       await rctx.close();
+    }
+    {   // (0.2.406, the owner: "It cannot seem to find a good episode ... and gets stuck playing and unplaying versions. I have
+      // to force quit the app") every version failing in the TV app's player while still loading: the app says "playing"
+      // through that first buffering, the page took it as started, and each start began its 3 tries again, round and
+      // round. Now it tries at most 3 versions and stops with the failure.
+      const fctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, storageState: await ctx.storageState() });
+      await fctx.addInitScript(FAKE);
+      await fctx.addInitScript(() => {
+        window.EncoreTVAndroid.isTV = () => true;
+        localStorage.setItem("encore.newLook", "1"); localStorage.setItem("encore.next.appPlayer", "1");
+        window.__fake.P.failAll = true;
+      });
+      const fp = await fctx.newPage();
+      await fp.goto(BASE + "/next/#/item/movie:tt0000001");
+      const fPlay = fp.getByRole("button", { name: /^(Play|Resume)/ }).first();
+      await fPlay.waitFor({ timeout: 15000 });
+      await fPlay.click();
+      const plays = () => fp.evaluate(() => window.__fake.log.filter((l) => l[0] === "play").length);
+      await waitFor(fp, () => window.__fake.log.some((l) => l[0] === "play"), null, { timeout: 30000 }).catch(() => {});
+      await fp.waitForTimeout(12000);
+      const n1 = await plays();
+      await fp.waitForTimeout(5000);
+      const n2 = await plays();
+      ok(n1 >= 1 && n1 <= 3 && n2 === n1, `the new look on a TV: every version failing while it loads, it tries at most 3 and stops, never round and round (${n1} then ${n2} plays)`);
+      ok(await fp.evaluate(() => !!document.querySelector("[data-ui=player-error]") || /wouldn't play|failed/i.test(document.body.innerText)),
+        "…and says it wouldn't play");
+      await fctx.close();
     }
     {   // (0.2.374, the owner's a4 on the gaps page) the sleep timer through the TV app's own player: the app's Sleep timer
       // list sets it, the page tells the app what's set, and near the end the app fades, pauses and goes black itself

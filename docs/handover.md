@@ -633,6 +633,21 @@
   corner. (2) "Your server updated"'s Reload (a sonner toast's action): the remote's Up landed on the toast's `li`
   (tabindex 0), nothing moved on to its button and OK there did nothing; `ruledOut` in lib/input/focus.ts passes a
   toast with buttons over for them. Checks: tv_web_test "(0.2.404, the owner" (updated) and "(0.2.405, the owner".
+- **0.2.406 (the owner on the box, 2026-12-17 06:40: Fringe "cannot seem to find a good episode … gets stuck playing
+  and unplaying versions. I have to force quit the app"):** fork `encore-tv-ui-406`. The box's log (adb, their OK):
+  31 versions in 2 minutes, each failing while still loading with Media3's Matroska "No valid varint length mask found"
+  (no decoder ever made); iota's log (their OK) showed no relay error at all. (1) The loop: the app's `state` says
+  `playing` through its first buffering (PlayerLink: READY or BUFFERING), so the page counted each version as started,
+  its `start` report cleared `tried` (playback.ts) and the 3-version limit began again, round and round. Now the app
+  engine's `started` waits for `playing && !buffering` (app-engine.ts); `tried` is forgotten only once a version has
+  played 30 s (`playedFrom`); and a version that never starts (no error, no picture) fails over after 45 s
+  (`NEVER_STARTED_MS` in lib/playback/failover.ts, keyed on the version loading). (2) The bytes: the likeliest cause
+  is a source answering a range request with the whole file (or another range), which the relay passed on as the part
+  asked for. `check_part` in app.py refuses it (`WrongPart`: first piece, later pieces, warm pieces), logs "relay: …
+  its source sent the wrong part of the file", notes it in What went wrong and answers 424 so the page moves on. Not
+  confirmed: the next time it happens, iota's log says whether it was that. Checks: test_tv
+  `test_relay_never_passes_on_the_wrong_part`; tv_web_test "(0.2.406, the owner" (the fake app's `failAll`: 37, then
+  52 plays on 0.2.405's build; 3 now).
 - **The briefing (memory `briefing-2026-12-13-solo5`):** first one batch, n5 (the new look built in GitHub's Checks,
   the Omen runs only git) + n4 (TV-size side-by-side pictures) + release.sh's batched-line fix; s1 (SSH to iota, this
   stretch only, read-only: Live now's log); then the gaps between today's page and the new look, YouTube first, found
@@ -1433,6 +1448,7 @@
 - **0.2.403:** the new look's Discover opens Movies and Shows on all of TMDB, unless you picked another list there on that device; Anime keeps its own lists.
 - **0.2.404:** on a TV the new look keeps a video playing in the corner when you go back to browse, as today's page does: hold Play/Pause to get to it, OK opens it again, ✕ stops it.
 - **0.2.405:** on a TV, the new look's corner player shows the video's picture while it plays on (drawn there, the onn box's picture froze when you opened it again), and "Your server updated"'s Reload can be reached with the remote.
+- **0.2.406:** the TV app's player no longer loops through a title's versions when they all fail while loading (the owner's Fringe on the onn box): at most 3, a version that never starts moves on after 45 s, and the relay refuses a source's wrong part of a file.
 - **Where it stands (20:05, the end of the stretch):** released 0.2.161 – 0.2.174 (apps 1.0.187 – 1.0.189), each after a
   full local cycle (0.2.174: pytest 174, every suite, 711 page checks). Held: Xtream movies and series (main checkout,
   `roadie/still-watching-and-more`, until the owner has tried the new guide). Not tried on the box: the remote's arrows
