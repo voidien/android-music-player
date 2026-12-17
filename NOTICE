@@ -26,3 +26,5 @@ licences are listed in the new look under Settings → About → Licences.
 The rest of Encore uses, at run time and not copied into it:
   yt-dlp (Unlicense), ytmusicapi (MIT), FFmpeg (LGPL/GPL), Deno (MIT), Python (PSF).
 The Android apps use AndroidX Media3 / ExoPlayer (Apache-2.0).
+Encore TV's app includes a changed copy of Media3's MatroskaExtractor (Apache-2.0, its licence kept at its top):
+  android-tv/app/src/main/java/androidx/media3/extractor/mkv/EncoreMatroskaExtractor.java

@@ -1,5 +1,14 @@
 [
  {
+  "version": "0.2.407",
+  "date": "2026-12-17",
+  "title": "The TV app plays damaged MKV files instead of giving up on them",
+  "notes": [
+   "The TV app now plays an MKV version whose file is damaged (an index in the wrong place, or a bad patch partway through), skipping at most a moment, where before the whole version failed in a second: the Fringe pilot on the onn box",
+   "Seeking in such a file works too"
+  ]
+ },
+ {
   "version": "0.2.406",
   "date": "2026-12-17",
   "title": "A show whose versions all fail no longer loops through them forever, and the server never passes on the wrong part of a file",
@@ -368,16 +377,6 @@
   "title": "An episode's line under the player no longer says the show's runtime",
   "notes": [
    "Under the player: an episode's line says when it aired, not the show's runtime"
-  ]
- },
- {
-  "version": "0.2.330",
-  "date": "2026-12-13",
-  "title": "VC-1 versions (old Blu-ray REMUXes) aren't picked where they'd play with no picture, and round channel cards show their whole name",
-  "notes": [
-   "VC-1 and MPEG-2 versions aren't picked where the picture has no decoder (browsers now; the app from 1.0.198), and Versions… says why",
-   "The app (1.0.198): says whether the device decodes VC-1 and MPEG-2; Stats says when a picture has no decoder here",
-   "The new look: the same rule for its picks; a round channel card without its picture shows its name centred"
   ]
  }
 ]

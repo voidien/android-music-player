@@ -16,6 +16,9 @@ import androidx.media3.extractor.ExtractorsFactory
 import androidx.media3.extractor.PositionHolder
 import androidx.media3.extractor.SeekMap
 import androidx.media3.extractor.TrackOutput
+import androidx.media3.extractor.mkv.EncoreMatroskaExtractor
+import androidx.media3.extractor.mkv.MatroskaExtractor
+import androidx.media3.extractor.text.DefaultSubtitleParserFactory
 import androidx.media3.extractor.text.SubtitleParser
 
 /**
@@ -63,23 +66,39 @@ object DvFallback {
         return f.buildUpon().setSampleMimeType(mime).setCodecs(null).build()
     }
 
-    /** The app's extractors, with the fallback when this device has no Dolby Vision decoder (else as they were). */
-    fun extractors(context: Context): ExtractorsFactory? = if (deviceHasDv()) null else Factory(DefaultExtractorsFactory())
+    /** The app's extractors: Matroska read by the app's own copy, damaged files and all (EncoreMatroskaExtractor), and
+     *  the fallback when this device has no Dolby Vision decoder. */
+    fun extractors(context: Context): ExtractorsFactory = Factory(DefaultExtractorsFactory(), dvFallback = !deviceHasDv())
 
-    private class Factory(private val inner: ExtractorsFactory) : ExtractorsFactory {
-        override fun createExtractors(): Array<Extractor> = inner.createExtractors().map { Wrapped(it) }.toTypedArray()
+    /** Media3's own Matroska reader swapped for the app's copy (Media3 1.8's, with a NAL unit's length bounded by its
+     *  sample: androidx/media#3504; the owner's Fringe on the onn box, 2026-12-17, every H.264/HEVC version of the
+     *  episode failing with "No valid varint length mask found"), made as Media3 makes its own. */
+    fun matroska(e: Extractor, subtitles: SubtitleParser.Factory, transcoding: Boolean): Extractor =
+        if (e is MatroskaExtractor) EncoreMatroskaExtractor(subtitles, if (transcoding) 0 else MatroskaExtractor.FLAG_EMIT_RAW_SUBTITLE_DATA)
+        else e
+
+    private class Factory(private val inner: ExtractorsFactory, private val dvFallback: Boolean) : ExtractorsFactory {
+        private var subtitles: SubtitleParser.Factory = DefaultSubtitleParserFactory()
+        private var transcoding = true
+
+        private fun made(all: Array<Extractor>): Array<Extractor> =
+            all.map { matroska(it, subtitles, transcoding) }.map { if (dvFallback) Wrapped(it) else it }.toTypedArray()
+
+        override fun createExtractors(): Array<Extractor> = made(inner.createExtractors())
         override fun createExtractors(uri: Uri, responseHeaders: Map<String, List<String>>): Array<Extractor> =
-            inner.createExtractors(uri, responseHeaders).map { Wrapped(it) }.toTypedArray()
+            made(inner.createExtractors(uri, responseHeaders))
 
         @Deprecated("Media3's")
         @Suppress("DEPRECATION")
         override fun experimentalSetTextTrackTranscodingEnabled(enabled: Boolean): ExtractorsFactory {
             inner.experimentalSetTextTrackTranscodingEnabled(enabled)
+            transcoding = enabled
             return this
         }
 
         override fun setSubtitleParserFactory(subtitleParserFactory: SubtitleParser.Factory): ExtractorsFactory {
             inner.setSubtitleParserFactory(subtitleParserFactory)
+            subtitles = subtitleParserFactory
             return this
         }
 

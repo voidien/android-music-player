@@ -648,6 +648,20 @@
   confirmed: the next time it happens, iota's log says whether it was that. Checks: test_tv
   `test_relay_never_passes_on_the_wrong_part`; tv_web_test "(0.2.406, the owner" (the fake app's `failAll`: 37, then
   52 plays on 0.2.405's build; 3 now).
+- **0.2.407 (the same Fringe; app build, then the box; the owner: "If you need to, download that file through the encore TV
+  server"):** the real cause, found with the test profile on the box: not Dolby Vision and not the relay. The version
+  (PiR8, H.264, 11,442,862,647 bytes) holds 16 KB more than its own header counts, inside its cluster at 7:36: its
+  SeekHead points to the index (Cues) 16,384 bytes short (read through the relay: `3000004010f0…` there, the real
+  `1c53bb6b` 16 KB on), and every cue after 7:36 is short by as much. Media3 jumps to the index first and fails the
+  whole version. The phone "played" because it picked the VC-1 version (black, sound); the box skips VC-1. Fix: the
+  app's own copy of Media3 1.8.0's MatroskaExtractor (`android-tv/.../androidx/media3/extractor/mkv/
+  EncoreMatroskaExtractor.java`, in `DvFallback.extractors` for every device now): the index looked for up to 4 MB on,
+  seeks finding the next cluster from there; no index at all: seeks by estimate; damage partway: on from the next
+  cluster (at most 30 a load); and Media3's #3504 NAL bound. On the box: plays from 0, through 7:36 (390 KB skipped),
+  seeks to 5:00, 20:00, 75:00, in today's page and in the new look (its own pick, the H.264 version). Tests:
+  `MatroskaDamageTest` (a built MKV with the same damage). The relay guard of 0.2.406 stays (it did no harm and the
+  page's loop fix was real). Also seen: today's page / a remote play without a version picked VC-1 on the box, which
+  has no VC-1 decoder (stuck at 31 s); the new look skips it. Not fixed.
 - **The briefing (memory `briefing-2026-12-13-solo5`):** first one batch, n5 (the new look built in GitHub's Checks,
   the Omen runs only git) + n4 (TV-size side-by-side pictures) + release.sh's batched-line fix; s1 (SSH to iota, this
   stretch only, read-only: Live now's log); then the gaps between today's page and the new look, YouTube first, found
@@ -1449,6 +1463,7 @@
 - **0.2.404:** on a TV the new look keeps a video playing in the corner when you go back to browse, as today's page does: hold Play/Pause to get to it, OK opens it again, ✕ stops it.
 - **0.2.405:** on a TV, the new look's corner player shows the video's picture while it plays on (drawn there, the onn box's picture froze when you opened it again), and "Your server updated"'s Reload can be reached with the remote.
 - **0.2.406:** the TV app's player no longer loops through a title's versions when they all fail while loading (the owner's Fringe on the onn box): at most 3, a version that never starts moves on after 45 s, and the relay refuses a source's wrong part of a file.
+- **0.2.407:** the TV app (build 200) reads Matroska with its own copy of Media3's reader, so a damaged file plays on (an index 16 KB from where the file says, damage partway: the owner's Fringe pilot on the onn box) instead of failing the version; seeks find the next cluster. Needs the app update.
 - **Where it stands (20:05, the end of the stretch):** released 0.2.161 – 0.2.174 (apps 1.0.187 – 1.0.189), each after a
   full local cycle (0.2.174: pytest 174, every suite, 711 page checks). Held: Xtream movies and series (main checkout,
   `roadie/still-watching-and-more`, until the owner has tried the new guide). Not tried on the box: the remote's arrows

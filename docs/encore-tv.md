@@ -1167,6 +1167,29 @@ ffprobe). Asked of every idea there: the subtitle timing check (next), the Roku 
   `TV_PROBE_ITEMS` limits probing in tests to titles whose files are what their names say); the page test's Dual Sound
   Film in Versions….
 
+## Damaged Matroska files play on (0.2.407, app build; the owner's Fringe on the onn box, 2026-12-17)
+
+Media3's Matroska reader gives up on a whole file at the first thing it can't read ("No valid varint length mask
+found"), where ffmpeg and mpv play on. The owner's Fringe S1E1 (PiR8 H.264 remux) had 16 KB more in it than its header
+counts, inside its cluster at 7:36: the SeekHead points 16 KB short of the index, and every position after 7:36 is off
+by as much. Every try failed in a second, and the page went from version to version (the loop: 0.2.406).
+
+The app reads Matroska with its own copy of Media3 1.8.0's extractor, `EncoreMatroskaExtractor` (under
+`android-tv/app/src/main/java/androidx/media3/extractor/mkv/`, Apache-2.0, in NOTICE), used by `DvFallback.extractors`
+on every device. Its changes, each marked "Encore":
+- the index not where the file says: looked for up to 4 MB on and used; every seek then finds the next cluster's
+  start from the index's position (a cluster ID, a size, then its Timecode), since positions after the damage are short;
+- no index found, or one that breaks partway: playing on from the first cluster, seeks by estimate (the file's size and
+  length, 4 s early) and the next cluster;
+- damage partway through: on from the next cluster, at most 30 times a load (a file damaged all through still fails,
+  and the page moves on);
+- Media3's own bug androidx/media#3504: a NAL unit's length bounded by its sample;
+- tracks in a plain-Java map (not `SparseArray`), so `MatroskaDamageTest` can run it in the JVM.
+
+Its log says what it found: "The index at byte N starts …", "The file's index is N bytes on from where the file says",
+"Skipped damage from byte N to the next cluster". On a Media3 update: take the new MatroskaExtractor and carry the
+"Encore" changes over (or drop the copy if Media3 has learned to play on).
+
 ## A jump back from memory (app 1.0.186; the owner, 2026-11-05)
 
 "When I seek, or go backwards, does it have to build the cache and buffering back up?" It did, going back: the app kept
