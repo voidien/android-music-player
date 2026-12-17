@@ -3741,6 +3741,50 @@ try {
         "…and says it wouldn't play");
       await fctx.close();
     }
+    {   // (0.2.408, the owner: "I don't see a spot for an app update with the new look") Settings → Encore TV app in the
+      // Encore TV app: its version, a newer build from the server with what's new since, Update asks the app to install it
+      const uctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, storageState: await ctx.storageState() });
+      await uctx.addInitScript(FAKE);
+      await uctx.addInitScript(() => {
+        window.EncoreTVAndroid.isTV = () => true;
+        window.EncoreTVAndroid.appVersion = () => "1.0.150";
+        window.EncoreTVAndroid.installUpdate = () => window.__fake.log.push(["installUpdate"]);
+        localStorage.setItem("encore.newLook", "1");
+      });
+      let newer = true;
+      await uctx.route("**/api/updates?app=tv", async (route) => {
+        const r = await route.fetch(), d = await r.json();
+        d.app = newer ? { versionCode: 152, versionName: "1.0.152", size: 1, changes: [
+          { code: 152, name: "1.0.152", changes: ["Damaged files play on"] },
+          { code: 151, name: "1.0.151", changes: ["A rebuild's line"] },
+          { code: 150, name: "1.0.150", changes: ["What this app has already"] }] }
+          : { versionCode: 150, versionName: "1.0.150", size: 1, changes: [] };
+        await route.fulfill({ response: r, json: d });
+      });
+      const up = await uctx.newPage();
+      await up.goto(BASE + "/next/#/settings?tab=encore-app");
+      await up.getByText("Version 1.0.152 is ready").waitFor({ timeout: 15000 });
+      const txt = await up.evaluate(() => document.body.innerText);
+      ok(/Encore TV 1\.0\.150/.test(txt) && txt.includes("Damaged files play on") && txt.includes("A rebuild's line") && !txt.includes("What this app has already"),
+        "the new look in the app: Settings → Encore TV app shows this app's version, the newer build and what's new since this one");
+      await up.getByRole("button", { name: "Update" }).click();
+      await waitFor(up, () => window.__fake.log.some((l) => l[0] === "installUpdate"), null, { timeout: 5000 });
+      ok(true, "…and Update asks the app to download and install it");
+      newer = false;
+      await up.reload();
+      await up.getByRole("button", { name: "Check for updates" }).waitFor({ timeout: 15000 });
+      ok(await up.getByText("Up to date").isVisible(), "…up to date: says so, with Check for updates");
+      await up.getByRole("button", { name: "Check for updates" }).click();
+      await waitFor(up, () => window.__fake.log.some((l) => l[0] === "checkForUpdate"), null, { timeout: 5000 });
+      ok(true, "…which asks the app to look");
+      // a browser (no app) has no such section
+      const bp = await ctx.newPage();
+      await bp.goto(BASE + "/next/#/settings");
+      await bp.getByText("About").first().waitFor({ timeout: 15000 });
+      ok(!(await bp.evaluate(() => document.body.innerText.includes("Encore TV app"))), "…and a browser has no Encore TV app section");
+      await bp.close();
+      await uctx.close();
+    }
     {   // (0.2.374, the owner's a4 on the gaps page) the sleep timer through the TV app's own player: the app's Sleep timer
       // list sets it, the page tells the app what's set, and near the end the app fades, pauses and goes black itself
       const sctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, storageState: await ctx.storageState() });
