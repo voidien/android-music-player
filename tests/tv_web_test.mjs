@@ -3741,6 +3741,50 @@ try {
         "…and says it wouldn't play");
       await fctx.close();
     }
+    {   // (0.2.408, the owner: "I don't see a spot for an app update with the new look") Settings → Encore TV app in the
+      // Encore TV app: its version, a newer build from the server with what's new since, Update asks the app to install it
+      const uctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, storageState: await ctx.storageState() });
+      await uctx.addInitScript(FAKE);
+      await uctx.addInitScript(() => {
+        window.EncoreTVAndroid.isTV = () => true;
+        window.EncoreTVAndroid.appVersion = () => "1.0.150";
+        window.EncoreTVAndroid.installUpdate = () => window.__fake.log.push(["installUpdate"]);
+        localStorage.setItem("encore.newLook", "1");
+      });
+      let newer = true;
+      await uctx.route("**/api/updates?app=tv", async (route) => {
+        const r = await route.fetch(), d = await r.json();
+        d.app = newer ? { versionCode: 152, versionName: "1.0.152", size: 1, changes: [
+          { code: 152, name: "1.0.152", changes: ["Damaged files play on"] },
+          { code: 151, name: "1.0.151", changes: ["A rebuild's line"] },
+          { code: 150, name: "1.0.150", changes: ["What this app has already"] }] }
+          : { versionCode: 150, versionName: "1.0.150", size: 1, changes: [] };
+        await route.fulfill({ response: r, json: d });
+      });
+      const up = await uctx.newPage();
+      await up.goto(BASE + "/next/#/settings?tab=encore-app");
+      await up.getByText("Version 1.0.152 is ready").waitFor({ timeout: 15000 });
+      const txt = await up.evaluate(() => document.body.innerText);
+      ok(/Encore TV 1\.0\.150/.test(txt) && txt.includes("Damaged files play on") && txt.includes("A rebuild's line") && !txt.includes("What this app has already"),
+        "the new look in the app: Settings → Encore TV app shows this app's version, the newer build and what's new since this one");
+      await up.getByRole("button", { name: "Update" }).click();
+      await waitFor(up, () => window.__fake.log.some((l) => l[0] === "installUpdate"), null, { timeout: 5000 });
+      ok(true, "…and Update asks the app to download and install it");
+      newer = false;
+      await up.reload();
+      await up.getByRole("button", { name: "Check for updates" }).waitFor({ timeout: 15000 });
+      ok(await up.getByText("Up to date").isVisible(), "…up to date: says so, with Check for updates");
+      await up.getByRole("button", { name: "Check for updates" }).click();
+      await waitFor(up, () => window.__fake.log.some((l) => l[0] === "checkForUpdate"), null, { timeout: 5000 });
+      ok(true, "…which asks the app to look");
+      // a browser (no app) has no such section
+      const bp = await ctx.newPage();
+      await bp.goto(BASE + "/next/#/settings");
+      await bp.getByText("About").first().waitFor({ timeout: 15000 });
+      ok(!(await bp.evaluate(() => document.body.innerText.includes("Encore TV app"))), "…and a browser has no Encore TV app section");
+      await bp.close();
+      await uctx.close();
+    }
     {   // (0.2.374, the owner's a4 on the gaps page) the sleep timer through the TV app's own player: the app's Sleep timer
       // list sets it, the page tells the app what's set, and near the end the app fades, pauses and goes black itself
       const sctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, storageState: await ctx.storageState() });
@@ -8435,6 +8479,36 @@ try {
     await nlRel.waitFor({ timeout: 15000 }).catch(() => {});
     ok(/#\/play\/video:vvvvvvvvvv2/.test(await nlRel.getAttribute("href").catch(() => "") || ""),
       "the new look in the app (a phone): Related videos under it, a tap playing one");
+    {   // (0.2.409, the owner: "I can't see YouTube comments when I am watching a YouTube video", "the next button in the
+        // player doesn't work", "when I click on a video it should play it first")
+      ok(await nl.evaluate(() => {
+        const c = document.querySelector("[data-ui=app-watch] [data-name=youtube-comments]");
+        const r = document.querySelector("[data-ui=app-watch] [data-ui=youtube-related]");
+        return !!c && !!r && !!(c.compareDocumentPosition(r) & Node.DOCUMENT_POSITION_FOLLOWING);
+      }), "(0.2.409) the new look in the app (a phone): a YouTube video's comments under its description, above Related (as today's watch page)");
+      await nl.evaluate(() => window.__encoreTVNative(JSON.stringify({ type: "command", name: "action", what: "comments" })));
+      ok(await waitFor(nl, () => !!document.querySelector("[data-ui=app-watch] [data-ui=youtube-comments-list]")
+        && !document.querySelector("[data-ui=app-watch] [data-ui=youtube-comments-show]"), null, { timeout: 15000 }).catch(() => false),
+        "(0.2.409) the new look in the app (a phone): the app's Comments button shows them, not only scrolls to them");
+      // Next twice: the second press found the player still leaving the first video and did nothing (the onn box)
+      await nl.evaluate(() => { window.__fake.P.hold = true; window.__fake.log.length = 0; });
+      const plays = () => window.__fake.log.filter((l) => l[0] === "play").map((l) => l[1].id);
+      await nl.evaluate(() => window.__encoreTVNative(JSON.stringify({ type: "command", name: "next" })));
+      const one = await waitFor(nl, (n) => window.__fake.log.filter((l) => l[0] === "play").length >= 1, null, { timeout: 20000 }).catch(() => false);
+      await nl.waitForTimeout(1500);
+      await nl.evaluate(() => window.__encoreTVNative(JSON.stringify({ type: "command", name: "next" })));
+      const two = await waitFor(nl, () => window.__fake.log.filter((l) => l[0] === "play").length >= 2, null, { timeout: 20000 }).catch(() => false);
+      ok(one && two, "(0.2.409) the new look in the app: the app's Next works again on the video it moved to (" + (await nl.evaluate(plays)).join(" → ") + ")");
+      // a YouTube video's card plays it in the app (its page is in the card's menu), as today's cards (#/watch/<id>)
+      await nl.goto(BASE + "/next/#/search?q=cats&in=youtube");
+      const card = nl.locator('a[href*="video:vvvvvvvvvv"]').first();
+      await card.waitFor({ timeout: 20000 }).catch(() => {});
+      ok(/^#\/play\/video:vvvvvvvvvv\d\?/.test(await card.getAttribute("href").catch(() => "") || ""),
+        "(0.2.409) the new look in the app: a YouTube video's card plays it, not its page with Play (" + await card.getAttribute("href").catch(() => "") + ")");
+      await nl.evaluate(() => { window.__fake.P.hold = false; });
+      await nl.goto(BASE + "/next/#/play/video:vvvvvvvvvv1?source=yt");
+      await nl.locator("[data-ui=app-watch]").waitFor({ timeout: 15000 });
+    }
     await nl.locator("[data-ui=app-watch] [data-name=app-watch-back]").click();
     await waitFor(nl, cornered);
     await nl.locator("[data-ui=mini-player] [data-name=close]").click({ timeout: 15000 });
