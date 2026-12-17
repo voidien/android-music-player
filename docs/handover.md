@@ -662,6 +662,26 @@
   `MatroskaDamageTest` (a built MKV with the same damage). The relay guard of 0.2.406 stays (it did no harm and the
   page's loop fix was real). Also seen: today's page / a remote play without a version picked VC-1 on the box, which
   has no VC-1 decoder (stuck at 31 s); the new look skips it. Not fixed.
+- **0.2.408 (the owner, after app build 200 went out: "I don't see a spot for an app update with the new look"):** fork
+  `encore-tv-ui-408`. The new look's only update card was AIOStreams' own Android app's (`host.name === 'android-app'`),
+  never shown in Encore TV's app; the app's own "Update Encore TV?" asks only as it opens, at most every 6 h. Now
+  Settings → Encore TV app (`app/settings/encore-app.tsx`, shown when `window.EncoreTVAndroid.appVersion` exists, the
+  app's player switch either way): this app's version, a newer build from `/api/updates?app=tv`'s `app` with what's
+  new in every build since (a rebuild with nothing of its own isn't offered, as today's `Updates.appReady`), Update
+  (the bridge's `installUpdate`) or Check for updates (`checkForUpdate`). Check: tv_web_test "(0.2.408, the owner".
+- **0.2.409 (the owner, 2026-12-17, on the onn box and the phone app in the new look: "I can't see YouTube comments",
+  "when I click on a video it should play it first, and under it the description", "the next button in the player
+  doesn't work"):** fork `encore-tv-ui-409`. Seen on the box (test profile): the first Next moved on, every later one
+  (the app's ⏭ or a media key, playing or paused) did nothing: `useUpNextPrompt`'s `leaving` ref stayed true because
+  the TV app's player keeps the same `Player` while the next video plays in it; now cleared (with `wanted`) when the item
+  changes (`features/player/next-episode.tsx`). Cards: only Home's own YouTube rows played on a click; everywhere else a
+  video opened its page with Play. New `lib/encore/card-path.ts` `cardPath(item)`: a `video:` plays (from its position)
+  when the app's player is on, else `itemPath`; used by items-row, mixed-grid, search, collection, Home, History,
+  encore-rows, Related (outside the watch page), playlists, Your stats, alerts and a description's video links (a
+  browser keeps the page: its player fills the window). Comments: on the phone's watch page they were last, under the
+  queue and 20 related videos; now under the description and buttons, as today's; the app's Comments button opens them
+  as well as scrolling; a TV panel's Comments tab loads them at once (`YoutubeComments` `startOpen`). The server's
+  comments were fine. Check: tv_web_test "(0.2.409" in the new look's app block.
 - **The briefing (memory `briefing-2026-12-13-solo5`):** first one batch, n5 (the new look built in GitHub's Checks,
   the Omen runs only git) + n4 (TV-size side-by-side pictures) + release.sh's batched-line fix; s1 (SSH to iota, this
   stretch only, read-only: Live now's log); then the gaps between today's page and the new look, YouTube first, found
@@ -1464,6 +1484,8 @@
 - **0.2.405:** on a TV, the new look's corner player shows the video's picture while it plays on (drawn there, the onn box's picture froze when you opened it again), and "Your server updated"'s Reload can be reached with the remote.
 - **0.2.406:** the TV app's player no longer loops through a title's versions when they all fail while loading (the owner's Fringe on the onn box): at most 3, a version that never starts moves on after 45 s, and the relay refuses a source's wrong part of a file.
 - **0.2.407:** the TV app (build 200) reads Matroska with its own copy of Media3's reader, so a damaged file plays on (an index 16 KB from where the file says, damage partway: the owner's Fringe pilot on the onn box) instead of failing the version; seeks find the next cluster. Needs the app update.
+- **0.2.409:** (built as 0.2.408) the new look's Settings → Encore TV app (in the Encore TV app): its version, a newer build with what's new, Update and Check for updates (the owner couldn't find app updates in the new look).
+- **0.2.409:** (built as 0.2.409) in the Encore TV app's new look, a YouTube video's card plays it, the player's Next works more than once, and comments sit under the description (phone) and open at once in the TV's panel (the owner: no comments, a click opening a page with Play, Next not working).
 - **Where it stands (20:05, the end of the stretch):** released 0.2.161 – 0.2.174 (apps 1.0.187 – 1.0.189), each after a
   full local cycle (0.2.174: pytest 174, every suite, 711 page checks). Held: Xtream movies and series (main checkout,
   `roadie/still-watching-and-more`, until the owner has tried the new guide). Not tried on the box: the remote's arrows

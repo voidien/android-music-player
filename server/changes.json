@@ -1,5 +1,16 @@
 [
  {
+  "version": "0.2.409",
+  "date": "2026-12-17",
+  "title": "In the TV app, a YouTube video plays from its card, Next works every time, comments are easy to find, and the new look's Settings has the app's updates",
+  "notes": [
+   "In the Encore TV app, the new look's Settings has an Encore TV app section: the app's version, a newer one when your server has it with what's new, and Update or Check for updates",
+   "In the Encore TV app's new look, a YouTube video's card plays it straight away (from where you left off), with its description and comments under it on a phone; its page is still in the card's menu",
+   "The player's Next works on every video again, not only the first (on the TV and the phone)",
+   "On a phone, a YouTube video's comments are right under its description, and the Comments button opens them; on a TV, the panel's Comments shows them at once"
+  ]
+ },
+ {
   "version": "0.2.407",
   "date": "2026-12-17",
   "title": "The TV app plays damaged MKV files instead of giving up on them",
@@ -369,14 +380,6 @@
   "notes": [
    "Dolby Vision only versions come last in a browser that can't show their colours (Chrome; not Safari)",
    "A first play picks a version this device shows right (no VC-1 picture on a phone or in a browser)"
-  ]
- },
- {
-  "version": "0.2.331",
-  "date": "2026-12-13",
-  "title": "An episode's line under the player no longer says the show's runtime",
-  "notes": [
-   "Under the player: an episode's line says when it aired, not the show's runtime"
   ]
  }
 ]
