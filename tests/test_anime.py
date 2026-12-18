@@ -111,6 +111,36 @@ def test_anilist_cards():
     assert anilist.season_of(time.mktime((2027, 1, 2, 12, 0, 0, 0, 0, -1))) == (2027, "WINTER")
 
 
+def test_characters_and_staff(monkeypatch):
+    asked = []
+    who = lambda i, name, pic="https://s4.anilist.co/p.jpg": {"id": i, "name": {"full": name}, "image": {"large": pic}}  # noqa: E731
+    answer = {"Media": {"id": 5, "isAdult": False, "characters": {"edges": [
+        {"role": "MAIN", "node": who(1, "Frieren"), "voiceActors": [who(11, "Atsumi Tanezaki"), who(12, "Someone Else")]},
+        {"role": "SUPPORTING", "node": who(2, "Fern", "javascript:alert(1)"), "voiceActors": []},
+        {"role": "MAIN", "node": who(1, "Frieren"), "voiceActors": []}, {"role": "MAIN", "node": {"id": 3, "name": {"full": ""}}}, "junk"]},
+        "staff": {"edges": [{"role": "Director", "node": who(21, "Keiichirou Saitou")}, {"role": "Storyboard", "node": who(21, "Keiichirou Saitou")},
+                            {"role": "Music", "node": who(22, "Evan Call")}, {"role": "x", "node": None}]}}}
+    monkeypatch.setattr(anilist, "gql", lambda q, v=None, **kw: asked.append((q, v)) or answer)
+    p = anilist.people(5)
+    assert "query People" in asked[0][0] and asked[0][1] == {"id": 5, "chars": 12, "staff": 8}
+    assert [(c["name"], c["voice"], c["role"], c["image"]) for c in p["characters"]] == [
+        ("Frieren", "Atsumi Tanezaki", "Main", "https://s4.anilist.co/p.jpg"), ("Fern", "", "Supporting", None)], "each once, the first voice, no odd picture"
+    assert [(c["name"], c["role"]) for c in p["staff"]] == [("Keiichirou Saitou", "Director, Storyboard"), ("Evan Call", "Music")], "one person, both jobs"
+    answer["Media"]["characters"], answer["Media"]["staff"] = None, {"edges": []}
+    assert anilist.people(5) == {"characters": [], "staff": []}, "none: empty, not an error"
+    answer["Media"]["isAdult"] = True
+    with pytest.raises(anilist.AniListError):
+        anilist.people(5)
+
+
+def test_a_kids_profile_reaches_them_only_for_an_anime_it_may_watch():
+    import kids
+    allowed = lambda path: any("GET" in ms and rx.match(path) for ms, rx in kids.ALLOW)  # noqa: E731
+    assert allowed("/api/tv/anime/1001/people") and not allowed("/api/tv/anime/1001/peoplex") and not allowed("/api/tv/anime/x/people")
+    assert kids.ANIME_ROUTE.match("/api/tv/anime/1001/people").group(1) == "1001", "checked by its rating, as the anime's own page"
+    assert kids.ANIME_ROUTE.match("/api/tv/anime/1001").group(1) == "1001"
+
+
 def test_the_rate_limit(monkeypatch):
     monkeypatch.setattr(anilist, "RATE", 3)
     anilist.reset_limiter()
