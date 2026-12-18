@@ -8517,6 +8517,51 @@ try {
       await card.waitFor({ timeout: 20000 }).catch(() => {});
       ok(/^#\/play\/video:vvvvvvvvvv\d\?/.test(await card.getAttribute("href").catch(() => "") || ""),
         "(0.2.409) the new look in the app: a YouTube video's card plays it, not its page with Play (" + await card.getAttribute("href").catch(() => "") + ")");
+      // (0.2.410, the owner: "In the related for a YouTube video in the new look, I'd like to be able to hold down on a
+      // video and get the context menu. Such as casting it, adding to the watch later, get to the channels profile")
+      await nl.goto(BASE + "/next/#/play/video:vvvvvvvvvv1?source=yt");
+      await waitFor(nl, () => window.__fake.log.some((l) => l[0] === "play") && (window.__fake.P.hold = true), null, { timeout: 20000 }).catch(() => false);
+      const relRow = nl.locator("[data-ui=app-watch] [data-ui=youtube-related-video][data-id=vvvvvvvvvv2] a");
+      await relRow.waitFor({ timeout: 15000 }).catch(() => {});
+      const relMenu = nl.locator("[data-ui=item-menu]");
+      const menuNames = () => relMenu.locator("[role=menuitem]").evaluateAll((a) => a.map((e) => e.dataset.name).join(","));
+      await relRow.click({ button: "right" });
+      await relMenu.waitFor({ timeout: 10000 }).catch(() => {});
+      const names = await menuNames().catch(() => "");
+      ok(["play", "play-on", "later-add", "save-to-playlist", "add-to-queue", "go-to-channel"].every((n) => names.split(",").includes(n)),
+        "(0.2.410) the new look in the app (a phone): a Related video's menu (a hold, or a right click): Play on another device, Watch later, Save to playlist, Go to channel (" + names + ")");
+      await relMenu.locator("[data-name=later-add]").click().catch(() => {});
+      const laterIds = () => nl.evaluate(() => fetch("/api/tv/later?mine=1").then((r) => r.json()).then((d) => (d.items || []).map((v) => v.id).join(",")));
+      const laterHas = async (want) => { for (let i = 0; i < 20; i++) { if ((await laterIds()).split(",").includes("vvvvvvvvvv2") === want) return true; await nl.waitForTimeout(250); } return false; };
+      ok(await laterHas(true),
+        "(0.2.410) the new look in the app: Save to Watch later from a Related video's menu saves it");
+      await relRow.click({ button: "right" });
+      await relMenu.locator("[data-name=later-remove]").click({ timeout: 10000 }).catch(() => {});
+      ok(await laterHas(false),
+        "(0.2.410) the new look in the app: and its menu then offers Remove from Watch later, which takes it off");
+      await relRow.click({ button: "right" });
+      await relMenu.locator("[data-name=save-to-playlist]").click({ timeout: 10000 }).catch(() => {});
+      ok(await nl.locator("[data-ui=dialog][data-name=save-to-playlist]").waitFor({ timeout: 10000 }).then(() => true, () => false),
+        "(0.2.410) the new look in the app: Save to playlist from a Related video's menu opens the playlists, over the player");
+      await nl.keyboard.press("Escape");
+      // a finger held on it (the phone), not only a right click: the menu, on top of the player's page, and nothing played
+      await nl.locator("[data-ui=dialog][data-name=save-to-playlist]").waitFor({ state: "hidden", timeout: 10000 }).catch(() => {});
+      const touch = await nlc.newCDPSession(nl);
+      await touch.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
+      const rb = await relRow.boundingBox();
+      const at = { x: rb.x + rb.width / 2, y: rb.y + rb.height / 2 };
+      await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [at] });
+      await nl.waitForTimeout(1000);
+      await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      const held = await relMenu.waitFor({ timeout: 5000 }).then(() => relMenu.evaluate((m) => {
+        const r = m.getBoundingClientRect(), top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+        return m.contains(top) ? "on top" : "under " + (top?.closest("[data-ui]")?.dataset.ui || top?.tagName);
+      }), () => "no menu");
+      const heldAt = await nl.evaluate(() => location.hash);
+      ok(held === "on top" && /video:vvvvvvvvvv1/.test(heldAt),
+        "(0.2.410) the new look in the app (a phone): a finger held on a Related video opens its menu, on top of the player's page, and doesn't play it (" + held + ", " + heldAt + ")");
+      await nl.keyboard.press("Escape");
+      await touch.detach();
       await nl.evaluate(() => { window.__fake.P.hold = false; });
       await nl.goto(BASE + "/next/#/play/video:vvvvvvvvvv1?source=yt");
       await nl.locator("[data-ui=app-watch]").waitFor({ timeout: 15000 });

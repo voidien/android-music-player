@@ -1,5 +1,15 @@
 [
  {
+  "version": "0.2.410",
+  "date": "2026-12-17",
+  "title": "Hold a YouTube video in Related for its menu, and every video's menu has Watch later and Save to playlist",
+  "notes": [
+   "In the Encore TV app's new look, holding a video under Related (or right clicking it) opens its menu: play it on another device, play it next, Save to Watch later, Save to playlist, Go to channel",
+   "Every YouTube video's menu now has Save to / Remove from Watch later and Save to playlist, as today's page has",
+   "A long press that opens a card's menu no longer plays the card as well"
+  ]
+ },
+ {
   "version": "0.2.409",
   "date": "2026-12-17",
   "title": "In the TV app, a YouTube video plays from its card, Next works every time, comments are easy to find, and the new look's Settings has the app's updates",
@@ -371,15 +381,6 @@
    "The new look's Settings: Skipping in shows, Anime and SponsorBlock (Playback), the PIN lock (Account), and Movies & shows",
    "The new look skips by itself what you set to Skip automatically",
    "Your stats in the new look, and Everyone's for an admin"
-  ]
- },
- {
-  "version": "0.2.332",
-  "date": "2026-12-15",
-  "title": "Dolby Vision only versions go last in browsers too, and a first play picks a version this device shows right",
-  "notes": [
-   "Dolby Vision only versions come last in a browser that can't show their colours (Chrome; not Safari)",
-   "A first play picks a version this device shows right (no VC-1 picture on a phone or in a browser)"
   ]
  }
 ]
