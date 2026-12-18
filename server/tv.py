@@ -1741,6 +1741,14 @@ def seen_ids(uid):
     return (deep | {vid for vid in started if vid not in stopped} | {i for i, on in marked.items() if on}) - {i for i, on in marked.items() if not on}
 
 
+def history_paused(user):
+    """Pause watch history (the profile's setting `tv_history_paused`, the audit's i1, 0.2.438): while it's on, the YouTube
+    videos this profile plays aren't added to History, aren't marked watched (no place kept in them either: a place is what
+    Continue watching and the watched mark read) and aren't counted in its stats. Movies', shows' and anime's progress is
+    kept as ever: Continue watching and Next Up depend on it. Never for a kids profile, whose adult sees what it watched."""
+    return bool(user and app.user_settings(user).get("tv_history_paused") is True and not app.store.kid_parent(user["id"]))
+
+
 def mark_watched(uid, items):
     """The items, each with "watched": true when this profile has seen it. Not changed in place: the lists are shared between
     profiles (cached)."""
@@ -4142,7 +4150,8 @@ class TVRoutes(anime.AnimeRoutes, alerts.AlertsRoutes, introdb.IntroRoutes, Addo
         STATS.heartbeat(self.uid, did, device_of(self.headers.get("User-Agent", "")), video, pos, b.get("playing") is True,
                         stopped=b.get("stopped") is True, health=clean_health(b.get("health")), path=self.conn_path())
         dur = b.get("dur") if isinstance(b.get("dur"), (int, float)) and not isinstance(b.get("dur"), bool) and 0 < b.get("dur") < 864000 else 0
-        stats.beat(self.uid, did, item, b.get("playing") is True and b.get("stopped") is not True)   # (Stats: how long, on what)
+        private = bool(item) and item["type"] == "video" and history_paused(self.user)   # (Pause watch history: a YouTube video isn't counted)
+        stats.beat(self.uid, did, None if private else item, b.get("playing") is True and b.get("stopped") is not True)   # (Stats: how long, on what)
         if getattr(self, "kid", None):
             kids.beat(self.uid, did, b.get("playing") is True and b.get("stopped") is not True)   # (its adult sees how long)
         else:
@@ -4377,13 +4386,34 @@ class TVRoutes(anime.AnimeRoutes, alerts.AlertsRoutes, introdb.IntroRoutes, Addo
         out = {"ids": sorted(seen_ids(self.uid))}
         if self.q1(qs, "youtube") == "1" and app.youtube_auth(self.uid) and not getattr(self, "kid", None):
             try:
-                out["youtube"] = [v["id"] for v in swr(("tvythistory", self.uid), 1800, 6 * 3600, tvp.watch_history, self.tv_cookie())]
+                unseen = {i for i, on in app.store.marks(self.uid).items() if not on}   # (marked not watched here: no mark from YouTube's history either)
+                out["youtube"] = [v["id"] for v in swr(("tvythistory", self.uid), 1800, 6 * 3600, tvp.watch_history, self.tv_cookie()) if v["id"] not in unseen]
             except (app.UpstreamError, LookupError, ValueError) as e:
                 out["youtube_error"] = str(e)[:200]
         self.send_json(out)
 
+    def api_tv_seen_set(self, qs):
+        """{"video": a YouTube video's id, "watched": true|false (or null: the mark taken back)}: marked watched, or not,
+        from its card's menu in the new look (the audit's i1). Kept as a movie's or an episode's tick is (`tv_marks`, which `seen_ids` already reads);
+        where you stopped in it is forgotten. Marked not watched lasts until it's played again (`api_tv_history_add`)."""
+        body = self.read_body()
+        vid, on = app.need_video_id(body.get("video")), body.get("watched")
+        if on is None and "watched" in body:   # (null: no mark of its own any more, back to what was played)
+            app.store.drop_mark(self.uid, vid, True)
+            app.store.drop_mark(self.uid, vid, False)
+            return self.send_json({"ok": True, "watched": None})
+        if not isinstance(on, bool):
+            raise ValueError("watched is true or false")
+        app.store.set_marks(self.uid, [vid], on)
+        app.store.forget_position(self.uid, vid)
+        self.send_json({"ok": True, "watched": on})
+
     def api_tv_history_add(self, qs):
-        app.store.add_history(self.uid, clean_video(self.read_body().get("video")), app="tv")
+        v = clean_video(self.read_body().get("video"))
+        if history_paused(self.user):   # (Pause watch history: nothing written, on any device, in either look)
+            return self.send_json({"ok": True, "paused": True})
+        app.store.add_history(self.uid, v, app="tv")
+        app.store.drop_mark(self.uid, v["id"], False)   # (played again: no longer marked not watched)
         self.send_json({"ok": True})
 
     def api_tv_history_clear(self, qs):
@@ -4546,6 +4576,8 @@ class TVRoutes(anime.AnimeRoutes, alerts.AlertsRoutes, introdb.IntroRoutes, Addo
         pos, dur = body.get("pos"), body.get("dur")
         if not all(isinstance(x, (int, float)) and not isinstance(x, bool) and 0 <= x < 10 ** 6 for x in (pos, dur)):
             raise ValueError("pos and dur are seconds")
+        if v["type"] == "video" and history_paused(self.user):   # (Pause watch history: no place in a YouTube video, so no watched mark)
+            return self.send_json({"ok": True, "counted": False, "paused": True})
         if v.get("type") == "addon" and 0 < dur < MIN_REAL_S:   # (the debrid service's "not cached yet" clip: not the episode)
             return self.send_json({"ok": True, "counted": False})
         app.store.set_position(self.uid, v, pos, dur)
@@ -4682,7 +4714,14 @@ class TVRoutes(anime.AnimeRoutes, alerts.AlertsRoutes, introdb.IntroRoutes, Addo
         self.send_json(out)
 
     def api_tv_later_set(self, qs):
+        """{"video": {...}, "on": true|false}: one video in or out. {"remove": [ids]}: those out in one go (the new look's
+        Remove watched, the audit's i1); answers how many went."""
         body = self.read_body()
+        if "remove" in body:
+            ids = body["remove"]
+            if not isinstance(ids, list) or not 0 < len(ids) <= app.store.LATER_MAX:
+                raise ValueError("remove is a list of video ids")
+            return self.send_json({"ok": True, "removed": app.store.later_remove(self.uid, [app.need_video_id(i) for i in ids])})
         on = body.get("on", True) is not False
         app.store.set_later(self.uid, clean_video(body.get("video")), on)
         self.send_json({"ok": True, "on": on})
@@ -5181,6 +5220,7 @@ ROUTES = [
     ("HEAD", r"^/api/tv/media/([^/]+)/([^/]+)$", TVRoutes.api_tv_media, False),
     ("GET", r"^/api/tv/history$", TVRoutes.api_tv_history, False),
     ("GET", r"^/api/tv/seen$", TVRoutes.api_tv_seen, False),
+    ("POST", r"^/api/tv/seen$", TVRoutes.api_tv_seen_set, False),
     ("POST", r"^/api/tv/history$", TVRoutes.api_tv_history_add, False),
     ("DELETE", r"^/api/tv/history$", TVRoutes.api_tv_history_clear, False),
     ("GET", r"^/api/tv/likes$", TVRoutes.api_tv_likes, False),

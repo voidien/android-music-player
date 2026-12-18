@@ -1017,6 +1017,14 @@ class H(BaseHTTPRequestHandler):
                     return self.send(416, b"")
                 return self.send(206, data[a:b + 1], "video/x-matroska", {"Content-Range": f"bytes {a}-{b}/{len(data)}", "Accept-Ranges": "bytes"})
             return self.send(200, data, "video/x-matroska", {"Accept-Ranges": "bytes"})
+        if u.path.startswith("/img/sb/"):   # a YouTube video's preview sheet: a real picture (a browser decodes it for the seek bar)
+            import struct, zlib
+            def chunk(kind, body):
+                return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body) & 0xffffffff)
+            w, h = 800, 450   # 5 x 5 pictures of 160 x 90
+            rows = b"".join(b"\x00" + bytes([40, 90, 160]) * w for _ in range(h))
+            png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
+            return self.send(200, png, "image/png")
         if u.path.startswith("/img/"):
             if os.environ.get("MOCK_IMG_FILE"):
                 with open(os.environ["MOCK_IMG_FILE"], "rb") as f:

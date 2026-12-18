@@ -1477,6 +1477,11 @@ def set_marks(uid, items, watched):
                   (uid, uid, MARKS_MAX))
 
 
+def drop_mark(uid, item, watched):
+    """One mark taken back, when it says [watched] (a video marked not watched, then played again)."""
+    _tx("DELETE FROM tv_marks WHERE user_id=? AND item=? AND watched=?", (uid, item, int(bool(watched))))
+
+
 def marks(uid):
     """{item: True (marked watched) or False (marked not)}."""
     return {r["item"]: bool(r["watched"]) for r in conn().execute("SELECT item, watched FROM tv_marks WHERE user_id=?", (uid,))}
@@ -1995,6 +2000,13 @@ def set_queue(uid, tracks):
 
 def later(uid):
     return [json.loads(r["track"]) for r in conn().execute("SELECT track FROM tv_later WHERE user_id=? ORDER BY created DESC", (uid,))]
+
+
+def later_remove(uid, ids):
+    """Several videos out of Watch Later at once; how many were in it."""
+    c = conn()
+    with c:
+        return sum(c.execute("DELETE FROM tv_later WHERE user_id=? AND video_id=?", (uid, i)).rowcount for i in dict.fromkeys(ids))
 
 
 def set_later(uid, track, on):

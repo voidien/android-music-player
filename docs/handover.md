@@ -935,6 +935,36 @@
   message with no video id) is taken in lib/encore/app-engine.ts: it saves `tv.hdr` and says "from the next video"
   (today's plays the video again at once: not done). Checks: tv_web_test "(0.2.435" (five). Not looked at on the box.
   Left of s2: Encore's 12 themes, a TV's settings as big cards, Text only and Compact layouts.
+- **One batch, 428 to 435 (18 Dec, 06:45 UTC):** GitHub's run on the 428–430 batch failed on the "(0.2.428" Recordings
+  check (the page before had kept a recordings list whose leftovers were taken off behind its back, so Record took the
+  programme off; fixed: `about:blank` first, and the planned programme at least 10 minutes ahead; in `../encore-wt-428`
+  and `../encore-wt-batch` `ce187a1`). A trial run of 431+ then failed in tests/test_newlook_parity.py (its list
+  tests/newlook_parity.json still marked Account's routes and the app's settings as not built; taken off, on
+  `roadie/ui-stack`). Everything waiting is now one commit in `../encore-wt-batch2` on 0.2.427: 428, 429, 430, 431,
+  432, 435, 433 in that order (fork branch `encore-tv-ui-stack` = 432 + 435 + 433, pushed), to release as **0.2.435**
+  with `.claude/rel/msgbatch435.txt` and `linebatch435.txt`. `roadie/ui-stack` (`../encore-wt-stack`) is the same
+  steps unsquashed, on 430.
+- **0.2.436 candidate (more of the audit's s2; fork `encore-tv-ui-436`, on `encore-tv-ui-stack2` = the stack with 434
+  replayed; worktree `../encore-wt-436`, on `roadie/ui-stack` with 434):** Encore's eight dark themes as a second
+  preset row in Settings → Theme (app/settings/theme.tsx `ENCORE_PRESETS`, `data-ui="theme-preset"
+  data-name="encore"`; the older check picks AIOStreams' Ocean with `:not([data-name=encore])`, both rows have one).
+  Looked at in a browser: OLED Black's and Midnight's near-white accents left a white knob on a white switch, so
+  components/shell/theme-styles.tsx `brightAccentCss` writes `style[data-ui=theme-bright-accent]` for an accent
+  brighter than 0.6 (all eight of Encore's; not its coral or AIOStreams' own): dark writing on `bg-brand(-500)
+  text-white`, a checked checkbox and a checked switch's knob. Text only: lib/encore/text-only.ts (`encore.textOnly`
+  on the device, read once), `imageUrl` in lib/encore/map.ts gives `data:,` (a card's picture fails and its name
+  shows, `artwork-fallback`), ready-early.ts doesn't start, `EncoreTextOnly` (card `encore-text-only`, Settings →
+  Interface) reloads the page. Not done: YouTube at 480p or less in Text only (today's does), Compact, a TV's settings
+  as big cards (both need a design pass), the two light themes. Checks: tv_web_test "(0.2.436" (nine), passing alone.
+- **0.2.434 replayed (18 Dec, about 07:00 UTC):** onto the stack with no code conflict (fork `encore-tv-ui-stack2`,
+  `en-GB.po` extracted again). The parity test then named `setAudioOnly` as used: only two comments said the word;
+  reworded, the list is unchanged. Its 28 checks were not run again after the replay: GitHub's run on the next batch
+  is their verdict.
+- **0.2.439 candidate (the owner's idea i2, Record what's on now from the player; fork `encore-tv-ui-439`, on 436;
+  worktree `../encore-wt-439`):** the Channels panel (`ChannelsSheet`, features/player/live.tsx) has the Guide's
+  `RecordButton` for the programme that's on. Check "(0.2.439", passing with the Live TV part (which needs the 428
+  check's fix, in the batch, not on this branch). i2's "Starter filters in Versions" is already what the audit's m4
+  chips do (0.2.427: 4K, Dolby Vision/HDR10, Remux, Under 10 GB), so nothing was built for it.
 - **Helpers building in parallel (started 06:15 UTC 18 Dec, to report by 09:15):** the audit's n1 (anime) as 0.2.433
   in `../encore-wt-433` with fork copy `../encore-web-433` (branch `encore-tv-ui-433`), and p1 (the browser player) as
   0.2.434 in `../encore-wt-434` with `../encore-web-434`; both branch from 430, so each needs replaying onto the step
@@ -945,6 +975,70 @@
   - An anime without a Kitsu id: new route `/anime/$animeId` (`to.anime`), `app/anime/page.tsx` `AnimePage` (`anime-page`, `anime-unplayable`, `anime-sites`; it moves on to `series|movie:kitsu:<id>` once the answer has `kitsu`). `lib/encore/anime.ts`: `animeLink` (`AnimeLink`), `animeOthers({genre | search})`, `cardsFor`; `animeSeason` returns `others`. Shown under Seasons (in place of the old "N more aren't shown" line), Discover's Anime lists and Search's Anime; Seasons and more's tabs without Kitsu open `/anime/<id>` instead of today's page.
   - Mocks: `mock_media.py` AniList 1005 "Unmapped Anime" (no Kitsu id; in Search, in Season only under genre Mystery, in 1100's recommendations), the addon's `meta/series/kitsu:100|101` (120 episodes, so the long anime open as shows).
   - Checks: tv_web_test "(0.2.433" (19, own page `np`, after Home's Anime: plan to watch); today's long-anime block and `tests/tv_anime_test.py` rerun against the changed mocks. Not built: Skip filler as a switch on the list (the new look has Skip fillers in Playback); the item page's Play still follows watched marks, not the anime list's progress ("Play S01E01" with Ep 60 on the list): a gap for later. Not checked: a TV remote on the block headings.
+- **0.2.434 candidate (the audit's p1; fork `encore-tv-ui-434`):** the player in a computer's browser. A YouTube
+  video's card plays in a browser too (`cardPath`, lib/encore/card-path.ts: the app's player or no app; so do Related
+  on a video's page, a video's alert and a description's link), and comments sit above the queue and Related on its
+  page. In the player a video has a More menu (`YoutubeActionsMenu`, features/player/youtube-actions.tsx: button
+  `data-name="yt-actions"`, rows `player-menu-action` named like, later, save, channel, queue, repeat, sound-only;
+  Queue and Up next is the dialog `player-queue`). lib/encore/yt-player.ts has the rest: `useRepeat`/`useRepeatApplied`
+  (the element's `loop`, kept while the tab lives), `keptRate`/`keepRate` (today's `tv.u<id>:speed`, also the element's
+  default so a new file keeps it), `qualityLabel` ("720p60", "4K"; Auto says "Auto (720p)" from `heights().playing`),
+  `storyboardFeed` (YouTube's biggest preview sheet through `/api/tv/storyboard`, cut into the seek bar's pictures).
+  Sound only is a second version of the video, `SOUND_ONLY = 'yt-audio'`: `youtubeInfo` answers the plan's `audio`
+  as its one source, `setSoundOnly` reopens at the same place, the player says `player-sound-only`;
+  `useSoundOnlyAway` does that by itself on a touch device when the page is hidden and brings the picture back.
+  A skip made by itself also shows a toast with Undo (features/player/segments.ts, id `encore-skip-undo`). A movie's
+  or episode's picture size is per title (`usePicture`, `usePictureZoom` in lib/encore/picture.ts: fit, fill, bars,
+  stretch, kept with `rememberPicks(id, {picture})` as the app's; the button `data-name="fit"` says `data-picture`);
+  everything else keeps the device's Fit/Crop/Stretch. None of it runs with the Encore TV app's player
+  (`appPlayerOn`). Checks: tv_web_test "(0.2.434" (28, one block; it asks plans as AV1 720p30 with `page.route`,
+  since this PC's browser says VP9 1080p60 and the mock has no clip for that; mock_media's `/img/sb/` is now a real
+  PNG); older checks changed for it: Auto's label (0.2.318), Related's link (0.2.319), the video alert's link and the
+  description's link. Not done: a film's sound with a phone's screen off in the new look (today's
+  `WebSound.background`); Repeat isn't kept after the tab closes.
+- **0.2.437 candidate (the audit's i1, "For YouTube"; fork `encore-tv-ui-437`, on 436):** three things neither look had,
+  in the new look only. **Shuffle**: `setYoutubeQueueShuffled` (lib/encore/youtube.ts; `shuffled` is Fisher–Yates)
+  keeps the list in a random order as Play all's list (`encore.ytQueue`, whole), so Up next and the TV panel follow it;
+  buttons `playlist-shuffle` (app/playlists/page.tsx, beside Play all, two videos or more), `shuffle` on a YouTube
+  playlist's page (youtube-playall.tsx; its first page of videos, as Play all) and `youtube-shuffle` in Discover's
+  YouTube library when Watch later, Liked videos or one of your playlists is picked (`YoutubeShuffle`,
+  `chosenListVideos`, `isWatchLaterList`, `isLikedList`; YouTube's own Watch later is in it when signed in). At most
+  200 videos are kept, as Play all. **Mark as watched / not watched**: `mark-watched` / `mark-unwatched` in
+  `YoutubeMenuEntries`, `setVideoWatched` in lib/encore/seen-videos.ts (the marks' query changed at once, then asked
+  again), new `POST /api/tv/seen {video: id, watched: true|false|null}` (`api_tv_seen_set`): kept in `tv_marks` under
+  the video's id, which `seen_ids` already read; where you stopped is forgotten; "not watched" lasts until the video
+  is played again (`api_tv_history_add` → `store.drop_mark`) and also hides YouTube's own history mark
+  (`/api/tv/seen?youtube=1`); null takes the mark back (the checks use it). Today's page sees the same marks through
+  `watched` on its lists. **Remove watched**: `youtube-remove-watched` (`YoutubeRemoveWatched` in app/discover/page.tsx,
+  Watch later picked; `data-count`; Encore's own Watch later ∩ `/api/tv/seen`'s ids; a confirm first), sent as
+  `POST /api/tv/later {remove: [ids]}` (`store.later_remove`). Checks: tv_web_test "(0.2.437" (9, one block after
+  0.2.418's, with `Math.random` held at 0 so the order is known; one of them on a TV in the app with the fake bridge:
+  OK on Shuffle, then Next), tv_smoke_test "mark as watched", "watch later: several removed". No older check changed.
+  Not done: Shuffle on a channel's page or the feed (not asked); Clear history leaves a video marked watched marked;
+  a kids profile has the menu entry too; not tried on the real box.
+- **0.2.438 candidate (the audit's i1, both ideas; fork `encore-tv-ui-438` in `../encore-web-434`, worktree
+  `../encore-wt-438`):** Hide Shorts and Hide watched for your YouTube feed, and Pause watch history.
+  - The feed's switches are the profile's, in `tv_web_prefs` (lib/settings `settings.interface.ytHideShorts`,
+    `ytHideWatched`: keys `ytHideShorts`, `ytFeedHideWatched`). The page filters, not the server
+    (lib/encore/feed-filter.ts `feedFilter`, `FEED_PATHS` = `/api/tv/feed`, `/api/tv/recommended`): Home's `VideoRow`
+    with `feed` (yt-subs, yt-foryou) and `youtubePage`'s two lists (`isFeedList`). Watched = `watchedVideos()` in
+    seen-videos.ts (Encore's record or YouTube's own history, as the card's mark). Chips
+    (components/media/feed-chips.tsx: `FeedChips`, `FeedAllHidden` with Show them; `data-ui=feed-chip`,
+    `feed-all-hidden`, Home's `feed-row-hidden`) on Subscriptions, beside those two lists in Discover, and switches in
+    Settings → Browsing (`EncoreYoutubeFeed`, card `encore-youtube-feed`). Not filtered: Watch later, History,
+    playlists, a channel's page, search, Live now, a kids profile's Home, Up next (its own `encore.ytShowWatched`).
+  - Pause watch history is the server's: setting `tv_history_paused` (`POST /api/me/settings`, true or false; refused
+    for a kids profile), `tv.history_paused(user)`. While on, for a YouTube video: `api_tv_history_add` writes nothing
+    (answers `paused`), `api_tv_position_set` keeps no place (so no watched mark and no Continue watching), and
+    `api_tv_playing` doesn't count it in Stats / Activity. Movies, episodes, anime, recordings: as ever. Today's page
+    obeys by the same routes but has no switch. The new look: lib/encore/history-pause.ts `useHistoryPause`,
+    Discover's History list (`YoutubePauseHistory`, `data-ui=youtube-pause-history`; the line `history-paused`), and
+    the third switch on the Settings card (not shown to a kids profile).
+  - Checks: tests/test_history_paused.py; tv_smoke_test "pause watch history" (6); tv_web_test "(0.2.438" (22: a block
+    of 20 on its own page `fp` before Home's block, with its own feed through `page.route`, and 2 in the kids block).
+    No older check changed.
+  - Not done: no switch on today's page; who's watching now on Server stats still shows a paused profile's video to
+    an admin while it plays; YouTube's own account history isn't touched (Encore never wrote to it).
 - **Live TV, left as it is:** the global search page still finds only channels (Discover's box finds programmes). Next:
   settings s1, s2, anime n1, the browser player p1, ideas i1, i2.
 - **Batches:** 0.2.418 released (414–418); 0.2.422 released (419–422, run 50230713726); 0.2.427 released (423–427, run
@@ -1779,6 +1873,11 @@
 - **0.2.435:** (built as 0.2.432) the new look's Settings, the second half of the audit's s1: `EncoreDefaultSound` (app/settings/encore.tsx, `tv_sound`, at the top of Audio), and app/settings/encore-device.tsx: `EncoreCaptionLook` (today's `tv.cc` and `setCaptionStyle`, in Subtitles, only in the app) and `EncoreAppOwn` (cards `app-server` and `app-own` under Encore TV app: each row only when the app's bridge has it). Left on today's Account for s2: a TV's Size, the themes, HDR, the list layouts. Checks: tv_web_test "(0.2.432".
 - **0.2.435:** (built as 0.2.433) the new look's anime, the audit's n1: `LongEpisodes` (app/item/_components/long-episodes.tsx: a season over 50 episodes in folding blocks, an anime's arcs as blocks, Hide watched, Newest first, Go to episode, number keys; `openEpisodeBlock` from `AnimeArcs`); `AnimeEntry`'s `anime-start-over`; `AnimeFacts` (Japanese name, studio, "Episode N comes out…", `anime-remind`), `AnimeRecommendations`; an anime without a Kitsu id on `/anime/<AniList id>` (`AnimePage`, `to.anime`, `animeLink`), listed by `AnimeOthers` under Seasons, Discover's Anime and Search's Anime (`animeOthers`). Mocks: AniList 1005 (no Kitsu id), the addon's `kitsu:100|101`. Checks: tv_web_test "(0.2.433".
 - **0.2.435:** the new look, five of the audit's s2 (app/settings/encore-more.tsx): `EncoreSize` (`tv.uiSize`), `EncoreHdr` (`tv.hdr`; `appPlayerCaps` in lib/encore/playback.ts asks YouTube by the app's decoders where its player plays; the app's HDR switch in app-engine.ts, from the next video), `EncoreUpdates` (What's new, What's coming), the update dot (features/updates/ready.ts), `EncoreYoutubeRow`, and Server stats' `YourDebrid`. Left of s2: themes, big cards on a TV, Text only and Compact. Checks: tv_web_test "(0.2.435".
+- **0.2.439:** (built as 0.2.434) the new look's browser player, the audit's p1: `cardPath` plays a YouTube card in a browser too; `YoutubeActionsMenu` (features/player/youtube-actions.tsx: like, later, save, channel, queue, repeat, sound-only; `setSoundOnly`, `useSoundOnlyAway`, source `yt-audio` answered by `youtubeInfo` from the plan's `audio`); lib/encore/yt-player.ts (`useRepeat`, `keptRate`/`keepRate`, `qualityLabel`, `storyboardFeed`); lib/encore/picture.ts (`usePicture`, `usePictureZoom`: fit, fill, bars, stretch per title); Undo toast in features/player/segments.ts; comments above Related. Checks: tv_web_test "(0.2.434".
+- **0.2.439:** (built as 0.2.436) the new look, more of the audit's s2: `ENCORE_PRESETS` (app/settings/theme.tsx: today's eight dark themes as a second row, `data-ui="theme-preset" data-name="encore"`; Daylight and Paper Mint left out, the palette is for a dark page), `brightAccentCss` (components/shell/theme-styles.tsx: an accent brighter than 0.6 writes `style[data-ui=theme-bright-accent]`, dark writing on `bg-brand(-500) text-white` and a dark checked switch knob), and Text only (lib/encore/text-only.ts, `encore.textOnly` on the device, read once: `imageUrl` in lib/encore/map.ts gives `data:,`, ready-early.ts doesn't start; `EncoreTextOnly` on Settings → Interface reloads the page). Not done: YouTube at 480p or less in Text only, a TV's settings as big cards, Compact. Checks: tv_web_test "(0.2.436".
+- **0.2.439:** (built as 0.2.437) the new look, the audit's i1 for YouTube: Shuffle (`setYoutubeQueueShuffled`, `shuffled` in lib/encore/youtube.ts; `playlist-shuffle` in app/playlists/page.tsx, `shuffle` in youtube-playall.tsx, `youtube-shuffle` = `YoutubeShuffle` in app/discover/page.tsx for Watch later, Liked and a picked playlist), Mark as watched / not watched (`mark-watched`, `mark-unwatched` in `YoutubeMenuEntries`; `setVideoWatched` in lib/encore/seen-videos.ts; new `POST /api/tv/seen {video, watched: true|false|null}` = `api_tv_seen_set`, kept in `tv_marks`, "not watched" until played again: `store.drop_mark` in `api_tv_history_add`), Remove watched (`youtube-remove-watched` = `YoutubeRemoveWatched`; `POST /api/tv/later {remove: [ids]}`, `store.later_remove`). Checks: tv_web_test "(0.2.437" (9), tv_smoke_test "mark as watched", "watch later: several removed".
+- **0.2.439:** (built as 0.2.438) the audit's i1. The feed's switches: `settings.interface.ytHideShorts` / `ytHideWatched` (in `tv_web_prefs`: `ytHideShorts`, `ytFeedHideWatched`), filtered in the page by lib/encore/feed-filter.ts (`feedFilter`, `FEED_PATHS`; `watchedVideos` in seen-videos.ts) in Home's `VideoRow` (`feed`) and `youtubePage` (`isFeedList`); `FeedChips`, `FeedAllHidden` (components/media/feed-chips.tsx; `data-ui=feed-chip`, `feed-all-hidden`, `feed-row-hidden`) on Subscriptions, Discover and Settings → Browsing (`EncoreYoutubeFeed`). Pause watch history: the server's setting `tv_history_paused` (`/api/me/settings`, refused for a kids profile), `tv.history_paused`; a YouTube video then skips `api_tv_history_add`, `api_tv_position_set` and Stats in `api_tv_playing`; movies and shows as ever. The new look: `useHistoryPause` (lib/encore/history-pause.ts), `YoutubePauseHistory` and the line `history-paused` on Discover's History, the third switch in Settings. Checks: tests/test_history_paused.py, tv_smoke_test "pause watch history", tv_web_test "(0.2.438" (22).
+- **0.2.439:** the new look, the owner's idea i2 "Record what's on now, from the player": `ChannelsSheet` (features/player/live.tsx) shows `RecordButton` (app/live-tv/_components/record-button.tsx, new `size`) for `channel.programme` in `player-channel-extras`. The app's own player's panel doesn't have it. Check: tv_web_test "(0.2.439". Also in the batch: `hold` in the fork's lib/playback/thumbnails.ts keeps a `blob:` preview picture as it is (434's YouTube storyboard pictures were fetched again for the Chapters list and refused by the content policy's connect-src: the batch's first Checks run failed on that console error), and the "(0.2.434) … the speed picked is kept" check pauses the clip the moment it sees the speed (at 1.5× the six-second clip ended and the player moved on).
 - **Where it stands (20:05, the end of the stretch):** released 0.2.161 – 0.2.174 (apps 1.0.187 – 1.0.189), each after a
   full local cycle (0.2.174: pytest 174, every suite, 711 page checks). Held: Xtream movies and series (main checkout,
   `roadie/still-watching-and-more`, until the owner has tried the new guide). Not tried on the box: the remote's arrows

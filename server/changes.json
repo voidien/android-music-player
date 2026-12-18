@@ -1,5 +1,32 @@
 [
  {
+  "version": "0.2.439",
+  "date": "2026-12-18",
+  "title": "In the new look, a fuller player in a browser, Encore's themes, Text only, and for YouTube: Shuffle, Mark as watched, Hide Shorts and Pause history",
+  "notes": [
+   "In a browser, a YouTube video's card now plays it straight away, instead of opening its page first",
+   "The player has a More button for a YouTube video: Like, Watch later, Save to playlist, Go to the channel, Queue and Up next, Repeat this video, and Sound only",
+   "Sound only plays a video's sound without its picture, from where it was; on a phone's browser a playing video goes on as its sound when the screen turns off, and its picture comes back with the page",
+   "Pointing at a YouTube video's seek bar shows a small picture of that moment",
+   "When a sponsor or other piece is skipped by itself, an Undo button goes back to it",
+   "A movie's or an episode's picture size (Fit, Fill screen, Remove black bars, Stretch) is remembered for that title",
+   "The speed you pick is remembered for the next video and the next visit",
+   "Quality says what Auto is playing, like \"Auto (720p)\", and marks 60 frames a second, like \"1080p60\"",
+   "On a YouTube video's page, comments are above Related",
+   "Settings → Theme has Encore's themes from today's page: Midnight, Ember, Acid Swamp, Psych Violet, Ocean, OLED Black, Sakura Night and Retro CRT",
+   "With a bright theme colour, buttons and switches in that colour stay readable: their writing and knobs go dark",
+   "Settings → Interface has Text only for this device: no pictures are loaded, cards show their names, and nothing is looked up before you ask for it",
+   "A playlist's page, Watch later and Liked videos have Shuffle: the list plays in a random order, the first video too",
+   "A YouTube video's menu has Mark as watched and Mark as not watched; its tick changes at once, on every device",
+   "Watch later has Remove watched, which says how many and asks before taking them out",
+   "Hide Shorts and Hide watched: two switches for your profile, on Subscriptions, beside From your subscriptions and For you, and in Settings → Browsing",
+   "With them on, Home's New from your subscriptions and For you rows and those two lists leave those videos out; History, Watch later, playlists, a channel's own page and search always show everything",
+   "When nothing is left, a line says so, with Show them to switch both off",
+   "Pause watch history, beside Clear history on History and in Settings → Browsing: while it's on, YouTube videos you play aren't added to History, aren't marked watched and aren't counted in your stats, on every device",
+   "Movies and shows still keep your place while history is paused, because Continue watching depends on it"
+  ]
+ },
+ {
   "version": "0.2.435",
   "date": "2026-12-18",
   "title": "In the new look, Live TV's Recordings, search and filters, the rest of today's Account settings, a TV's Size, HDR, and anime's long lists",
@@ -422,14 +449,6 @@
   "title": "The new look has For you for movies and shows",
   "notes": [
    "For you for movies and shows in the new look, with Refresh and why each was picked"
-  ]
- },
- {
-  "version": "0.2.339",
-  "date": "2026-12-15",
-  "title": "The new look's Anime can sort your list by Last changed, Score or Title",
-  "notes": [
-   "Anime in the new look: your list sorted by Last changed, Score or Title"
   ]
  }
 ]

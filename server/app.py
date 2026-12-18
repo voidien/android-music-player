@@ -61,7 +61,7 @@ import settings  # noqa: E402
 import tmdb  # noqa: E402
 import trakt  # noqa: E402
 
-APP_VERSION = "0.2.435"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
+APP_VERSION = "0.2.439"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
 
 # ---------------------------------------------------------------- config
 DATA_DIR = os.path.abspath(os.environ.get("DATA_DIR", "./data"))
@@ -2019,6 +2019,12 @@ class Handler(tv.TVRoutes, pinlock.PinRoutes, kids.KidsRoutes, devices.DeviceRou
             if isinstance(w, bool) or w not in (0, 10, 30, 60):
                 raise ValueError("tv_next_wait: 0, 10, 30 or 60")
             patch["tv_next_wait"] = w
+        if "tv_history_paused" in body:   # Encore TV: Pause watch history (tv.history_paused; the audit's i1). Not a kids profile's to switch on
+            if not isinstance(body["tv_history_paused"], bool):
+                raise ValueError("tv_history_paused: true or false")
+            if body["tv_history_paused"] and store.kid_parent(self.uid):
+                raise PermissionError("A kids profile's watch history can't be paused")
+            patch["tv_history_paused"] = body["tv_history_paused"]
         if "tv_web_prefs" in body:   # Encore TV's new look: its settings that follow you (the fork's lib/settings/store.ts
             # "synced": Next episode's countdown, the subtitles' look, ...), kept on the profile for every device (the owner's s2)
             prefs = body["tv_web_prefs"]

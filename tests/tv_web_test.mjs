@@ -2545,14 +2545,14 @@ try {
       if (q) await q.click();
       const qRows = q ? await page.locator("[role=menu][data-state=open] [data-ui=player-menu-item]").first().waitFor({ timeout: 5000 }).then(rows, () => []) : [];
       const small = qRows.map((r) => /^(\d+)p$/.exec(r)?.[1]).filter(Boolean).map(Number).sort((a, b) => a - b)[0];
-      ok(qRows[0] === "Auto*" && qRows.length > 2 && !!small, "the new look's player: a YouTube video's Quality, Auto then its sizes (" + qRows.join(", ") + ")");
+      ok(/^Auto( \(.+\))?\*$/.test(qRows[0] || "") && qRows.length > 2 && !!small, "the new look's player: a YouTube video's Quality, Auto then its sizes (" + qRows.join(", ") + ")");
       if (small) {
         await page.locator("[role=menu][data-state=open] [data-ui=player-menu-item]", { hasText: new RegExp(`^${small}p$`) }).click();
         await openMenu("yt-quality");
         const again = await page.locator("[role=menu][data-state=open] [data-ui=player-menu-item]").first().waitFor({ timeout: 5000 }).then(rows, () => []);
         ok(again.includes(`${small}p*`) && await page.evaluate(() => localStorage.getItem("encore.ytHeight")) === String(small),
           "the new look's player: a size picked is the one playing, and kept for the next video (" + again.join(", ") + ")");
-        await page.locator("[role=menu][data-state=open] [data-ui=player-menu-item]", { hasText: /^Auto$/ }).click();
+        await page.locator("[role=menu][data-state=open] [data-ui=player-menu-item]", { hasText: /^Auto( \(.+\))?$/ }).click();
         ok(await page.evaluate(() => localStorage.getItem("encore.ytHeight")) === null, "the new look's player: Auto again");
       }
       await noError("a YouTube video's captions and Quality");
@@ -2659,9 +2659,9 @@ try {
         "the new look: a YouTube video's description shows even when its lookup takes longer than the page waits");
       const rel = rp.locator("[data-ui=youtube-related] [data-ui=youtube-related-video][data-id=vvvvvvvvvv2] a");
       await rel.waitFor({ timeout: 15000 }).catch(() => {});
-      ok(await rel.count() === 1 && /#\/item\/video:vvvvvvvvvv2$/.test(await rel.getAttribute("href") || "")
+      ok(await rel.count() === 1 && /#\/play\/video:vvvvvvvvvv2\?/.test(await rel.getAttribute("href") || "")   // (0.2.434: a card plays in a browser too)
         && !(await rp.locator("[data-ui=youtube-related-video][data-id=vvvvvvvvvv1]").count()),
-        "the new look: a YouTube video's page lists its Related videos (YouTube's suggestions, not itself), each opening its page");
+        "the new look: a YouTube video's page lists its Related videos (YouTube's suggestions, not itself), each playing it");
       const relLine = await rp.locator("[data-ui=youtube-related-video][data-id=vvvvvvvvvv2]").innerText().catch(() => "");
       ok(/Fake Channel · 1\.2K views · .*ago/.test(relLine),
         "the new look: each Related video says its channel, views and age, as today's Up next (" + relLine.replace(/\s+/g, " ") + ")");
@@ -3206,6 +3206,334 @@ try {
           `(0.2.418) the new look's playlist: a video dragged by its grip takes the place it's dropped on, on the server, and each video shows its length (${y6Was} → ${y6Now}, "${y6Len}")`);
         await page.evaluate((id) => fetch(`/api/tv/playlists/${id}`, { method: "DELETE" }), y6List);
       }
+      {   // (0.2.437, the audit's i1) for YouTube: Shuffle on a playlist, Watch later or Liked; a video marked watched or
+          // not from its card's menu; Watch later's Remove watched. Nothing really plays here: the plays aren't noted.
+        const i1Api = (path, body, method = "POST") => page.evaluate(([p, b, m]) => fetch(p, { method: m, headers: { "Content-Type": "application/json" }, body: b == null ? undefined : JSON.stringify(b) }).then((r) => r.json()).catch(() => null), [path, body, method]);
+        const i1Quiet = (route) => (route.request().method() === "POST" ? route.fulfill({ json: { ok: true } }) : route.continue()).catch(() => {});
+        await page.route("**/api/tv/history", i1Quiet);
+        await page.route("**/api/tv/positions", i1Quiet);
+        const V = (id, title) => ({ type: "video", id, title, channel: { name: "Fake Channel", id: "UCfakechannel00000000001" }, duration: 65 });
+        const i1Queue = () => page.evaluate(() => ({ ids: JSON.parse(sessionStorage.getItem("encore.ytQueue") || "[]").map((v) => v.id).join(), feed: sessionStorage.getItem("encore.ytQueueFeed") }));
+        // (the order isn't left to chance here: with every draw 0, three videos a b c come out b c a, two come out swapped)
+        const i1Shuffle = async (button, first) => {
+          const b = page.locator(button);
+          await b.waitFor({ timeout: 20000 }).catch(() => {});
+          await page.evaluate(() => { sessionStorage.removeItem("encore.ytQueue"); Math.random = () => 0; });
+          await b.click({ timeout: 10000 }).catch(() => {});
+          const went = await page.waitForFunction((id) => location.hash.startsWith("#/play/video:" + id), first, { timeout: 15000 }).then(() => true, () => false);
+          const q = await i1Queue();
+          await page.goto("about:blank");
+          return { went, ...q };
+        };
+        // your own playlist's page: Shuffle beside Play all
+        await page.goto("about:blank");
+        await page.goto(BASE + "/next/#/");
+        await page.waitForFunction(() => !!document.querySelector("[data-ui]"), null, { timeout: 20000 }).catch(() => {});
+        const i1List = (await i1Api("/api/tv/playlists", { name: "Roadie i1", videos: [V("vvvvvvvvvv1", "First Video"), V("vvvvvvvvvv2", "Second Video"), V("mmmmmmmmmm1", "Old Muxed Video")] }))?.id;
+        await page.goto("about:blank");
+        await page.goto(BASE + "/next/#/playlists/" + i1List);
+        const i1Beside = await page.locator("[data-ui=playlist-page] [data-name=playlist-play-all] + [data-name=playlist-shuffle]").waitFor({ timeout: 20000 }).then(() => true, () => false);
+        const i1Own = await i1Shuffle("[data-ui=playlist-page] [data-name=playlist-shuffle]", "vvvvvvvvvv2");
+        ok(i1Beside && i1Own.went && i1Own.ids === "vvvvvvvvvv2,mmmmmmmmmm1,vvvvvvvvvv1" && i1Own.feed === null,
+          `(0.2.437) the new look's playlist: Shuffle beside Play all plays its videos in a mixed order, the first one too, and all of them (${i1Beside}, ${i1Own.went}, ${i1Own.ids}, ${i1Own.feed})`);
+        // the same playlist picked in the YouTube library
+        await page.goto(BASE + "/next/#/discover/view:yt:all?genre=" + encodeURIComponent("Roadie i1"));
+        const i1Lib = await i1Shuffle("[data-ui=youtube-shuffle]", "vvvvvvvvvv2");
+        ok(i1Lib.went && i1Lib.ids === "vvvvvvvvvv2,mmmmmmmmmm1,vvvvvvvvvv1", `(0.2.437) the new look's YouTube library: a playlist picked there has Shuffle too (${i1Lib.went}, ${i1Lib.ids})`);
+        {   // on a TV in the app: the remote's OK on Shuffle starts the app's player on the first of the mixed order, Next follows it
+          const tctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, storageState: await ctx.storageState() });
+          await tctx.addInitScript(FAKE);
+          await tctx.addInitScript(() => { window.EncoreTVAndroid.isTV = () => true; localStorage.setItem("encore.newLook", "1"); localStorage.setItem("encore.next.appPlayer", "1"); });
+          await tctx.route("**/api/tv/history", i1Quiet);
+          await tctx.route("**/api/tv/positions", i1Quiet);
+          const tp = await tctx.newPage();
+          await tp.goto(BASE + "/next/#/playlists/" + i1List);
+          const tb = tp.locator("[data-ui=playlist-page] [data-name=playlist-shuffle]");
+          await tb.waitFor({ timeout: 20000 }).catch(() => {});
+          await tp.evaluate(() => { Math.random = () => 0; window.__fake.log.length = 0; });
+          await tb.focus().catch(() => {});
+          await tp.keyboard.press("Enter");
+          const plays = () => tp.evaluate(() => window.__fake.log.filter((l) => l[0] === "play").map((l) => l[1].id).join(" → "));
+          await waitFor(tp, () => window.__fake.log.some((l) => l[0] === "play") && (window.__fake.P.hold = true), null, { timeout: 20000 }).catch(() => false);
+          const tFirst = await plays();
+          await tp.evaluate(() => { window.__fake.log.length = 0; });
+          await tp.waitForTimeout(3000);   // (its Up next asked)
+          await tp.evaluate(() => window.__encoreTVNative(JSON.stringify({ type: "command", name: "next" })));
+          await waitFor(tp, () => window.__fake.log.some((l) => l[0] === "play"), null, { timeout: 20000 }).catch(() => false);
+          const tNext = await plays();
+          ok(tFirst === "video:vvvvvvvvvv2" && tNext === "video:mmmmmmmmmm1", `(0.2.437) the new look on a TV in the app: OK on a playlist's Shuffle plays the first of the mixed order in the app's player, and Next is the one after it (${tFirst}, Next → ${tNext})`);
+          await tctx.close();
+        }
+        await i1Api("/api/tv/playlists/" + i1List, null, "DELETE");
+        // a YouTube playlist's page
+        await page.goto(BASE + "/next/#/item/ytlist:PLfakeplaylist01");
+        const i1Yt = await i1Shuffle("[data-ui=youtube-playlist-actions] [data-name=play-all] + [data-name=shuffle]:not([disabled])", "vvvvvvvvvv2");
+        ok(i1Yt.went && i1Yt.ids === "vvvvvvvvvv2,vvvvvvvvvv1", `(0.2.437) the new look: a YouTube playlist's page has Shuffle beside Play all (${i1Yt.went}, ${i1Yt.ids})`);
+        // Watch later (the newest saved is first: Second, First) and Liked; History and the feed have no Shuffle
+        await page.goto(BASE + "/next/#/");
+        await page.waitForFunction(() => !!document.querySelector("[data-ui]"), null, { timeout: 20000 }).catch(() => {});
+        const i1Was = ((await i1Api("/api/tv/later?mine=1", null, "GET"))?.items || []).map((v) => v.id).join();
+        const i1Liked = ((await i1Api("/api/tv/likes/ids", null, "GET"))?.ids || []).join();
+        for (const v of [V("vvvvvvvvvv1", "First Video"), V("vvvvvvvvvv2", "Second Video")]) { await i1Api("/api/tv/later", { video: v, on: true }); await i1Api("/api/tv/likes", { video: v, liked: true }); }
+        await i1Api("/api/tv/seen", { video: "vvvvvvvvvv1", watched: false });
+        await i1Api("/api/tv/seen", { video: "vvvvvvvvvv2", watched: false });
+        const LATER = BASE + "/next/#/discover/view:yt:all?genre=" + encodeURIComponent("Watch later");
+        await page.goto("about:blank");
+        await page.goto(LATER);
+        const i1Later = await i1Shuffle("[data-ui=youtube-shuffle]", "vvvvvvvvvv1");
+        ok(i1Later.went && i1Later.feed === null && (i1Was ? i1Later.ids.split(",").sort().join() === ["vvvvvvvvvv1", "vvvvvvvvvv2", ...i1Was.split(",")].sort().join() : i1Later.ids === "vvvvvvvvvv1,vvvvvvvvvv2"), `(0.2.437) the new look's Watch later: Shuffle plays it in a mixed order (${i1Later.went}, ${i1Later.ids}; before: "${i1Was}")`);
+        await page.goto(BASE + "/next/#/discover/view:yt:all?genre=" + encodeURIComponent("Liked videos"));
+        const i1Likes = await i1Shuffle("[data-ui=youtube-shuffle]", "vvvvvvvvvv1");
+        await page.goto(BASE + "/next/#/discover/view:yt:all?genre=History");
+        await page.locator("[data-ui=youtube-clear-history]").waitFor({ timeout: 15000 }).catch(() => {});
+        const i1None = await page.locator("[data-ui=youtube-shuffle]").count();
+        ok(i1Likes.went && i1Likes.ids.split(",").sort().join() === [...new Set(["vvvvvvvvvv1", "vvvvvvvvvv2", ...i1Liked.split(",").filter(Boolean)])].sort().join() && i1None === 0,
+          `(0.2.437) the new look's Liked videos: Shuffle too; History has none (${i1Likes.went}, ${i1Likes.ids}, ${i1None})`);
+        // a card's menu: Mark as watched, its tick there at once and kept on the server; then Mark as not watched
+        await page.goto("about:blank");
+        await page.goto(LATER);
+        const i1Card = page.locator('[data-card-of="video:vvvvvvvvvv2"]').first();
+        await i1Card.waitFor({ timeout: 20000 }).catch(() => {});
+        const i1Menu = async (want) => { await i1Card.locator("a").first().click({ button: "right", timeout: 10000 }).catch(() => {}); return page.locator(`[data-ui=item-menu] [data-name=${want}]`).waitFor({ timeout: 10000 }).then(() => true, () => false); };
+        const i1Seen = (want) => waitFor(page, (w) => fetch("/api/tv/seen").then((r) => r.json()).then((d) => d.ids.includes("vvvvvvvvvv2") === w), want, { timeout: 8000 }).catch(() => false);
+        const i1Tick = (want) => waitFor(page, (w) => !!document.querySelector('[data-card-of="video:vvvvvvvvvv2"] [data-ui=watched-badge]') === w, want, { timeout: 8000 }).catch(() => false);
+        const i1NoTick = await i1Tick(false);
+        const i1Offer = await i1Menu("mark-watched");
+        const i1Words = await page.locator("[data-ui=item-menu] [data-name=mark-watched]").innerText().catch(() => "");
+        await page.locator("[data-ui=item-menu] [data-name=mark-watched]").click({ timeout: 10000 }).catch(() => {});
+        const i1Ticked = await i1Tick(true), i1Kept = await i1Seen(true);
+        ok(i1NoTick && i1Offer && i1Words.trim() === "Mark as watched" && i1Ticked && i1Kept,
+          `(0.2.437) the new look: a YouTube card's menu has Mark as watched, its tick shows at once and the server keeps it (${i1NoTick}, ${i1Offer}, "${i1Words.trim()}", ${i1Ticked}, ${i1Kept})`);
+        // Watch later's Remove watched: says how many, asks first, and takes only those out
+        const i1Button = page.locator("[data-ui=youtube-remove-watched]");
+        const i1Count = await i1Button.waitFor({ timeout: 10000 }).then(() => i1Button.innerText(), () => "");
+        await i1Button.click({ timeout: 10000 }).catch(() => {});
+        const i1Dialog = page.locator("[role=dialog],[role=alertdialog]");
+        const i1Asked = await i1Dialog.getByText("Remove 1 watched video from Watch later?").waitFor({ timeout: 10000 }).then(() => true, () => false);
+        const i1Still = ((await i1Api("/api/tv/later?mine=1", null, "GET"))?.items || []).map((v) => v.id).join();
+        await i1Dialog.getByRole("button", { name: "Remove", exact: true }).click({ timeout: 10000 }).catch(() => {});
+        const i1Left = await waitFor(page, () => fetch("/api/tv/later?mine=1").then((r) => r.json()).then((d) => d.items.length === 1 && d.items[0].id === "vvvvvvvvvv1"), null, { timeout: 10000 }).catch(() => false);
+        const i1Gone = await waitFor(page, () => !document.querySelector('[data-card-of="video:vvvvvvvvvv2"]') && !!document.querySelector('[data-card-of="video:vvvvvvvvvv1"]') && !document.querySelector("[data-ui=youtube-remove-watched]"), null, { timeout: 10000 }).catch(() => false);
+        ok(i1Count.trim() === "Remove watched (1)" && i1Asked && i1Still === "vvvvvvvvvv2,vvvvvvvvvv1" && i1Left && i1Gone,
+          `(0.2.437) the new look's Watch later: Remove watched says how many, asks first, then takes out only the watched ones (“${i1Count.trim()}”, ${i1Asked}, ${i1Still}, ${i1Left}, ${i1Gone})`);
+        // Mark as not watched (on Liked videos, where the video still is): the tick goes at once, and from the server
+        await page.goto("about:blank");
+        await page.goto(BASE + "/next/#/discover/view:yt:all?genre=" + encodeURIComponent("Liked videos"));
+        await i1Card.waitFor({ timeout: 20000 }).catch(() => {});
+        const i1Had = await i1Tick(true);
+        const i1Offer2 = await i1Menu("mark-unwatched");
+        await page.locator("[data-ui=item-menu] [data-name=mark-unwatched]").click({ timeout: 10000 }).catch(() => {});
+        const i1Unticked = await i1Tick(false), i1Unkept = await i1Seen(false);
+        ok(i1Had && i1Offer2 && i1Unticked && i1Unkept, `(0.2.437) the new look: a watched video's menu has Mark as not watched, and its tick goes at once, on the server too (${i1Had}, ${i1Offer2}, ${i1Unticked}, ${i1Unkept})`);
+        // (as it was, for the checks after)
+        for (const v of ["vvvvvvvvvv1", "vvvvvvvvvv2"]) {
+          await i1Api("/api/tv/later", { video: { id: v }, on: false });
+          if (!i1Liked.split(",").includes(v)) await i1Api("/api/tv/likes", { video: { id: v }, liked: false });
+          await i1Api("/api/tv/seen", { video: v, watched: null });
+        }
+        await page.evaluate(() => sessionStorage.removeItem("encore.ytQueue"));
+        await page.unroute("**/api/tv/history", i1Quiet);
+        await page.unroute("**/api/tv/positions", i1Quiet);
+      }
+      {   // (0.2.434, the audit's p1) the player in a computer's browser: a card plays; a YouTube video's own More (Like,
+          // Watch later, Save, Go to the channel, Queue, Repeat, Sound only); preview pictures; Undo after a skip; the
+          // speed kept; quality names; a movie's Remove black bars, kept for the title; comments above Related
+        const wake = async (pg = page) => { await pg.mouse.move(400, 300); await pg.mouse.move(430, 330); };
+        const openMenu = async (name, pg = page) => {   // (a menu just picked from is still closing: once more then)
+          for (let i = 0; i < 5; i++) {
+            await wake(pg);
+            await pg.locator(`button[data-name=${name}]`).click({ timeout: 10000 }).catch(() => {});
+            if (await pg.waitForFunction((n) => document.querySelector(`button[data-name=${n}]`)?.getAttribute("aria-expanded") === "true", name, { timeout: 2000 }).then(() => true, () => false)) return true;
+          }
+          return false;
+        };
+        const act = (name, pg = page) => pg.locator(`[role=menu][data-state=open] [data-ui=player-menu-action][data-name=${name}]`);
+        const rows = (pg = page) => pg.locator("[role=menu][data-state=open] [data-ui=player-menu-item]").evaluateAll((r) => r.map((x) => x.textContent.trim() + (x.dataset.selected ? "*" : "")));
+        const playing = (pg, vid, min = 0.3) => pg.waitForFunction(([vid, min]) => { const v = document.querySelector("video[data-ui=video]");
+          return decodeURIComponent(location.hash).startsWith("#/play/video:" + vid) && !!v && !v.paused && v.currentTime > min; }, [vid, min], { timeout: 45000 }).then(() => true, () => false);
+        const p1Api = (path, body, method = "POST") => page.evaluate(([path, body, method]) => fetch(path, { method, headers: { "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined })
+          .then((r) => r.json()).catch(() => null), [path, body, method]);
+        // (the clips the test makes: AV1 up to 720p. A computer whose graphics card decodes 1080p60 is given VP9 1080p60,
+        // which has no clip here; GitHub's runner says 720p30 by itself)
+        const p1Caps = (u) => u.replace(/([?&])caps=[^&]*/, "$1caps=av1%3A720p30%2Copus");
+        const p1Route = (r) => r.continue({ url: p1Caps(r.request().url()) });
+        await page.route("**/api/tv/play/*", p1Route);
+        // (Second Video's bigger size at 60 frames a second, from the start: what's next is asked for ahead)
+        await page.route("**/api/tv/play/vvvvvvvvvv2*", async (r) => { const res = await r.fetch({ url: p1Caps(r.request().url()) }); const d = await res.json();
+          d.qualities = (d.qualities || []).map((q) => ({ ...q, fps: q.height >= 720 ? 60 : 30 })); await r.fulfill({ response: res, json: d }); });
+        const p1Sb = [], p1SbSeen = (r) => { if (/\/api\/tv\/storyboard\//.test(r.url())) p1Sb.push(r.status() + " " + r.url().split("/storyboard/")[1]); };
+        page.on("response", p1SbSeen);
+        // (as it was before these checks, for the ones after)
+        await page.evaluate(() => { for (const k of Object.keys(localStorage)) if (/^tv\.u\d+:speed$/.test(k)) localStorage.removeItem(k); });
+        await p1Api("/api/tv/positions/vvvvvvvvvv1", null, "DELETE");
+        // a card plays straight away (0.2.409 did this in the app only: a browser's card opened the video's page)
+        await page.goto("about:blank");
+        await page.goto(BASE + "/next/#/search?in=youtube&q=Test");
+        const p1Card = page.locator("[data-row='search:youtube'] a[href*='video:vvvvvvvvvv1']").first();
+        await p1Card.waitFor({ timeout: 20000 });
+        const p1Href = await p1Card.getAttribute("href");
+        await p1Card.click();
+        ok(/^#\/play\/video:vvvvvvvvvv1\?/.test(p1Href || "") && await playing(page, "vvvvvvvvvv1"),
+          `(0.2.434) the new look in a browser: a YouTube video's card plays it straight away, not its page with Play (${p1Href}; ${await page.evaluate(() => {
+            const v = document.querySelector("video[data-ui=video]"); return location.hash + " " + (v ? `t=${v.currentTime} paused=${v.paused} rs=${v.readyState}` : "no video"); })}${problems.length ? " " + problems.slice(-4).join(" | ") : ""})`);
+        // its own More, inside the player (the player fills the window: no page under it)
+        await page.evaluate(() => document.querySelector("video[data-ui=video]").pause());
+        ok(await openMenu("yt-actions"), "(0.2.434) the new look's player: a YouTube video has a More button");
+        const p1Names = await page.locator("[role=menu][data-state=open] [data-ui=player-menu-action]").evaluateAll((r) => r.map((x) => x.dataset.name));
+        ok(["like", "later", "save", "channel", "queue", "repeat", "sound-only"].every((n) => p1Names.includes(n)),
+          "(0.2.434) the new look's player: More has Like, Watch later, Save to playlist, Go to the channel, Queue and Up next, Repeat this video, Sound only (" + p1Names.join() + ")");
+        await act("like").click();
+        ok(await waitFor(page, () => fetch("/api/tv/likes/ids").then((r) => r.json()).then((d) => d.ids.includes("vvvvvvvvvv1"))), "(0.2.434) the new look's player: Like, kept on the server");
+        await openMenu("yt-actions");
+        ok(/Liked/.test(await act("like").innerText()) && await act("like").getAttribute("data-on") !== null, "(0.2.434) the new look's player: …and More says Liked");
+        await act("later").click();
+        ok(await waitFor(page, () => fetch("/api/tv/later?mine=1").then((r) => r.json()).then((d) => d.items.some((v) => v.id === "vvvvvvvvvv1"))), "(0.2.434) the new look's player: Watch later, kept on the server");
+        await openMenu("yt-actions");
+        await act("save").click();
+        const p1Save = await page.waitForFunction(() => [...document.querySelectorAll("[role=dialog]")].some((d) => /playlist/i.test(d.textContent)), null, { timeout: 8000 }).then(() => true, () => false);
+        ok(p1Save, "(0.2.434) the new look's player: Save to playlist opens over the player");
+        await page.keyboard.press("Escape");
+        await page.waitForFunction(() => !document.querySelector("[role=dialog]"), null, { timeout: 8000 }).catch(() => {});
+        await openMenu("yt-actions");
+        await act("queue").click();
+        const p1Queue = await page.waitForFunction(() => { const d = document.querySelector("[data-name=player-queue]") || [...document.querySelectorAll("[role=dialog]")].find((x) => /Queue and Up next/.test(x.textContent));
+          return !!d && d.querySelectorAll("[data-ui=youtube-related-video]").length > 0; }, null, { timeout: 15000 }).then(() => true, () => false);
+        ok(p1Queue, "(0.2.434) the new look's player: Queue and Up next lists what's next, over the player");
+        await page.keyboard.press("Escape");
+        await page.waitForFunction(() => !document.querySelector("[role=dialog]"), null, { timeout: 8000 }).catch(() => {});
+        // preview pictures along the seek bar (YouTube's storyboards, through Encore)
+        await wake();
+        await page.waitForSelector("[data-ui=player-controls][data-visible] [data-ui=seek-bar]", { timeout: 10000 }).catch(() => {});
+        const p1Bar = await page.locator("[data-ui=seek-bar]").boundingBox();
+        await page.mouse.move(p1Bar.x + p1Bar.width * 0.4, p1Bar.y + p1Bar.height / 2, { steps: 4 });
+        await page.mouse.move(p1Bar.x + p1Bar.width * 0.5, p1Bar.y + p1Bar.height / 2, { steps: 4 });
+        const p1Thumb = await page.waitForFunction(() => /^blob:/.test(document.querySelector("[data-ui=seek-bar-thumbnail]")?.getAttribute("src") || ""), null, { timeout: 15000 }).then(() => true, () => false);
+        ok(p1Thumb && p1Sb.some((x) => x === "200 vvvvvvvvvv1/sb1/0"), "(0.2.434) the new look's player: a YouTube video's seek bar shows a preview picture where the mouse is (its sheet through Encore: " + p1Sb.join() + "; " +
+          await page.evaluate(() => [!!document.querySelector("[data-ui=seek-bar-tooltip]"), !!document.querySelector("[data-ui=player-controls][data-visible]"), !!document.querySelector("[data-ui=pause-screen]")].join()) + ")");
+        // Repeat this video: it starts again at its end, and Up next doesn't take over
+        await openMenu("yt-actions");
+        await act("repeat").click();
+        await page.evaluate(() => { const v = document.querySelector("video[data-ui=video]"); window.__p1 = { high: false, again: false };
+          v.addEventListener("timeupdate", () => { if (v.currentTime > 4.5) window.__p1.high = true; else if (window.__p1.high && v.currentTime < 2) window.__p1.again = true; });
+          v.currentTime = 4.2; return v.play(); });
+        const p1Again = await page.waitForFunction(() => window.__p1.again, null, { timeout: 20000 }).then(() => true, () => false);
+        ok(p1Again && await page.evaluate(() => document.querySelector("video[data-ui=video]").loop && decodeURIComponent(location.hash).startsWith("#/play/video:vvvvvvvvvv1")),
+          "(0.2.434) the new look's player: Repeat this video plays it again at its end (" + await page.evaluate(() => location.hash) + ")");
+        // Sound only: its sound-only stream in place of the picture, from where it was; and the picture back (Repeat
+        // still on: the 6-second clip doesn't run out meanwhile)
+        await page.evaluate(() => { const v = document.querySelector("video[data-ui=video]"); v.pause(); v.currentTime = 4.3; });
+        await page.waitForTimeout(400);
+        await openMenu("yt-actions");
+        const p1Sound = page.waitForResponse((r) => /\/api\/tv\/media\/vvvvvvvvvv1\/140/.test(r.url()), { timeout: 20000 }).then((r) => r.status(), () => 0);
+        await act("sound-only").click();
+        const p1Only = await page.waitForFunction(() => { const v = document.querySelector("video[data-ui=video]");
+          return /source=yt-audio/.test(location.hash) && !!document.querySelector("[data-ui=player-sound-only]") && !!v && !v.paused && v.videoWidth === 0 && v.readyState >= 2; },
+          null, { timeout: 30000 }).then(() => true, () => false);
+        ok([200, 206].includes(await p1Sound) && p1Only, "(0.2.434) the new look's player: Sound only plays its sound alone, from where the video was (" + await page.evaluate(() => {
+          const v = document.querySelector("video[data-ui=video]"); return location.hash + " t=" + v?.currentTime + " w=" + v?.videoWidth + " paused=" + v?.paused; }) + ")");
+        await page.evaluate(() => document.querySelector("video[data-ui=video]").pause());
+        await openMenu("yt-actions");
+        ok(/Sound only: on/.test(await act("sound-only").innerText()), "(0.2.434) the new look's player: …More says it's on");
+        await act("sound-only").click();
+        ok(await page.waitForFunction(() => { const v = document.querySelector("video[data-ui=video]");
+          return /source=yt(&|$)/.test(location.hash) && !document.querySelector("[data-ui=player-sound-only]") && !!v && v.videoWidth > 0; }, null, { timeout: 30000 }).then(() => true, () => false),
+          "(0.2.434) the new look's player: …and the picture comes back");
+        await openMenu("yt-actions");
+        ok(/Repeat: on/.test(await act("repeat").innerText()), "(0.2.434) the new look's player: …and More says Repeat is on");
+        await act("repeat").click();
+        ok(await page.evaluate(() => !document.querySelector("video[data-ui=video]").loop), "(0.2.434) the new look's player: …and off again");
+        // Speed, kept between visits (today's page's own `speed`); quality names say the frame rate and what Auto plays
+        await page.evaluate(() => document.querySelector("video[data-ui=video]")?.pause());
+        await openMenu("speed");
+        await page.locator("[role=menu][data-state=open] [data-ui=player-menu-item]", { hasText: /^1[.,]5×$/ }).click();
+        const p1Kept = await waitFor(page, () => Object.keys(localStorage).filter((k) => /^tv\.u\d+:speed$/.test(k)).map((k) => localStorage.getItem(k))[0] || false, null, { timeout: 5000 }).catch(() => "");
+        await page.goto("about:blank");
+        await page.goto(BASE + "/next/#/play/video:vvvvvvvvvv2?source=");
+        // (paused the moment it's seen: at 1.5× the six-second clip ends in four, and the player would move on to the next)
+        const p1Rate = await page.waitForFunction(() => { const v = document.querySelector("video[data-ui=video]");
+          if (!/vvvvvvvvvv2/.test(location.hash) || !v || v.currentTime <= 0.3 || v.playbackRate !== 1.5) return false; v.pause(); return true; }, null, { timeout: 45000, polling: 50 }).then(() => true, () => false);
+        const p1RateWas = p1Rate ? "" : await page.evaluate(() => { const v = document.querySelector("video[data-ui=video]"); return ` (${location.hash}, t=${v?.currentTime}, rate=${v?.playbackRate})`; }).catch(() => "");
+        ok(p1Kept === "1.5" && p1Rate, `(0.2.434) the new look's player: the speed picked is kept (${p1Kept}), and the next video plays at it${p1RateWas}`);
+        await page.evaluate(() => document.querySelector("video[data-ui=video]").pause());
+        await openMenu("yt-quality");
+        const p1Q = await page.locator("[role=menu][data-state=open] [data-ui=player-menu-item]").first().waitFor({ timeout: 5000 }).then(() => rows(), () => []);
+        ok(/^Auto \(\d+p(60)?\)\*$/.test(p1Q[0] || "") && p1Q.includes("720p60") && p1Q.includes("360p"),
+          "(0.2.434) the new look's player: Quality says what Auto is playing, and a size's 60 frames a second (" + p1Q.join(", ") + ")");
+        await page.keyboard.press("Escape");
+        await page.unroute("**/api/tv/play/vvvvvvvvvv2*");
+        await openMenu("speed");
+        await page.locator("[role=menu][data-state=open] [data-ui=player-menu-item]", { hasText: /^Normal$/ }).click();
+        ok(await waitFor(page, () => !Object.keys(localStorage).some((k) => /^tv\.u\d+:speed$/.test(k)), null, { timeout: 5000 }).catch(() => false), "(0.2.434) the new look's player: Normal speed again, kept too");
+        // Go to the channel, from the player
+        await openMenu("yt-actions");
+        await act("channel").click();
+        ok(await page.waitForFunction(() => /^#\/item\/ytchannel:UC/.test(decodeURIComponent(location.hash)), null, { timeout: 15000 }).then(() => true, () => false),
+          "(0.2.434) the new look's player: Go to the channel opens the video's channel (" + await page.evaluate(() => location.hash) + ")");
+        // Undo after a skip made by itself: back to where the piece starts, and it isn't skipped again
+        await p1Api("/api/tv/positions/vvvvvvvvvv1", null, "DELETE");
+        await page.goto("about:blank");
+        await page.goto(BASE + "/next/#/play/video:vvvvvvvvvv1?source=");
+        const p1Undo = page.locator("[data-sonner-toast]", { hasText: /Skipped sponsor/ }).locator("button", { hasText: "Undo" });
+        await p1Undo.waitFor({ timeout: 45000 }).catch(() => {});
+        await page.evaluate(() => { const v = document.querySelector("video[data-ui=video]"); window.__p1u = []; v.addEventListener("timeupdate", () => window.__p1u.push(v.currentTime)); });
+        await p1Undo.click({ timeout: 5000 }).catch(() => {});
+        const p1Back = await page.waitForFunction(() => { const t = window.__p1u || []; const at = t.findIndex((x) => x >= 1.9 && x < 2.6);
+          return at >= 0 && t.slice(at).some((x) => x > 3 && x < 4); }, null, { timeout: 15000 }).then(() => true, () => false);
+        ok(p1Back, "(0.2.434) the new look's player: Undo after a skip made by itself goes back to where the piece starts, and it plays through (" +
+          (await page.evaluate(() => (window.__p1u || []).slice(0, 12).map((x) => x.toFixed(1)).join())) + ")");
+        // a movie's picture size: Remove black bars zooms past the bars, and is kept for the title (the profile's)
+        await p1Api("/api/tv/tracks", { items: { tt0000047: { picture: "fit" } } });
+        await page.goto("about:blank");
+        await page.goto(BASE + "/next/#/item/movie:tt0000047");
+        const p1Play = page.getByRole("button", { name: /^(Play|Resume)/ }).first();
+        await p1Play.waitFor({ timeout: 20000 });
+        await p1Play.click();
+        await page.waitForFunction(() => { const v = document.querySelector("video[data-ui=video]"); return location.hash.startsWith("#/play/movie") && !!v && v.currentTime > 0.5; }, null, { timeout: 45000 });
+        await page.evaluate(() => document.querySelector("video[data-ui=video]").pause());
+        const p1Pic = () => page.evaluate(() => { const v = document.querySelector("video[data-ui=video]"); return [v.dataset.picture, getComputedStyle(v).objectFit, v.style.transform].join("|"); });
+        const p1Was = await p1Pic();
+        const p1Seen = [];
+        for (let i = 0; i < 2; i++) { await wake(); await page.locator("button[data-name=fit]").click(); await page.waitForTimeout(300); p1Seen.push(await p1Pic()); }
+        const p1Zoom = Number(/scale\(([\d.]+)\)/.exec(p1Seen[1])?.[1] || 0);
+        ok(/^fit\|contain\|$/.test(p1Was) && /^fill\|cover\|$/.test(p1Seen[0]) && /^bars\|contain\|scale/.test(p1Seen[1]) && p1Zoom > 1.2 && p1Zoom <= 3,
+          `(0.2.434) the new look's player: a movie's picture size goes Fit, Fill screen, Remove black bars (zoomed past the bars: ${p1Was} → ${p1Seen.join(" → ")})`);
+        ok(await waitFor(page, () => fetch("/api/tv/tracks").then((r) => r.json()).then((d) => d.items?.tt0000047?.picture === "bars"), null, { timeout: 8000 }).catch(() => false),
+          "(0.2.434) the new look's player: …kept for the title, on the server (the profile's, as the app's)");
+        await page.goto("about:blank");
+        await page.goto(BASE + "/next/#/play/movie:tt0000047?source=");
+        ok(await page.waitForFunction(() => document.querySelector("video[data-ui=video]")?.dataset.picture === "bars" && /scale/.test(document.querySelector("video[data-ui=video]").style.transform),
+          null, { timeout: 45000 }).then(() => true, () => false), "(0.2.434) the new look's player: …and the movie opens in it the next time");
+        await p1Api("/api/tv/tracks", { items: { tt0000047: { picture: "fit" } } });
+        await p1Api("/api/tv/positions/" + encodeURIComponent("a:movie:tt0000047"), null, "DELETE");
+        // the video's page: comments above Related
+        await page.goto("about:blank");
+        await page.goto(BASE + "/next/#/item/video:vvvvvvvvvv1");
+        ok(await page.waitForFunction(() => { const c = document.querySelector("[data-ui=item-page] [data-name=youtube-comments]"), r = document.querySelector("[data-ui=item-page] [data-ui=youtube-related]");
+          return !!c && !!r && !!(c.compareDocumentPosition(r) & Node.DOCUMENT_POSITION_FOLLOWING); }, null, { timeout: 20000 }).then(() => true, () => false),
+          "(0.2.434) the new look in a browser: a YouTube video's page has its comments above Related");
+        // a phone's browser with the screen off: the video goes on as its sound alone, and the picture comes back with the page
+        const p1Ctx = await browser.newContext({ storageState: await ctx.storageState(), viewport: { width: 412, height: 860 }, isMobile: true, hasTouch: true });
+        const pp = await p1Ctx.newPage();
+        await pp.route("**/api/tv/play/*", p1Route);
+        await pp.goto(BASE + "/next/#/play/video:vvvvvvvvvv1?source=");
+        const p1Phone = await playing(pp, "vvvvvvvvvv1", 0.5);
+        const p1Hide = (hidden) => pp.evaluate((hidden) => { Object.defineProperty(document, "hidden", { configurable: true, get: () => hidden });
+          Object.defineProperty(document, "visibilityState", { configurable: true, get: () => (hidden ? "hidden" : "visible") }); document.dispatchEvent(new Event("visibilitychange")); }, hidden);
+        await p1Hide(true);
+        const p1Off = await pp.waitForFunction(() => { const v = document.querySelector("video[data-ui=video]"); return /source=yt-audio/.test(location.hash) && !!v && !v.paused && v.videoWidth === 0 && v.currentTime > 0.5; },
+          null, { timeout: 30000 }).then(() => true, () => false);
+        ok(p1Phone && p1Off, "(0.2.434) the new look on a phone's browser: with the screen off a playing video goes on as its sound alone (" + await pp.evaluate(() => location.hash) + ")");
+        await p1Hide(false);
+        ok(await pp.waitForFunction(() => { const v = document.querySelector("video[data-ui=video]"); return /source=yt(&|$)/.test(location.hash) && !!v && v.videoWidth > 0; }, null, { timeout: 30000 }).then(() => true, () => false),
+          "(0.2.434) the new look on a phone's browser: …and its picture comes back with the page");
+        await p1Ctx.close();
+        // (as it was, for the checks after: the marks, where the videos were left)
+        await page.unroute("**/api/tv/play/*", p1Route);
+        page.off("response", p1SbSeen);
+        await p1Api("/api/tv/likes", { video: { id: "vvvvvvvvvv1" }, liked: false });
+        await p1Api("/api/tv/later", { video: { id: "vvvvvvvvvv1" }, on: false });
+        for (const v of ["vvvvvvvvvv1", "vvvvvvvvvv2"]) await p1Api("/api/tv/positions/" + v, null, "DELETE");
+      }
       // (0.2.311) a playlist's Play all, as today's playlist page: its first video plays, Up next follows the playlist
       await page.goto("about:blank");
       await page.goto(BASE + "/next/#/item/ytlist:PLfakeplaylist01");
@@ -3258,7 +3586,7 @@ try {
       await page.waitForFunction(() => location.hash === "#/alerts" && document.querySelectorAll("[data-ui=alert]").length === 5, null, { timeout: 15000 });
       const rows = await page.$$eval("[data-ui=alert]", (r) => r.map((x) => [x.getAttribute("href"), !!x.dataset.fresh, x.textContent.replace(/\s+/g, " ").trim()]));
       ok(rows[0][0].startsWith("#/item/series:tt0000002?") && rows[0][0].endsWith("&pick=episode:tt0000002:2:3") && rows[0][1] && /New ?New episode/.test(rows[0][2]) && /Test Show/.test(rows[0][2])
-        && rows[1][0] === "#/item/video:vvvvvvvvvv2" && !rows[1][1] && rows[2][0] === "#/item/series:kitsu:1" && rows[3][0] === "#/stats"
+        && /^#\/play\/video:vvvvvvvvvv2\?/.test(rows[1][0]) && !rows[1][1] && rows[2][0] === "#/item/series:kitsu:1" && rows[3][0] === "#/stats"
         && rows[4][0] === "#/item/channel:lt:1:abcdefabcdef",
         "the new look: New for you, newest first, the new ones marked; each opens here (0.2.336): an episode on its versions, a video, an anime, Your week, a Live TV channel (" + JSON.stringify(rows) + ")");
       await page.locator("[data-ui=alerts-dot]").first().waitFor({ state: "detached", timeout: 10000 });
@@ -3487,16 +3815,76 @@ try {
       const before = await colours();
       ok(before.brand === "255 77 90" && before.bg === "#0f0f10" && before.picked === "Default",
         `the new look's Theme: none picked is Encore's own colours, and Default says so (${JSON.stringify(before)})`);
-      await page.locator("[data-ui=theme-preset]", { hasText: "Ocean" }).click();
+      await page.locator("[data-ui=theme-preset]:not([data-name=encore])", { hasText: "Ocean" }).click();
       const ocean = await waitFor(page, () => { const cs = getComputedStyle(document.documentElement);
         return cs.getPropertyValue("--color-brand-500").trim() === "26 114 168" && { bg: cs.getPropertyValue("--background").trim(), page: cs.backgroundColor }; }, null, { timeout: 10000 })
         .catch(async () => colours());
       ok(ocean.bg === "#050a0d" && ocean.page === "rgb(5, 10, 13)", `the new look's Theme: a preset's accent and background are the page's (Ocean: ${JSON.stringify(ocean)})`);
+      // (0.2.436, the audit's s2) today's page's own dark themes are a second row, by their names there: one picked is
+      // the page's colours, says it's picked, and is the profile's (another device would have it)
+      {
+        const mine = page.locator("[data-ui=theme-preset][data-name=encore]");
+        const names = await mine.allInnerTexts();
+        ok(names.map((x) => x.trim()).join() === "Midnight,Ember,Acid Swamp,Psych Violet,Ocean,OLED Black,Sakura Night,Retro CRT",
+          `(0.2.436) the new look's Theme: Encore's eight dark themes are a row of their own (${names.join()})`);
+        await mine.filter({ hasText: "Acid Swamp" }).click();
+        const swamp = await waitFor(page, () => getComputedStyle(document.documentElement).getPropertyValue("--color-brand-500").trim() === "182 227 58", null, { timeout: 10000 })
+          .then(() => colours(), () => colours());
+        ok(swamp.bg === "#0e1410" && swamp.page === "rgb(14, 20, 16)" && swamp.picked === "Acid Swamp",
+          `(0.2.436) the new look's Theme: Acid Swamp's green on its dark green is the page's, and it says it's picked (${JSON.stringify(swamp)})`);
+        await mine.filter({ hasText: "OLED Black" }).click();
+        const oled = await waitFor(page, () => getComputedStyle(document.documentElement).backgroundColor === "rgb(0, 0, 0)", null, { timeout: 10000 })
+          .then(() => colours(), () => colours());
+        // (its near-white accent: what this look writes in white on the accent is dark instead, and a switch's knob too)
+        const probe = () => page.evaluate(() => { const b = document.createElement("button"); b.className = "bg-brand-500 text-white"; document.body.append(b);
+          const k = document.createElement("span"); k.className = "UI-Switch__thumb"; k.dataset.state = "checked"; document.body.append(k);
+          const r = [getComputedStyle(b).color, getComputedStyle(k).backgroundColor, !!document.querySelector("style[data-ui=theme-bright-accent]")]; b.remove(); k.remove(); return r; });
+        const reads = await probe();
+        if (process.env.SHOTS) { await page.goto(BASE + "/next/#/settings?tab=playback"); await page.waitForTimeout(2500); await page.screenshot({ path: process.env.SHOTS + "/oled-playback.png" });
+          await page.goto(BASE + "/next/#/settings?tab=theme"); await page.waitForSelector("[data-ui=theme-preset]"); }
+        ok(oled.bg === "#000000" && oled.picked === "OLED Black" && reads.join("|") === "rgb(22, 22, 26)|rgb(22, 22, 26)|true",
+          `(0.2.436) the new look's Theme: OLED Black is true black, and what's written on its near-white reads (${JSON.stringify(oled)}; ${reads.join()})`);
+        ok(await waitFor(page, () => fetch("/api/me").then((r) => r.json()).then((d) => /#f0f0f0/i.test(JSON.stringify(d.settings?.tv_web_prefs || {}))), null, { timeout: 15000 }).then(() => true, () => false),
+          "(0.2.436) the new look's Theme: …kept on the profile");
+        if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + "/oled.png" });
+      }
       await page.locator("[data-ui=theme-preset]", { hasText: "Default" }).click();
       const back = await waitFor(page, () => getComputedStyle(document.documentElement).getPropertyValue("--color-brand-500").trim() === "255 77 90", null, { timeout: 10000 })
         .then(() => colours(), () => colours());
       ok(back.brand === "255 77 90" && back.bg === "#0f0f10" && !back.theme, `the new look's Theme: Default goes back to Encore's own (${JSON.stringify(back)})`);
+      {
+        const b = await page.evaluate(() => { const b = document.createElement("button"); b.className = "bg-brand-500 text-white"; document.body.append(b);
+          const r = [getComputedStyle(b).color, !!document.querySelector("style[data-ui=theme-bright-accent]")]; b.remove(); return r; });
+        ok(b.join("|") === "rgb(255, 255, 255)|false", `(0.2.436) the new look's Theme: Encore's coral keeps its white writing (${b.join()})`);
+      }
       await noError("the Theme page's colours");
+    }
+    {   // (0.2.436, the audit's s2) Text only, today's "Text only (low data)" layout as this device's switch: no picture
+      // is asked for, cards show their names, and it is switched in Settings → Interface (the page loads again)
+      const { cookies } = await page.context().storageState();
+      const tctx = await browser.newContext({ storageState: { cookies, origins: [] } });
+      const tp = await tctx.newPage();
+      const asked = []; tp.on("request", (r) => { if (/\/api\/img\?|\/img\//.test(r.url())) asked.push(r.url().slice(0, 80)); });
+      await tp.goto(BASE + "/next/#/settings?tab=interface");
+      const sw = tp.locator("[data-ui=settings-card][data-name=encore-text-only] [role=switch]");
+      await sw.waitFor({ timeout: 30000 });
+      ok(await sw.getAttribute("aria-checked") === "false", "(0.2.436) the new look's Settings → Interface has Text only, off to start with");
+      await Promise.all([tp.waitForEvent("load", { timeout: 20000 }), sw.click()]);
+      await sw.waitFor({ timeout: 30000 });
+      ok(await sw.getAttribute("aria-checked") === "true" && await tp.evaluate(() => localStorage.getItem("encore.textOnly")) === "true",
+        "(0.2.436) the new look's Text only: switched on, the page loads again with it on, kept on this device");
+      asked.length = 0;
+      await tp.goto(BASE + "/next/#/");
+      const named = await waitFor(tp, () => document.querySelectorAll("[data-ui=artwork-fallback]").length >= 3 && document.querySelectorAll("[data-ui=artwork-fallback]").length, null, { timeout: 30000 }).catch(() => 0);
+      await tp.waitForTimeout(1500);
+      if (process.env.SHOTS) await tp.screenshot({ path: process.env.SHOTS + "/text-only.png" });
+      ok(named >= 3 && !asked.length, `(0.2.436) the new look's Text only: Home's cards show their names and no picture is asked for (${named} cards; asked: ${asked.join() || "none"})`);
+      await tp.goto(BASE + "/next/#/settings?tab=interface");
+      await sw.waitFor({ timeout: 30000 });
+      await Promise.all([tp.waitForEvent("load", { timeout: 20000 }), sw.click()]);
+      await sw.waitFor({ timeout: 30000 });
+      ok(await sw.getAttribute("aria-checked") === "false" && await tp.evaluate(() => localStorage.getItem("encore.textOnly")) === null, "(0.2.436) the new look's Text only: …and off again");
+      await tctx.close();
     }
     {   // (0.2.367, the owner: "The remote works on the player not the UI") the new look as a screen in the TV app: a
       // phone's arrows and OK move it while browsing (the page presses them, as a browser's; the app's made-up press
@@ -6797,6 +7185,31 @@ try {
       for (const f of d.favourites) await page.evaluate((i) => fetch("/api/tv/livetv/fav", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: i, on: true }) }), f);
       await page.evaluate(() => { for (const v of document.querySelectorAll("video")) v.pause(); });
     }
+    {   // (0.2.439, the owner's idea i2) Record what's on now, from the player: the Channels panel has the Guide's own
+      // Record button for the programme that's on
+      const d = await page.evaluate(() => fetch("/api/tv/livetv").then((r) => r.json()));
+      const ch = d.channels.find((c) => c.name === "Test News")?.id;
+      const recs = () => page.evaluate((c) => fetch("/api/tv/livetv/recordings").then((r) => r.json()).then((x) => (x.items || []).filter((r) => r.channel === c && ["planned", "recording"].includes(r.state))), ch);
+      const before = await recs();
+      await page.goto("about:blank");
+      await page.goto(BASE + "/next/#/play/" + encodeURIComponent("channel:" + ch));
+      await page.waitForFunction(() => [...document.querySelectorAll("video")].some((v) => !v.paused && v.currentTime > 0.5), null, { timeout: 45000 }).catch(() => {});
+      await page.waitForSelector("[data-ui=player-button][data-name=channels]", { state: "attached", timeout: 10000 }).catch(() => {});
+      await page.evaluate(() => document.querySelector("[data-ui=player-button][data-name=channels]")?.click());
+      const rec = page.locator("[data-ui=player-channel-extras] [data-ui=live-record]");
+      const there = await rec.waitFor({ timeout: 15000 }).then(() => true, () => false);
+      const said = there ? (await rec.innerText()).trim() : "";
+      await rec.click({ timeout: 10000 }).catch(() => {});
+      const made = await waitFor(page, (c) => fetch("/api/tv/livetv/recordings").then((r) => r.json()).then((x) => (x.items || []).find((r) => r.channel === c && ["planned", "recording"].includes(r.state))), ch, { timeout: 15000 }).catch(() => null);
+      const now = Date.now() / 1000;
+      const says = await page.waitForFunction(() => /^Recording/.test(document.querySelector("[data-ui=player-channel-extras] [data-ui=live-record]")?.innerText.trim() || ""), null, { timeout: 10000 }).then(() => true, () => false);
+      ok(there && said === "Record" && !before.length && !!made && made.start <= now && made.stop > now && says,
+        `(0.2.439) the new look: a playing channel's panel has Record for what's on now, and it records it (${there}, "${said}", ${JSON.stringify(made && { state: made.state, title: made.title })}, ${says})`);
+      // (as it was: the recording goes, and the page with its kept list)
+      if (made) await page.evaluate((m) => fetch("/api/tv/livetv/record", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ channel: m.channel, start: m.start, remove: true }) }), made);
+      await page.evaluate(() => { for (const v of document.querySelectorAll("video")) v.pause(); });
+      await page.goto("about:blank");
+    }
     await page.goto(BASE + "/#/");
     page.off("pageerror", onErr);
     ok(!errs.length, "the new look's Live TV: nothing went wrong on its pages" + (errs.length ? `: ${errs[0]}` : ""));
@@ -8963,6 +9376,17 @@ try {
       "the new look on a kids profile: no Cast to a screen in its navigation");
     // (0.2.284) and no YouTube tab: a kids profile's channels are on its Home
     ok(!(await kp.locator("[data-ui=sidebar] nav [data-name=youtube]").count()), "the new look on a kids profile: no YouTube tab");
+    {   // (0.2.438, the audit's i1) Pause watch history isn't a kids profile's: no switch, and the server refuses
+      await kp.goto(BASE + "/next/#/settings?tab=browsing");
+      const kcard = "[data-ui=settings-card][data-name=encore-youtube-feed]";
+      await kp.locator(`${kcard} [role=switch]`).first().waitFor({ timeout: 30000 });
+      await kp.waitForTimeout(1500);   // (the switch would come once the profile's settings were read)
+      ok(await kp.locator(`${kcard} [role=switch]`).count() === 2 && !/Pause watch history/.test(await kp.locator(kcard).innerText()),
+        "(0.2.438) the new look on a kids profile: Settings has no Pause watch history");
+      ok(await post("/api/me/settings", { tv_history_paused: true }) === 403
+        && await kp.evaluate(() => fetch("/api/me").then((r) => r.json()).then((d) => d.settings.tv_history_paused !== true)),
+        "(0.2.438) a kids profile can't pause its watch history: the server refuses");
+    }
     await kp.goto(BASE + "/next/#/item/video:vvvvvvvvvv1");
     await kp.reload();
     await kp.getByRole("button", { name: /^(Play|Resume)/ }).first().click({ timeout: 15000 });
@@ -9763,7 +10187,7 @@ try {
         const time = box?.querySelector("[data-ui=text-time]"), links = [...(box?.querySelectorAll("[data-ui=text-link]") || [])];
         return time && links.length === 2 && { time: time.dataset.seek, here: links[0].getAttribute("href"), out: [links[1].getAttribute("href"), links[1].target] };
       });
-      ok(desc.time === "3" && desc.here === "#/item/video:vvvvvvvvvv1" && desc.out[0] === "https://example.com/page" && desc.out[1] === "_blank",
+      ok(desc.time === "3" && /^#\/play\/video:vvvvvvvvvv1\?/.test(desc.here) && desc.out[0] === "https://example.com/page" && desc.out[1] === "_blank",
         "a video's page in the new look: its description's time and links, as today's (" + JSON.stringify(desc) + ")");
       await sp.locator("[data-ui=overview] [data-ui=text-time]").click();
       await sp.waitForFunction(() => /^#\/play\/video:vvvvvvvvvv2\?/.test(location.hash) && /start=3000/.test(location.hash), null, { timeout: 10000 });
@@ -10015,6 +10439,107 @@ try {
         `(0.2.420) the new look: Continue here stops it on the TV and plays it on the phone at once, casting over (${stopped}, ${here}, ${await rp.evaluate(() => location.hash)})`);
     }
     await rc.close(); await tc.close();
+  }
+  {   // (0.2.438, the audit's i1) Hide Shorts and Hide watched for your YouTube feed (Home's rows, Discover's From your
+    // subscriptions), two switches for the profile on Subscriptions, in Discover and in Settings → Browsing; and Pause watch
+    // history, which the server obeys. The feed is this check's own (three made-up videos), so what else was played doesn't matter.
+    const fp = await ctx.newPage();
+    const fErrs = []; fp.on("pageerror", (e) => fErrs.push(String(e)));
+    const FV = (id, title, kw = {}) => ({ type: "video", id, title, channel: { name: "Fake Channel", id: "UCfakechannel00000000001" }, duration: 300, views: 5, published: 1700000000, thumb: null, live: false, short: false, ...kw });
+    const plain = FV("feedplain01", "Feed Plain"), short = FV("feedshort01", "Feed Short", { short: true, duration: 40 }), seen = FV("feedseen001", "Feed Seen");
+    let feed = [plain, short, seen];
+    await fp.route("**/api/tv/feed", (r) => r.fulfill({ json: { items: feed } }).catch(() => {}));
+    await fp.route("**/api/tv/recommended*", (r) => r.fulfill({ json: { items: [] } }).catch(() => {}));
+    const fpost = (path, body, method = "POST") => fp.evaluate(([p, b, m]) => fetch(p, { method: m, headers: { "Content-Type": "application/json" }, body: b ? JSON.stringify(b) : undefined }).then((r) => r.status), [path, body, method]);
+    const prefs = () => fp.evaluate(() => fetch("/api/me").then((r) => r.json()).then((d) => d.settings.tv_web_prefs || {}));
+    const prefIs = (k, v) => waitFor(fp, ([k, v]) => fetch("/api/me").then((r) => r.json()).then((d) => ((d.settings.tv_web_prefs || {})[k] || "") === v), [k, v], { timeout: 10000 }).then(() => true, () => false);
+    const fresh = async (hash) => { await fp.goto("about:blank"); await fp.goto(BASE + "/next/" + hash); };
+    const rowSays = () => fp.evaluate(() => document.querySelector('[data-ui=home-rows] [data-row="yt-subs"]')?.innerText || "");
+    const rowHas = (want, not) => fp.waitForFunction(([want, not]) => { const t = document.querySelector('[data-ui=home-rows] [data-row="yt-subs"]')?.innerText || "";
+      return want.every((w) => t.includes(w)) && not.every((w) => !t.includes(w)); }, [want, not], { timeout: 30000 }).then(() => true, () => false);
+    const gridHas = (want, not) => fp.waitForFunction(([want, not]) => { const t = document.querySelector("main")?.innerText || "";
+      return want.every((w) => t.includes(w)) && not.every((w) => !t.includes(w)); }, [want, not], { timeout: 20000 }).then(() => true, () => false);
+    const chip = (name) => fp.locator(`[data-ui=feed-chips] [data-ui=feed-chip][data-name=${name}]`);
+    await fp.goto(BASE + "/next/#/");
+    const homeWas = await fp.evaluate(() => fetch("/api/me").then((r) => r.json()).then((d) => d.settings.tv_home ?? null));
+    const prefsWas = await prefs();
+    await fpost("/api/me/settings", { tv_home: [] });
+    await fpost("/api/tv/positions", { video: seen, pos: 270, dur: 300 });   // (watched: 85% of the way or more)
+    await fresh("#/");
+    ok(await rowHas(["Feed Plain", "Feed Short", "Feed Seen"], []), "(0.2.438) the new look's Home: New from your subscriptions shows every video to start with (" + (await rowSays()).replace(/\s+/g, " ").slice(0, 120) + ")");
+    // Subscriptions: the two chips, off; Hide Shorts on is kept on the profile
+    await fresh("#/subscriptions");
+    await chip("shorts").waitFor({ timeout: 20000 });
+    ok(await chip("shorts").getAttribute("aria-pressed") === "false" && await chip("watched").getAttribute("aria-pressed") === "false",
+      "(0.2.438) the new look's Subscriptions: Hide Shorts and Hide watched, both off to start with");
+    await chip("shorts").click();
+    ok(await chip("shorts").getAttribute("aria-pressed") === "true" && await prefIs("ytHideShorts", "1"), "(0.2.438) the new look's Subscriptions: Hide Shorts, kept on the profile for every device");
+    await fresh("#/");
+    ok(await rowHas(["Feed Plain", "Feed Seen"], ["Feed Short"]), "(0.2.438) the new look's Home: with Hide Shorts on, New from your subscriptions leaves the Short out (" + (await rowSays()).replace(/\s+/g, " ").slice(0, 120) + ")");
+    // Discover's From your subscriptions: the same chips beside the list; Hide watched there leaves out the watched one
+    await fresh("#/discover/view:yt:all?genre=" + encodeURIComponent("From your subscriptions"));
+    await chip("watched").waitFor({ timeout: 20000 });
+    ok(await chip("shorts").getAttribute("aria-pressed") === "true" && await gridHas(["Feed Plain", "Feed Seen"], ["Feed Short"]),
+      "(0.2.438) the new look's Discover: From your subscriptions has the chips, and no Short with Hide Shorts on");
+    await chip("watched").click();
+    ok(await gridHas(["Feed Plain"], ["Feed Short", "Feed Seen"]) && await prefIs("ytFeedHideWatched", "1"),
+      "(0.2.438) the new look's Discover: Hide watched leaves out the video you've watched, and is kept on the profile");
+    // History is never filtered, and has no chips
+    await fresh("#/discover/view:yt:all?genre=History");
+    await fp.locator("[data-ui=youtube-clear-history]").waitFor({ timeout: 20000 });
+    ok(!(await fp.locator("[data-ui=feed-chips]").count()), "(0.2.438) the new look's Discover: History has no Hide Shorts or Hide watched (it's never filtered)");
+    // everything left out: a line saying so, and Show them switches both off again
+    feed = [short, seen];
+    await fresh("#/discover/view:yt:all?genre=" + encodeURIComponent("From your subscriptions"));
+    ok(await fp.locator("main [data-ui=feed-all-hidden]").waitFor({ timeout: 20000 }).then(() => true, () => false)
+      && /Nothing left to show with Hide Shorts and Hide watched on/.test(await fp.locator("main [data-ui=feed-all-hidden]").innerText()),
+      "(0.2.438) the new look's Discover: a feed with everything left out says so");
+    await fresh("#/");
+    const gone = '[data-ui=feed-row-hidden][data-row="yt-subs"]';
+    ok(await fp.locator(gone).waitFor({ timeout: 30000 }).then(() => true, () => false) && /New from your subscriptions/.test(await fp.locator(gone).innerText()),
+      "(0.2.438) the new look's Home: with everything left out, the row stays and says so");
+    await fp.locator(`${gone} [data-name=feed-show-all]`).click();
+    ok(await rowHas(["Feed Short", "Feed Seen"], []) && await prefIs("ytHideShorts", "") && await prefIs("ytFeedHideWatched", ""),
+      "(0.2.438) the new look's Home: Show them brings the videos back and switches both off on the profile");
+    // Settings → Browsing: the same two switches, and Pause watch history
+    await fresh("#/settings?tab=browsing");
+    const sw = (n) => fp.locator("[data-ui=settings-card][data-name=encore-youtube-feed] [role=switch]").nth(n);
+    await sw(2).waitFor({ timeout: 30000 });
+    ok(await sw(0).getAttribute("aria-checked") === "false" && await sw(1).getAttribute("aria-checked") === "false" && await sw(2).getAttribute("aria-checked") === "false",
+      "(0.2.438) the new look's Settings → Browsing: YouTube has Hide Shorts, Hide watched and Pause watch history, all off");
+    await sw(0).click();
+    ok(await prefIs("ytHideShorts", "1"), "(0.2.438) the new look's Settings: Hide Shorts there is the same switch");
+    await sw(0).click();
+    ok(await prefIs("ytHideShorts", ""), "(0.2.438) the new look's Settings: …and off again");
+    // Pause watch history: on History's header, a line while it's on; the server leaves a played video out
+    const paused = (want) => waitFor(fp, (want) => fetch("/api/me").then((r) => r.json()).then((d) => (d.settings.tv_history_paused === true) === want), want, { timeout: 10000 }).then(() => true, () => false);
+    const inHistory = (id) => fp.evaluate((id) => fetch("/api/tv/history").then((r) => r.json()).then((d) => d.items.some((v) => v.id === id)), id);
+    await fresh("#/discover/view:yt:all?genre=History");
+    const pb = fp.locator("[data-ui=youtube-pause-history]");
+    await pb.waitFor({ timeout: 20000 });
+    ok(/Pause history/.test(await pb.innerText()) && !(await fp.locator("[data-ui=history-paused]").count()), "(0.2.438) the new look's History: Pause history beside Clear history, off to start with");
+    await pb.click();
+    ok(await fp.locator("[data-ui=history-paused]").waitFor({ timeout: 10000 }).then(() => true, () => false) && /History is paused/.test(await fp.locator("[data-ui=history-paused]").innerText())
+      && await paused(true), "(0.2.438) the new look's History: paused, a line says History is paused, and the server keeps the switch");
+    await fpost("/api/tv/history", { video: plain });
+    await fpost("/api/tv/positions", { video: plain, pos: 270, dur: 300 });
+    ok(!(await inHistory("feedplain01")) && !(await fp.evaluate(() => fetch("/api/tv/seen").then((r) => r.json()).then((d) => d.ids.includes("feedplain01")))),
+      "(0.2.438) paused: a YouTube video you play isn't added to History or marked watched");
+    await fresh("#/settings?tab=browsing");
+    await sw(2).waitFor({ timeout: 30000 });
+    ok(await fp.waitForFunction(() => document.querySelectorAll("[data-ui=settings-card][data-name=encore-youtube-feed] [role=switch]")[2]?.getAttribute("aria-checked") === "true", null, { timeout: 10000 }).then(() => true, () => false),
+      "(0.2.438) the new look's Settings: Pause watch history shows it's on");
+    await sw(2).click();
+    ok(await paused(false), "(0.2.438) the new look's Settings: Pause watch history off again, on the server");
+    await fresh("#/discover/view:yt:all?genre=History");
+    await pb.waitFor({ timeout: 20000 });
+    ok(/Pause history/.test(await pb.innerText()) && !(await fp.locator("[data-ui=history-paused]").count()), "(0.2.438) the new look's History: no longer says it's paused");
+    ok(!fErrs.length, "(0.2.438) the feed's switches and Pause watch history: no page errors" + (fErrs.length ? ` (${fErrs[0]})` : ""));
+    // (as it was found)
+    await fpost("/api/tv/positions/feedseen001", null, "DELETE");
+    await fpost("/api/tv/positions/feedplain01", null, "DELETE");
+    await fpost("/api/me/settings", { tv_history_paused: false, tv_web_prefs: prefsWas, ...(homeWas ? { tv_home: homeWas } : {}) });
+    await fp.close();
   }
   // Home in the new look as YouTube-forward as today's (0.2.282, the owner's i7): today's rows, YouTube's first, in the
   // profile's Edit Home order (settings tv_home), the Spotlight as the hero; a video plays from its card
