@@ -16,8 +16,17 @@
   channel's videos to its live stream, at 1×. The Shuffle checks now put their list away, and a channel's Shuffle leaves
   out a live stream or one yet to start. 448 is its own steps' worktree `../encore-wt-448` (`roadie/ui-448`, which also
   carries 449's app WIP).
-- **0.2.449 (n1) in progress:** fork branch `encore-tv-ui-449` (on 448's), app parts in `../encore-wt-448` (commit
-  "WIP 0.2.449 … TV app").
+- **0.2.448 went out on its fourth GitHub run** (the first failed at the panel check: a leftover once-per-device
+  settings move kept Up next's Hide watched on; see the 0.2.448 line). Candidates stay at the last release's number:
+  `tools/release.sh` does the bump, What's new and the handover lines (the first 448 candidate had been bumped by hand,
+  which release.sh would refuse).
+- **0.2.449 (n1) + 0.2.450 (n3) batched as 0.2.450** (worktree `../encore-wt-b450`, replayed onto 0.2.448; fork
+  `encore-tv-450` = `encore-tv-449` (squashed n1) + the n3 commits squashed onto it). Steps' own worktrees:
+  `../encore-wt-449` (`roadie/r449`, 449's three commits), `../encore-wt-450` (`roadie/ui-450`, 450's checks). The
+  TV app needs its next build for n1 (`tools/publish_apk.sh tv` after the release), then a look on the onn box as the
+  test profile.
+- **i2, the switch plan:** see `docs/new-look-switch-plan.md` (what's left, the 0.3.0 parity release, a proposed
+  date). The owner's rule (chat, 2026-12-18): the release that reaches parity with today's pages is 0.3.0.
 - **/tmp on this PC** filled up (tmpfs, 16 GB) with old test servers' data folders (`/tmp/tmp*` with `encore.db`, and
   the borrowed-tracks fixtures): tv_addons_test's borrowed tracks then fail with "Less than 0 GB free" (it wants 2 GB
   free). Removed those older than six hours on 2026-12-18.

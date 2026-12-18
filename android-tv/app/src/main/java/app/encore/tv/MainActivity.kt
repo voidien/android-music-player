@@ -138,6 +138,7 @@ class MainActivity : Activity() {
         captions = CaptionLook(this, video)
         cover = LoadingCover(this, video)
         upNext = UpNextCard(this, video)
+        nearby = NearbyCard(this, video)
         note = VideoNote(this, video)
         Sound.onChange = { if (::style.isInitialized) style.drawButtons() }
         captions.set(Prefs.captionStyle(this).takeIf { it.isNotEmpty() }?.let { runCatching { JSONObject(it) }.getOrNull() })
@@ -350,6 +351,9 @@ class MainActivity : Activity() {
     lateinit var captions: CaptionLook
     lateinit var cover: LoadingCover
     lateinit var upNext: UpNextCard
+    lateinit var nearby: NearbyCard
+    /** The page has a TV's remote open (a phone): the volume keys go to that TV (dispatchKeyEvent). */
+    @Volatile var remoteVolume = false
     private var note: VideoNote? = null
 
     /** One of the page's notes: over the video while the video fills the screen and the page is hidden (not in the
@@ -371,13 +375,18 @@ class MainActivity : Activity() {
 
     /** The player's Sleep timer list; the page sets it (and the phone sees it). */
     fun sleepMenu() {
-        val choices = listOf("off" to "Off", "end" to "At the end of this episode or video", "15" to "15 minutes", "30" to "30 minutes",
+        // (a video with chapters: the end of the one playing too, the owner's n1; the page counts it as a time)
+        val chapterMs = seek.chapterLeftMs()
+        val choices = listOfNotNull("off" to "Off", "end" to "At the end of this episode or video",
+            if (chapterMs > 0) "chapter" to "At the end of this chapter" else null, "15" to "15 minutes", "30" to "30 minutes",
             "60" to "1 hour", "90" to "1 hour 30 minutes")
         val cur = sleepState?.let { if (it.optString("mode") == "end") "end" else null }
         val d = MaterialAlertDialogBuilder(this)
             .setTitle(sleepLabel() + "\nThe sound fades out, the video pauses and the screen goes black. Any button brings it back.")
             .setItems(choices.map { (k, name) -> if (k == cur || (k == "off" && sleepState == null)) "$name  ✓" else name }.toTypedArray()) { _, which ->
-                toPage(JSONObject().put("type", "sleep").put("value", choices[which].first))
+                toPage(JSONObject().put("type", "sleep").put("value", choices[which].first).also {
+                    if (choices[which].first == "chapter") it.put("leftMs", seek.chapterLeftMs())
+                })
             }
             .show()
         d.listView?.requestFocus()
@@ -497,6 +506,15 @@ class MainActivity : Activity() {
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.action == KeyEvent.ACTION_DOWN) lastInput = android.os.SystemClock.elapsedRealtime()
+        // a phone with the remote of a TV open (the page says so: Bridge.remoteVolumeKeys): its volume keys are the TV's
+        // (the owner's n1, 2026-12-18); the page sends the TV a step for each press, held ones too
+        if (remoteVolume && !isTV && (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP || event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN)) {
+            if (event.action == KeyEvent.ACTION_DOWN)
+                toPage(JSONObject().put("type", "volumekey").put("by", if (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP) 1 else -1)
+                    .put("repeat", event.repeatCount))
+            return true
+        }
+        if (nearby.onKey(event)) return true   // (Live TV's channels either side, after CH+ or CH−)
         // browsing the page: the keys are the page's. If something took the focus off it (the player's controls can,
         // when a pause brings them up), give it back, or the arrows move nothing and only Back works
         if (isTV && !videoShown && !overlayShown && !appLock.covering()) web?.let { w -> if (w.isShown && currentFocus !== w) w.requestFocus() }
@@ -1021,6 +1039,20 @@ class MainActivity : Activity() {
         }
     }
 
+    /** The phone remote's mic in its Type box (the owner's n1, 2026-12-18): Android's speech prompt, as voiceSearch,
+     *  and the words go back to the page ({type: "heard", text}) to type on the TV; nothing when it's cancelled. */
+    fun listen(prompt: String) {
+        val i = android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            .putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, prompt.take(80).ifBlank { "Say what to type" })
+        try {
+            @Suppress("DEPRECATION")
+            startActivityForResult(i, LISTEN)
+        } catch (e: android.content.ActivityNotFoundException) {
+            Toast.makeText(this, "Speech isn't available on this device", Toast.LENGTH_LONG).show()
+        }
+    }
+
     override fun onSearchRequested(): Boolean {
         voiceSearch()
         return true
@@ -1030,6 +1062,11 @@ class MainActivity : Activity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (appLock.onResult(requestCode, resultCode)) return
+        if (requestCode == LISTEN) {
+            val heard = if (resultCode == RESULT_OK) data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.trim() else null
+            if (!heard.isNullOrEmpty()) toPage(JSONObject().put("type", "heard").put("text", heard.take(300)))
+            return
+        }
         if (requestCode != VOICE || resultCode != RESULT_OK) return
         val text = data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.trim()
         if (!text.isNullOrEmpty()) searchFor(text)
@@ -1056,6 +1093,7 @@ class MainActivity : Activity() {
 
     private companion object {
         const val VOICE = 7
+        const val LISTEN = 8
         const val NOTIFY_PERMISSION = 1
         const val STORAGE_PERMISSION = 3
     }
@@ -1248,6 +1286,7 @@ class MainActivity : Activity() {
 
             override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
                 pageWantsBack = false
+                remoteVolume = false   // (a page that had a remote open is gone: the volume keys are the phone's again)
                 val u = Uri.parse(url ?: "")
                 pageTrusted = u.scheme == origin.scheme && u.authority == origin.authority
             }

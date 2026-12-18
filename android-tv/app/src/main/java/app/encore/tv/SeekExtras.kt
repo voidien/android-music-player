@@ -329,6 +329,16 @@ class SeekExtras(private val activity: Activity, private val view: PlayerView, p
 
     val hasChapters get() = chapters.isNotEmpty()
 
+    /** How long the chapter playing has left, in ms (its end: the next one's start, or the video's end); 0 with no
+     *  chapters (the Sleep timer's "At the end of this chapter", the owner's n1, 2026-12-18). */
+    fun chapterLeftMs(): Long {
+        val p = player() ?: return 0
+        if (chapters.isEmpty()) return 0
+        val now = p.currentPosition
+        val end = chapters.firstOrNull { it.first > now + 1500 }?.first ?: p.duration.takeIf { it > 0 } ?: return 0
+        return (end - now).coerceAtLeast(0)
+    }
+
     /** The chapters, to jump to one (the Chapters button on the player). */
     fun openChapters() { player()?.let { if (chapters.isNotEmpty()) chapterList(it) } }
 

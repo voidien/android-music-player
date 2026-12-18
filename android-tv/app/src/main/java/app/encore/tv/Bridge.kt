@@ -445,6 +445,20 @@ class Bridge(private val activity: MainActivity) {
         am.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, (level.coerceIn(0, 100) * max + 50) / 100, android.media.AudioManager.FLAG_SHOW_UI)
     }
 
+    /** A phone with a TV's remote open (on) or closed: its volume keys change that TV's volume meanwhile, the page
+     *  told of each press as {type: "volumekey", by: 1 | -1} (the owner's n1, 2026-12-18). */
+    @JavascriptInterface
+    fun remoteVolumeKeys(on: Boolean) = ui { activity.remoteVolume = on }
+
+    /** The remote's Type box mic: the phone's speech prompt, the words back as {type: "heard", text}. */
+    @JavascriptInterface
+    fun listen(prompt: String) = ui { activity.listen(prompt) }
+
+    /** Live TV in the app's player: the channels either side of the one playing, with now and next, over the video for
+     *  a few seconds ({rows: [{id, number, name, now, next, here}]}, or "null"); a pick comes back as {type: "nearby", id}. */
+    @JavascriptInterface
+    fun nearby(json: String) = ui { activity.nearby.show(if (json == "null") null else runCatching { JSONObject(json) }.getOrNull()) }
+
     /** Account page → "check for updates". */
     @JavascriptInterface
     fun checkForUpdate() = ui { Updater.check(activity, manual = true) }

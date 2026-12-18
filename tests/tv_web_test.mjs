@@ -3976,8 +3976,8 @@ try {
       {
         const mine = page.locator("[data-ui=theme-preset][data-name=encore]");
         const names = await mine.allInnerTexts();
-        ok(names.map((x) => x.trim()).join() === "Midnight,Ember,Acid Swamp,Psych Violet,Ocean,OLED Black,Sakura Night,Retro CRT",
-          `(0.2.436) the new look's Theme: Encore's eight dark themes are a row of their own (${names.join()})`);
+        ok(names.map((x) => x.trim()).join() === "Midnight,Ember,Acid Swamp,Psych Violet,Ocean,OLED Black,Sakura Night,Retro CRT,Daylight,Paper Mint",
+          `(0.2.436, 0.2.450) the new look's Theme: Encore's eight dark themes and its two light ones are a row of their own (${names.join()})`);
         await mine.filter({ hasText: "Acid Swamp" }).click();
         const swamp = await waitFor(page, () => getComputedStyle(document.documentElement).getPropertyValue("--color-brand-500").trim() === "182 227 58", null, { timeout: 10000 })
           .then(() => colours(), () => colours());
@@ -3998,11 +3998,26 @@ try {
         ok(await waitFor(page, () => fetch("/api/me").then((r) => r.json()).then((d) => /#f0f0f0/i.test(JSON.stringify(d.settings?.tv_web_prefs || {}))), null, { timeout: 15000 }).then(() => true, () => false),
           "(0.2.436) the new look's Theme: …kept on the profile");
         if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + "/oled.png" });
+        // (0.2.450, the owner's n3) Daylight, a light theme: the page is light and its writing dark, white writing left
+        // over from the dark look takes the ink, and what's picked (a chip) is ink with the page's colour on it
+        await mine.filter({ hasText: "Daylight" }).click();
+        const day = await waitFor(page, () => document.documentElement.hasAttribute("data-light"), null, { timeout: 10000 }).then(() => colours(), () => colours());
+        const lightReads = await page.evaluate(() => {
+          const lum = (c) => { const m = c.match(/[\d.]+/g).map(Number); return Math.round((m[0] + m[1] + m[2]) / 3); };
+          const add = (cls, tag = "span") => { const e = document.createElement(tag); e.className = cls; e.textContent = "x"; document.querySelector("main, #root").append(e); return e; };
+          const h = document.querySelector("h1, h2"), w = add("text-white"), chip = add("border-transparent bg-white text-black", "button");
+          const r = { light: document.documentElement.hasAttribute("data-light"), heading: lum(getComputedStyle(h).color), white: lum(getComputedStyle(w).color),
+            chip: lum(getComputedStyle(chip).backgroundColor), chipText: lum(getComputedStyle(chip).color), scheme: getComputedStyle(document.documentElement).colorScheme };
+          w.remove(); chip.remove(); return r; });
+        if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + "/daylight.png" });
+        ok(day.bg === "#f6f4f1" && day.picked === "Daylight" && lightReads.light && lightReads.heading < 90 && lightReads.white < 90 && lightReads.chip < 60 && lightReads.chipText > 200,
+          `(0.2.450) the new look's Theme: Daylight makes a light page with dark writing, white writing left over reads, and a picked chip is ink (the owner's n3) (${JSON.stringify(day)}; ${JSON.stringify(lightReads)})`);
       }
       await page.locator("[data-ui=theme-preset]", { hasText: "Default" }).click();
       const back = await waitFor(page, () => getComputedStyle(document.documentElement).getPropertyValue("--color-brand-500").trim() === "255 77 90", null, { timeout: 10000 })
         .then(() => colours(), () => colours());
-      ok(back.brand === "255 77 90" && back.bg === "#0f0f10" && !back.theme, `the new look's Theme: Default goes back to Encore's own (${JSON.stringify(back)})`);
+      ok(back.brand === "255 77 90" && back.bg === "#0f0f10" && !back.theme && !(await page.evaluate(() => document.documentElement.hasAttribute("data-light"))),
+        `the new look's Theme: Default goes back to Encore's own, dark (${JSON.stringify(back)})`);
       {
         const b = await page.evaluate(() => { const b = document.createElement("button"); b.className = "bg-brand-500 text-white"; document.body.append(b);
           const r = [getComputedStyle(b).color, !!document.querySelector("style[data-ui=theme-bright-accent]")]; b.remove(); return r; });
@@ -4035,7 +4050,46 @@ try {
       await Promise.all([tp.waitForEvent("load", { timeout: 20000 }), sw.click()]);
       await sw.waitFor({ timeout: 30000 });
       ok(await sw.getAttribute("aria-checked") === "false" && await tp.evaluate(() => localStorage.getItem("encore.textOnly")) === null, "(0.2.436) the new look's Text only: …and off again");
+      // (0.2.450, the owner's n3) the Compact list layout, this device's switch beside it: a grid of videos (YouTube's
+      // search) as rows, a small picture with the title beside it; off, cards again
+      const cl = tp.locator("[data-ui=settings-card][data-name=encore-compact-list] [role=switch]");
+      const clOff = await cl.getAttribute("aria-checked", { timeout: 15000 }).catch(() => "");
+      await cl.click({ timeout: 10000 }).catch(() => {});
+      const clKept = await waitFor(tp, () => localStorage.getItem("encore.compactList") === "true" && document.documentElement.hasAttribute("data-compact"), null, { timeout: 10000 }).then(() => true, () => false);
+      const rowShape = async () => { await tp.goto(BASE + "/next/#/search?in=youtube&q=Test");
+        return waitFor(tp, () => { const c = document.querySelector("[data-ui=card-grid][data-shape=wide] [data-ui=poster-card]"); if (!c) return false;
+          const pic = c.querySelector("[data-ui=poster-card-image]").getBoundingClientRect(), text = c.querySelector("[data-ui=poster-card-text]")?.getBoundingClientRect();
+          return { grid: getComputedStyle(c).display, pic: Math.round(pic.width), beside: !!text && text.left >= pic.right && text.top < pic.bottom }; }, null, { timeout: 30000 }).catch(() => null); };
+      const asRows = await rowShape();
+      if (process.env.SHOTS) await tp.screenshot({ path: process.env.SHOTS + "/compact-list.png" });
+      await tp.goto(BASE + "/next/#/settings?tab=interface");
+      await cl.click({ timeout: 15000 }).catch(() => {});
+      await waitFor(tp, () => localStorage.getItem("encore.compactList") === null, null, { timeout: 10000 }).catch(() => {});
+      const asCards = await rowShape();
+      ok(clOff === "false" && clKept && asRows?.grid === "grid" && asRows.pic <= 180 && asRows.beside && asCards && !asCards.beside && asCards.grid !== "grid",
+        `(0.2.450) the new look's Compact list: switched on in Settings → Interface, YouTube's search is rows (a small picture, the title beside it); off, cards again (the owner's n3) (${clOff}, ${clKept}, ${JSON.stringify(asRows)}, ${JSON.stringify(asCards)})`);
       await tctx.close();
+    }
+    {   // (0.2.450, the owner's n3) a TV's settings as big cards, as today's page's: each setting a card of its own, side
+      // by side, and the one the remote is on lights up
+      const vc = await browser.newContext({ viewport: { width: 960, height: 540 }, userAgent: "Mozilla/5.0 (Linux; Android 12) EncoreTVAndroid/1.0.999", storageState: await ctx.storageState() });
+      await vc.addInitScript(FAKE);
+      await vc.addInitScript(() => { window.EncoreTVAndroid.isTV = () => true; try { localStorage.setItem("encore.newLook", "1"); } catch { /* none */ } });
+      const vp = await vc.newPage();
+      await vp.goto(BASE + "/next/#/settings?tab=playback");
+      const tiles = await waitFor(vp, () => { const items = [...document.querySelectorAll("[data-ui=settings-card-body] > [data-ui=settings-card-item]")].filter((e) => e.offsetParent);
+        if (items.length < 2) return false; const a = items[0].getBoundingClientRect(), b = items[1].getBoundingClientRect();
+        return { n: items.length, side: Math.abs(a.top - b.top) < 2 && b.left >= a.right, h: Math.round(a.height), w: Math.round(a.width) }; }, null, { timeout: 30000 }).catch(() => null);
+      await vp.keyboard.press("Shift");
+      await vp.locator("[data-ui=settings-card-item] [role=switch]:visible").first().focus().catch(() => {});
+      await vp.waitForTimeout(500);   // (the card lights up over 150 ms)
+      const lit = await vp.evaluate(() => { const c = document.activeElement?.closest("[data-ui=settings-card-item]"); if (!c) return "no focus";
+        const other = [...document.querySelectorAll("[data-ui=settings-card-item]")].find((e) => e !== c && e.offsetParent);
+        return getComputedStyle(c).borderTopColor !== getComputedStyle(other).borderTopColor; });
+      if (process.env.SHOTS) await vp.screenshot({ path: process.env.SHOTS + "/tv-settings-cards.png" });
+      ok(tiles?.side && tiles.h >= 100 && lit === true,
+        `(0.2.450) the new look's settings on a TV: each setting is a big card of its own, side by side, and the one the remote is on lights up (the owner's n3) (${JSON.stringify(tiles)}, ${lit})`);
+      await vc.close();
     }
     {   // (0.2.367, the owner: "The remote works on the player not the UI") the new look as a screen in the TV app: a
       // phone's arrows and OK move it while browsing (the page presses them, as a browser's; the app's made-up press
@@ -4688,6 +4742,17 @@ try {
       await sp.evaluate(() => { window.__fake.P.hold = true; window.__encoreTVNative(JSON.stringify({ type: "sleep", value: "end" })); });
       const told = await waitFor(sp, () => window.__fake.log.filter((l) => l[0] === "setSleep").at(-1)?.[1]?.mode === "end" && window.__fake.notes.some((n) => /Sleep timer/.test(n[0])), null, { timeout: 10000 }).catch(() => false);
       ok(!!id && told, `the new look through the TV app's player: its Sleep timer list sets the timer, the app's told, and says so over the video (${JSON.stringify(await sp.evaluate(() => [window.__fake.log.filter((l) => /sleep/i.test(l[0])), window.__fake.notes]))})`);
+      {   // (0.2.449, the owner's n1) the app's Sleep timer → At the end of this chapter (the app's player knows how long
+        // the chapter has left, and says so): the page sets it by that, and tells the app when it ends
+        const asked = Date.now();
+        await sp.evaluate(() => window.__encoreTVNative(JSON.stringify({ type: "sleep", value: "chapter", leftMs: 120000 })));
+        const set = await waitFor(sp, () => { const s = window.__fake.log.filter((l) => l[0] === "setSleep").at(-1)?.[1]; return s?.mode === "time" ? s : false; }, null, { timeout: 10000 })
+          .catch(() => sp.evaluate(() => window.__fake.log.filter((l) => l[0] === "setSleep").at(-1)?.[1]));
+        ok(set?.mode === "time" && Math.abs(set.until - asked - 120000) < 5000,
+          `(0.2.449) the new look through the TV app's player: its Sleep timer's At the end of this chapter sets the timer to the chapter's end (the owner's n1) (${JSON.stringify(set)})`);
+        await sp.evaluate(() => window.__encoreTVNative(JSON.stringify({ type: "sleep", value: "end" })));
+        await waitFor(sp, () => window.__fake.log.filter((l) => l[0] === "setSleep").at(-1)?.[1]?.mode === "end", null, { timeout: 10000 }).catch(() => {});
+      }
       // (near the end: 20 s left of a 5-minute episode)
       await sp.evaluate(() => { const P = window.__fake.P; P.dur = 300; P.pos = 280; P.hold = false; });
       const fade = await waitFor(sp, () => window.__fake.log.find((l) => l[0] === "sleepNow")?.[1], null, { timeout: 10000 }).catch(() => null);
@@ -4697,6 +4762,49 @@ try {
         "the new look through the TV app's player: once the app's faded out, the timer's off (the app told)");
       await sctx.close();
       await noError("the sleep timer through the TV app's player");
+    }
+    {   // (0.2.449, the owner's n1) the new look's remote in the phone app: the phone's volume keys turn the TV's volume while
+      // the remote is open (and go back to the phone's when it closes), and the Type box has a mic: what's heard is typed
+      const tc = await browser.newContext({ viewport: { width: 960, height: 540 }, storageState: await ctx.storageState() });
+      await tc.addInitScript(FAKE);
+      await tc.addInitScript(() => { try { localStorage.setItem("tv.screenId", JSON.stringify("remotetesttv0449")); } catch { /* fine */ }
+        window.__isTV = true; const b = window.EncoreTVAndroid; b.isTV = () => true; b.deviceName = () => "Keys test TV";
+        b.volume = () => 30; b.setVolume = (l) => window.__fake.log.push(["volume", l]); });
+      const tv = await tc.newPage();
+      await tv.goto(BASE + "/#/watch/vvvvvvvvvv1");
+      await tv.waitForFunction(() => window.__fake.log.some((l) => l[0] === "play" && l[1].id === "vvvvvvvvvv1"), null, { timeout: 15000 }).catch(() => {});
+      await tv.evaluate(() => { window.__fake.P.hold = true; });
+      const pc = await browser.newContext({ viewport: { width: 412, height: 900 }, storageState: await ctx.storageState() });
+      await pc.addInitScript(() => { window.__keys = []; window.EncoreTVAndroid = { isTV: () => false,
+        remoteVolumeKeys: (on) => window.__keys.push(["volumeKeys", on]), listen: (p) => window.__keys.push(["listen", p]) }; });
+      const ph = await pc.newPage();
+      await ph.goto(BASE + "/next/#/");
+      // (a phone's Cast to a screen is in You's menu, the bottom bar's last)
+      await ph.locator("[data-name=account]:visible").last().click({ timeout: 20000 }).catch(() => {});
+      await ph.locator("[data-name=screens]:not([data-ui=dialog]):visible").first().click({ timeout: 20000 }).catch(() => {});
+      const mine = ph.locator('[data-ui=screens] [data-ui=screen]:has-text("Keys test TV")');
+      await mine.waitFor({ timeout: 15000 }).catch(() => {});
+      await mine.click().catch(() => {});
+      const remote = ph.locator("[data-ui=screen-remote]");
+      await remote.waitFor({ timeout: 10000 }).catch(() => {});
+      const keysOn = await waitFor(ph, () => window.__keys.some((k) => k[0] === "volumeKeys" && k[1] === true), null, { timeout: 10000 }).then(() => true, () => false);
+      await ph.evaluate(() => window.__encoreTVNative(JSON.stringify({ type: "volumekey", by: 1 })));
+      const louder = await tv.waitForFunction(() => window.__fake.log.some((l) => l[0] === "volume" && l[1] === 35), null, { timeout: 10000 }).then(() => true, () => false);
+      ok(keysOn && louder, `(0.2.449) the new look's remote in the phone app: the phone's volume keys turn the TV's volume, 5 a press (the owner's n1) (${keysOn}, ${louder}, ${JSON.stringify(await tv.evaluate(() => window.__fake.log.filter((l) => l[0] === "volume")))})`);
+      const mic = remote.locator("[data-name=remote-mic]");
+      const hasMic = await mic.isVisible({ timeout: 5000 }).catch(() => false);
+      await mic.click({ timeout: 5000 }).catch(() => {});
+      const asked = await waitFor(ph, () => window.__keys.find((k) => k[0] === "listen")?.[1], null, { timeout: 5000 }).catch(() => "");
+      await ph.evaluate(() => window.__encoreTVNative(JSON.stringify({ type: "heard", text: "cats" })));
+      const typed = await ph.waitForFunction(() => document.querySelector("[data-ui=remote-type] input")?.value === "cats", null, { timeout: 5000 }).then(() => true, () => false);
+      ok(hasMic && /Keys test TV/.test(asked) && typed,
+        `(0.2.449) the new look's remote in the phone app: the Type box's mic asks the app to listen, and what's heard is typed (the owner's n1) (${hasMic}, "${asked}", ${typed})`);
+      await ph.keyboard.press("Escape");
+      await remote.waitFor({ state: "detached", timeout: 10000 }).catch(() => {});
+      const keysOff = await waitFor(ph, () => window.__keys.some((k) => k[0] === "volumeKeys" && k[1] === false), null, { timeout: 10000 }).then(() => true, () => false);
+      ok(keysOff, "(0.2.449) the new look's remote in the phone app: closed, the volume keys are the phone's again");
+      await ph.evaluate(() => fetch("/api/tv/screens/cast", { method: "DELETE" })).catch(() => {});
+      await pc.close(); await tc.close();
     }
     {   // (0.2.375, the owner's a5 on the gaps page, "build both") the new look's Versions list: a version with no English
       // sound has Add English audio (from the one Encore picks) and Pick which version's English… (each as its text
@@ -6205,38 +6313,52 @@ try {
       if (wasList) await post(tp, "/api/tv/addon/library", { kind: "series", id: "tt0000002", remove: true });
       if (wasFollow) await post(tp, "/api/tv/addon/follow", { id: "tt0000002", name: "Test Show", on: false });
       if (wasList || wasFollow) await tp.reload();
-      const act = (name) => tp.locator(`main [data-ui=item-action][data-name=${name}]`).first();
+      // (0.2.450, the owner's n3: on a computer, and a TV, they are in a More button of their own in the row)
+      const more = () => tp.locator("main [data-ui=item-action][data-name=title-more]").first();
+      const menu = (name) => tp.locator(`[data-ui=title-more-menu] [data-name=${name}], [role=menu] [data-name=${name}]`).first();
       // (the page asks for the title again after a change, and an open menu closes with that: open it again)
       const pick = async (name) => {
         for (let i = 0; i < 4; i++) {
-          if (!(await tp.locator(`[data-name=${name}]`).count())) await act("your-list").click({ timeout: 10000 }).catch(() => {});
-          if (await tp.locator(`[data-name=${name}]`).first().click({ timeout: 3000 }).then(() => true, () => false)) return;
+          if (!(await menu(name).count())) {
+            await tp.keyboard.press("Escape").catch(() => {});
+            await more().click({ timeout: 10000 }).catch(() => {});
+          }
+          if (await menu(name).click({ timeout: 3000 }).then(() => true, () => false)) return true;
         }
+        return false;
       };
-      await act("your-list").click({ timeout: 20000 }).catch(() => {});
+      // (the row as drawn: in the full run it was read before the page had drawn it)
+      await more().waitFor({ timeout: 20000 }).catch(() => {});
+      const rowNames = await tp.evaluate(() => [...document.querySelectorAll("main [data-ui=item-action]")].map((b) => b.getAttribute("data-name")).join());
+      await pick("your-list");
       const added = await until(() => listed(tp), "want");
-      await tp.waitForSelector("main [data-ui=item-action][data-name=your-list][data-status=want]", { timeout: 10000 }).catch(() => {});
       await pick("list-watching");
       const moved = await until(() => listed(tp), "watching");
-      await tp.waitForSelector("main [data-ui=item-action][data-name=your-list][data-status=watching]", { timeout: 10000 }).catch(() => {});
       await pick("list-remove");
       const off = await until(() => listed(tp), null);
-      ok(added === "want" && moved === "watching" && off === null,
-        `(0.2.423) the new look, a show's page: Your list adds it as Want to watch, and its menu moves it along or takes it off (${added}, ${moved}, ${off})`);
-      await act("remind").click({ timeout: 15000 }).catch(() => {});
+      ok(added === "want" && moved === "watching" && off === null && /title-more/.test(rowNames) && !/(^|,)(your-list|follow|remind)(,|$)/.test(rowNames),
+        `(0.2.450) the new look, a show's page on a computer: one More button in the row (the owner's n3); its Your list adds it as Want to watch, then moves it along or takes it off (${rowNames}; ${added}, ${moved}, ${off})`);
+      await pick("remind");
       const set = await until(() => reminded(tp), true);
-      await tp.waitForSelector("main [data-ui=item-action][data-name=remind][data-active]", { timeout: 10000 }).catch(() => {});
-      await act("remind").click({ timeout: 10000 }).catch(() => {});
+      await pick("remind");
       const unset = await until(() => reminded(tp), false);
       ok(set === true && unset === false, `(0.2.423) the new look, a show's page: Remind me sets a reminder for its next episode not out yet, and takes it off (${set}, ${unset})`);
-      await act("follow").click({ timeout: 15000 }).catch(() => {});
+      await pick("follow");
       const on = await until(() => follows(tp), true);
-      const noRemind = await tp.waitForSelector("main [data-ui=item-action][data-name=remind]", { state: "detached", timeout: 10000 }).then(() => true, () => false);
-      await tp.waitForSelector("main [data-ui=item-action][data-name=follow][data-active]", { timeout: 10000 }).catch(() => {});
-      await act("follow").click({ timeout: 10000 }).catch(() => {});
+      // (the menu, opened again, once the page has the change: Stop following, and no Remind me; in the full run the
+      // first look after the change could still be the old one, so it looks again for a few seconds)
+      let noRemind = false;
+      for (let i = 0; i < 10 && !noRemind; i++) {
+        await tp.keyboard.press("Escape").catch(() => {});
+        if (i) await tp.waitForTimeout(1000);
+        await more().click({ timeout: 10000 }).catch(() => {});
+        noRemind = await menu("follow").waitFor({ timeout: 5000 }).then(async () => !!(await menu("follow").getAttribute("data-active")) && !(await menu("remind").count()), () => false);
+      }
+      await pick("follow");
       const offAgain = await until(() => follows(tp), false);
       ok(on === true && noRemind && offAgain === false && !tErrs.length,
         `(0.2.423) the new look, a show's page: Follow follows it (no Remind me then: following tells you), and Stop following (${on}, ${noRemind}, ${offAgain}, ${tErrs.join(" | ")})`);
+      await tp.keyboard.press("Escape").catch(() => {});
       if (wasList) await post(tp, "/api/tv/addon/library", { kind: "series", id: "tt0000002", name: "Test Show", status: wasList });
       if (wasFollow) await post(tp, "/api/tv/addon/follow", { id: "tt0000002", name: "Test Show", on: true });
       await tctx.close();
@@ -6416,6 +6538,22 @@ try {
         const listed = await pk.locator("[data-name=remove]").waitFor({ timeout: 15000 }).then(() => true, () => false);
         const held = (await cdp.send("WebAuthn.getCredentials", { authenticatorId })).credentials.length;
         const pkSaid = (await pk.innerText().catch(() => "")).replace(/\s+/g, " ");
+        // (0.2.450, the owner's n3) Lock this site on this device: turning it on unlocks once with the passkey; then
+        // the page opens covered until Unlock; turned off, it opens as before (the same key as today's page's)
+        const lockSwitch = pk.getByRole("switch");
+        await lockSwitch.click({ timeout: 10000 }).catch(() => {});
+        const lockOn = await waitFor(pp, () => localStorage.getItem("encore.siteLock") === "1", null, { timeout: 15000 }).then(() => true, () => false);
+        await pp.reload();
+        const covered = await pp.locator("[data-ui=site-lock]").waitFor({ timeout: 20000 }).then(() => true, () => false);
+        await pp.locator("[data-ui=site-lock] [data-name=site-unlock]").click({ timeout: 10000 }).catch(() => {});
+        const unlocked = await pp.locator("[data-ui=site-lock]").waitFor({ state: "detached", timeout: 15000 }).then(() => true, () => false);
+        await pk.getByRole("switch").click({ timeout: 10000 }).catch(() => {});
+        const lockOff = await waitFor(pp, () => localStorage.getItem("encore.siteLock") === null, null, { timeout: 10000 }).then(() => true, () => false);
+        await pp.reload();
+        await pk.waitFor({ timeout: 20000 }).catch(() => {});
+        const open = !(await pp.locator("[data-ui=site-lock]").count());
+        ok(lockOn && covered && unlocked && lockOff && open,
+          `(0.2.450) the new look's Account: Lock this site on this device covers the page when it opens until it's unlocked with the passkey, and turns off (the owner's n3) (${lockOn}, ${covered}, ${unlocked}, ${lockOff}, ${open})`);
         await pk.locator("[data-name=remove]").click({ timeout: 10000 }).catch(() => {});
         const gone = await pk.getByText("No passkeys yet.").waitFor({ timeout: 15000 }).then(() => true, () => false);
         await pctx.close();
@@ -7539,6 +7677,65 @@ try {
       }
       await page.evaluate(() => { for (const v of document.querySelectorAll("video")) v.pause(); });
       await page.goto("about:blank");
+    }
+    {   // (0.2.449, the owner's n1) a channel on the TV app's own player, in the new look: the app's CH+ changes channel in
+      // CH+'s order, then the app draws the nearby channels (its card) and OK there plays one; its More has Record what's
+      // on now and What's on nearby, which the page answers
+      const lc = await browser.newContext({ viewport: { width: 1280, height: 720 }, storageState: await ctx.storageState() });
+      await lc.addInitScript(FAKE);
+      await lc.addInitScript(() => {
+        window.EncoreTVAndroid.isTV = () => true;
+        window.EncoreTVAndroid.nearby = (j) => window.__fake.log.push(["nearby", j === "null" ? null : JSON.parse(j)]);
+        localStorage.setItem("encore.newLook", "1"); localStorage.setItem("encore.next.appPlayer", "1");
+      });
+      const lp = await lc.newPage();
+      await lp.goto(BASE + "/next/");
+      const ch = await lp.evaluate(() => fetch("/api/tv/livetv").then((r) => r.json()));
+      const start = ch.channels.find((c) => c.name === "Kids Fun")?.id;
+      const plays = () => lp.evaluate(() => window.__fake.log.filter((l) => l[0] === "play").map((l) => l[1].id));
+      const playedId = (re) => waitFor(lp, (src) => window.__fake.log.filter((l) => l[0] === "play").map((l) => l[1].id).reverse().find((id) => new RegExp(src).test(id)), re.source, { timeout: 30000 }).catch(() => null);
+      await lp.goto(BASE + "/next/#/play/" + encodeURIComponent("channel:" + start));
+      const first = await playedId(/channel/);
+      await lp.evaluate(() => { window.__fake.P.hold = true; });
+      const meta = await waitFor(lp, () => { const m = window.__fake.metas.at(-1); return m && m.live && m.nearby && m.record ? m : false; }, null, { timeout: 15000 })
+        .catch(() => lp.evaluate(() => window.__fake.metas.at(-1)));
+      ok(!!first && meta?.nearby === true && meta?.record === "Record what's on now",
+        `(0.2.449) the new look through the TV app's player: a channel's More has Record what's on now and What's on nearby (the owner's n1) (${first}, ${JSON.stringify(meta)})`);
+      // the app's CH+: the next channel plays, and the app's nearby card shows the channels around it
+      const before = (await plays()).length;
+      await lp.evaluate(() => window.__encoreTVNative(JSON.stringify({ type: "command", name: "next" })));
+      await waitFor(lp, (n) => window.__fake.log.filter((l) => l[0] === "play").length > n, before, { timeout: 15000 }).catch(() => {});
+      const landed = (await plays()).at(-1);
+      await lp.evaluate(() => { window.__fake.P.hold = true; });
+      const card = await waitFor(lp, () => { const c = window.__fake.log.filter((l) => l[0] === "nearby").at(-1)?.[1]; return c && c.rows.some((r) => r.now) ? c : false; }, null, { timeout: 15000 })
+        .catch(() => lp.evaluate(() => window.__fake.log.filter((l) => l[0] === "nearby").at(-1)?.[1] || null));
+      const here = card?.rows?.filter((r) => r.here) || [];
+      ok(!!landed && landed !== first && card?.rows?.length >= 3 && here.length === 1 && landed.includes(here[0].id.split(":").pop()) && card.seconds >= 3
+        && card.rows.some((r) => r.id.includes(start)),
+        `(0.2.449) the new look through the TV app's player: CH+ changes channel, then the app's card shows the channels around it, with what's on (the owner's n1) (${first} → ${landed}, ${JSON.stringify(card)})`);
+      // OK on the card's row for the first channel plays it
+      const back = card?.rows?.find((r) => r.id.includes(start))?.id;
+      await lp.evaluate((id) => window.__encoreTVNative(JSON.stringify({ type: "nearby", id })), back || "");
+      const again = await waitFor(lp, (want) => window.__fake.log.filter((l) => l[0] === "play").at(-1)?.[1].id.includes(want), start, { timeout: 30000 }).then(() => true, () => false);
+      const nowAt = (await plays()).at(-1);
+      ok(!!back && !!again && nowAt.includes(start), `(0.2.449) the new look through the TV app's player: a channel picked on the app's nearby card plays (the owner's n1) (${back}, ${nowAt})`);
+      await lp.evaluate(() => { window.__fake.P.hold = true; });
+      // More → What's on nearby shows the card again; More → Record what's on now records it
+      const cards = await lp.evaluate(() => window.__fake.log.filter((l) => l[0] === "nearby").length);
+      await sleep(1500);
+      await lp.evaluate(() => window.__encoreTVNative(JSON.stringify({ type: "command", name: "action", what: "nearby" })));
+      const shownAgain = await waitFor(lp, (n) => window.__fake.log.filter((l) => l[0] === "nearby").length > n, cards, { timeout: 10000 }).then(() => true, () => false);
+      const recs = () => lp.evaluate(() => fetch("/api/tv/livetv/recordings").then((r) => r.json()).then((d) => d.items || []));
+      const hadRecs = await recs(), had = hadRecs.length, hadKeys = new Set(hadRecs.map((r) => r.channel + "@" + r.start));
+      await lp.evaluate(() => window.__encoreTVNative(JSON.stringify({ type: "command", name: "action", what: "record" })));
+      const recorded = await waitFor(lp, (n) => fetch("/api/tv/livetv/recordings").then((r) => r.json()).then((d) => (d.items || []).length > n), had, { timeout: 10000 }).then(() => true, () => false);
+      const said = await waitFor(lp, () => window.__fake.notes.some((n) => /Recordings/.test(n[0])), null, { timeout: 5000 }).then(() => true, () => false);
+      const relabel = await waitFor(lp, () => window.__fake.metas.at(-1)?.record === "Recording…", null, { timeout: 20000 }).then(() => true, () => false);
+      ok(shownAgain && recorded && said && relabel,
+        `(0.2.449) the new look through the TV app's player: More's What's on nearby shows the card, and Record what's on now records it, says so, and then says Recording… (the owner's n1) (${shownAgain}, ${recorded}, ${said}, ${relabel})`);
+      for (const r of (await recs()).filter((r) => !hadKeys.has(r.channel + "@" + r.start))) await lp.evaluate((r) => fetch("/api/tv/livetv/record", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ channel: r.channel, start: r.start, remove: true }) }), r);
+      await lc.close();
     }
     await page.goto(BASE + "/#/");
     page.off("pageerror", onErr);
