@@ -62,6 +62,16 @@ The last three were the owner's to answer; all answered on the stretch-8 page (2
 8. **On the onn box first:** one full pass as the test profile with the new look at `/`, before the release.
 9. Unaffected: the Roku (it polls the screens API) and the music app (its own site).
 
+**Prepared (solo 9, 2026-12-19, branch `roadie/switch`, fork branch `encore-switch`; not released):** B1 (the server:
+`/`, `/index.html` and an address with no file serve the new look; `/classic/` today's page), B2 (the new look's
+`todaysLinkAtStart`: today's `#/account`, `#/watch/…`, `#/title/…`, today's `#/play/<key>` and `#/next/…` go on to its
+own pages, as it starts and as a new hash while it's up), B3 (the worker leaves page loads alone), B4 (today's Account:
+"Open it" in place of Try it / Turn off; the new look's Switch back gone, "Play in the app's player" on unless turned
+off, kept as "0"), B5 (`toTodays`, Today's page, an alert it has no page for, the PIN lock's fallback: `/classic/`),
+B6 (`NewLook.open` stays put at `/classic/`), B7 in part (tv_smoke_test's switch checks; tv_web_test's today's-page
+blocks at `/classic/`, the Try it blocks rewritten; not yet run). Left: one GitHub Checks run on it and what it finds
+still expecting today's page at `/`; B8 the box pass.
+
 About one stretch. **The switch: at the end of December** (the owner, solo-9 briefing), its own release after
 0.3.0 (w5). A candidate may be prepared before then, but it isn't released until that date.
 
