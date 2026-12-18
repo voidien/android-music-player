@@ -1,5 +1,27 @@
 [
  {
+  "version": "0.2.427",
+  "date": "2026-12-18",
+  "title": "In the new look, your list and reminders on a title's page, filter chips in Versions, fuller cards, search and Discover, and Live TV's Guide on a phone",
+  "notes": [
+   "A movie's or a show's page has Your list (add it, move it to Watching or Watched, take it off), and a show's has Follow and Remind me for its next episode; on a phone they're in More",
+   "The Versions list has chips for Resolution, HDR, Source and Size, each with a count, remembered on the device",
+   "Each version says when it's pinned, on Real-Debrid or how far along, and when English audio was added",
+   "A show you're partway through says its next episode on its card in a search, and a title from your Trakt watchlist says \"from Trakt\" on Your list",
+   "A person's page has their department and a Known for row",
+   "A search says when some of your addon's searches didn't answer in time, with Try again",
+   "Near the end of a show's last episode out, a More like this card opens the show's page (in the TV app's player too)",
+   "Discover has one line saying what's shown, such as \"Popular · movies: Drama · 1990–2009 · in Korean\"",
+   "In Discover's Years, a second decade joins the first into a range; Any clears it",
+   "On a computer, the card under the mouse has a ⋮ that opens its menu",
+   "On a computer, Ctrl-click or middle-click an episode to play it in a new tab",
+   "On a phone, Live TV has a Guide: each channel's programmes in a row from what's on now; swipe along for later, pick a day at the top",
+   "Tap a programme there for its menu: Watch, From the start, Remind me, Record, Record the series, and the channel as a favourite",
+   "In the wide Guide, holding (or right-clicking) a programme opens that same menu; a channel's name still opens the channel's",
+   "In Discover, a later programme's card opens the menu instead of setting a reminder straight away"
+  ]
+ },
+ {
   "version": "0.2.422",
   "date": "2026-12-17",
   "title": "In the new look, casting stays with you on every page, what you open plays on your TV, screens are set up in Settings, and more shows while a movie or an episode plays",
@@ -391,15 +413,6 @@
    "Anime → Seasons in the new look: by season, format, genre and sort",
    "YouTube's For you in Discover, with Refresh, why each was picked, and Hidden; See all on Home's For you row",
    "Your addons buttons open Settings → Movies & shows in the new look"
-  ]
- },
- {
-  "version": "0.2.337",
-  "date": "2026-12-15",
-  "title": "The new look has Hidden from For you and Live recording",
-  "notes": [
-   "Hidden from For you, with Show again",
-   "Live recording for admins: channels, recording now, recordings, Check now"
   ]
  }
 ]

@@ -834,7 +834,55 @@
   versions… opens the picker over the panel; the panel closes when the item or version changes. Wrong episode? and
   Caption style… close the panel the app's overlay opened and show in its place. Checks: tv_web_test "(0.2.422"
   (after the TV app's More and CC block). Not checked on the box.
-- **Next, m2:** Your list, Follow and Remind me in a title page's More (they are only in a card's menu now).
+- **0.2.423 candidate (the audit's m2; fork `encore-tv-ui-423`):** Your list, Follow and Remind me on a movie's or
+  a show's own page (`app/item/_components/encore-title-actions.tsx`, drawn by `SecondaryActions`): Your list adds it
+  as Want to watch, and once on it opens a small menu (move it, take it off); Follow on a show; Remind me for a
+  show's next episode not out yet (`useNextAiring`, which the header's "airs in…" line uses too), only while you
+  don't follow it (as today's: following tells you anyway). On a phone they are in the page's More (not in `QUICK`);
+  on a TV and a computer in the row of buttons, which has no More there (default taken, in solo-questions). The page
+  asks for the title again after a change, and an open menu closes with that once. Checks: tv_web_test "(0.2.423"
+  (after the Shows you follow block).
+- **0.2.424 candidate (the audit's m4, its first two ticks; fork `encore-tv-ui-424`):** the Versions list
+  (`features/versions/version-chips.tsx`, used by `version-list.tsx`): today's `VF` chips, Resolution, HDR, Source
+  and Size with counts (`useVersionChips`: several in a row are any of them, rows together all; a chip's number is
+  what it adds to the other rows' picks; a pinned version stays; nothing matching shows them all and says so),
+  remembered on this device (localStorage `encore.verFilter`, the new look's own key: today's is per profile), and
+  each row's marks (`versionMarks`, `data-ui="version-marks"`: Pinned, On Real-Debrid or its %, English audio added
+  or its %). m1's `data-ui` is `playing-version` now (the list already had `version-playing` for its Playing mark).
+  Checks: tv_web_test "(0.2.424".
+- **0.2.425 candidate (the rest of the audit's m4 but two parts; fork `encore-tv-ui-425`):** card notes through
+  `Taglines[1]` (`noted` in lib/encore/router.ts, shown by `itemNote`): "Next: S2 E3" (the server's `next` on a
+  search's cards), a person's part (`why`), "from Trakt" on Your list (Discover's list and Home's row); a person's
+  page's `Department` and Known for row (`personExtras`, row `data-row="person-known-for"`); search's `SearchMissed`
+  (`data-ui="search-missed"`, button `search-again`); after a show's last episode out, `data-ui="last-episode-card"`
+  in next-episode.tsx (More like this → the show's page, Close), the app's own card through `appUpNext` with
+  `button`/`dismiss` (the app's `UpNextCard.kt` already reads both), shown only once `useUpNext` says `known`.
+  Checks: tv_web_test "(0.2.425" (six).
+- **0.2.426 candidate (the last of the audit's m4; fork `encore-tv-ui-426`):** Discover's one-line summary
+  (`data-ui="tmdb-summary"`, today's `summary()`) and decades joining into a range (`pickDecade` in
+  features/discover/tmdb-discover.tsx: a later decade reaches forward, an earlier one back, one inside is that decade
+  alone, Any clears; Years is still a Select, so the range shows as its own entry); on a computer (a mouse that
+  hovers, not a TV) a ⋮ on the card under the mouse (`CardMore` in components/media/item-menu.tsx: one button for the
+  page, it sends the card a `contextmenu`; cards' wrappers are marked `data-item-menu`) and Ctrl/⌘-click or a middle
+  click on an episode plays it in a new tab (`newTab` in components/media/episodes.tsx; other cards are links
+  already). Checks: tv_web_test "(0.2.426" (four; the Any one reads the address, since that answer is kept).
+- **0.2.427 candidate (the audit's l1 and l3's first tick and "holding a programme"; fork `encore-tv-ui-427`):** Live
+  TV in the new look: a phone's Guide (`PhoneGuide`, app/live-tv/_components/phone-guide.tsx: each channel a row of
+  its programmes from what's on now, today being the next 24 hours so it runs past midnight, another day that day;
+  rows near the screen only; the Guide pill shows on a phone now, which still opens on Channels) and a programme's
+  own menu (`ProgrammeSheet`, a Modal `data-name="live-programme"` around `ProgrammeDetails` plus `live-favourite`),
+  from a tap in the phone Guide, a hold/right-click on a programme in the wide Guide (`onHold`; a channel's name still
+  opens the channel's menu) and a later programme's card in Discover (`onPick`; it set a reminder at once before).
+  Checks: tv_web_test "(0.2.427" (five; the older Discover reminder check goes through the menu now).
+- **Still to build of Live TV:** l2 (planned/series/failed recordings listed, a Recordings button on Live, a
+  recording's page: Watch that channel now and back to Recordings, a "being recorded" mark in the Guide) and the rest
+  of l3 (Discover: Country, Language, search, Show more past 120, See in the Guide; search finds programmes; Guide
+  Kind and Country chips; a channel playing in a browser: Favourite, Guide, next programme, More in its group, Last
+  channel; CH+/CH− following favourites then every channel by number). Then settings s1, s2, anime n1, the browser
+  player p1, ideas i1, i2.
+- **Batches:** 0.2.418 released (414–418); 0.2.422 released (419–422, run 50230713726). 423–427 are candidates
+  (`../encore-wt-423` … `-427`, branches `roadie/ui-423` … `-427`, release texts `rel/msg4NN.txt`, `rel/line4NN.txt`)
+  going into Checks as one batch.
 - **The briefing (memory `briefing-2026-12-13-solo5`):** first one batch, n5 (the new look built in GitHub's Checks,
   the Omen runs only git) + n4 (TV-size side-by-side pictures) + release.sh's batched-line fix; s1 (SSH to iota, this
   stretch only, read-only: Live now's log); then the gaps between today's page and the new look, YouTube first, found
@@ -1652,6 +1700,11 @@
 - **0.2.422:** (built as 0.2.420) the new look, playing things on the TV from the phone (the audit's c2): keep casting (`screenToPlayOn`, `SendToScreen` on the play route), Play on your TV in the player with its version, Continue here plays at once, the ask when the screen plays something else, the queue and version sent and honoured by a new-look screen.
 - **0.2.422:** (built as 0.2.421) the new look, setting screens up (the audit's c3): Use this device as a screen and its name in Settings → Account (`ThisScreen`), Pair with a TV as its own host (`features/screens/pair-tv.tsx`) reached from the picker and `/pair/<code>`, and today's page sends a pairing QR on to the new look when it's on (`NewLook.link`).
 - **0.2.422:** the new look, while a movie or an episode plays in the app (the audit's m1): the phone's page has the show's link, the version playing and its warning (`VersionPlaying`) and More in season N; a TV's Down opens `AppTitlePanel` (`features/player/app-title-parts.tsx`: Up next, About, Other versions…).
+- **0.2.427:** (built as 0.2.423) the new look, Your list, Follow and Remind me on a title's own page (the audit's m2; `app/item/_components/encore-title-actions.tsx`, in `SecondaryActions`: a phone's More, the row of buttons elsewhere; Remind me is the next unaired episode's, hidden while you follow).
+- **0.2.427:** (built as 0.2.424) the new look's Versions list (the audit's m4): today's Resolution / HDR / Source / Size chips with counts, remembered (`features/versions/version-chips.tsx`, localStorage `encore.verFilter`), and row marks (`versionMarks`: Pinned, Real-Debrid, English audio).
+- **0.2.427:** (built as 0.2.425) the new look, the rest of the audit's m4 but Discover's summary and a computer's extras: card notes (`noted` in lib/encore/router.ts: "Next: S2 E3", a person's part, "from Trakt"), a person's department and Known for (`personExtras`), search's didn't-answer note with Try again (`SearchMissed`), and a More like this card after a show's last episode out (`last-episode-card` in next-episode.tsx; the app's through `appUpNext` with `button`/`dismiss`). Checks: tv_web_test "(0.2.425".
+- **0.2.427:** (built as 0.2.426) the new look, the last of the audit's m4: Discover's one-line summary (`data-ui="tmdb-summary"`) and decades joining into a range (`pickDecade` in features/discover/tmdb-discover.tsx); on a computer a ⋮ on the card under the mouse (`CardMore` in components/media/item-menu.tsx, cards marked `data-item-menu`) and Ctrl/middle-click an episode for a new tab (`newTab` in components/media/episodes.tsx). Checks: tv_web_test "(0.2.426".
+- **0.2.427:** the new look's Live TV (the audit's l1, and l3's programme menu): a phone's Guide (`PhoneGuide` in app/live-tv/_components/phone-guide.tsx: rows of programmes, today = the next 24 hours from now, only rows near the screen drawn) and a programme's own menu (`ProgrammeSheet`, `data-name="live-programme"`: `ProgrammeDetails` plus the channel's heart), opened by a tap there, a hold in the wide Guide (`onHold`) and Discover's later cards (`onPick`). A phone still opens on Channels. Checks: tv_web_test "(0.2.427".
 - **Where it stands (20:05, the end of the stretch):** released 0.2.161 – 0.2.174 (apps 1.0.187 – 1.0.189), each after a
   full local cycle (0.2.174: pytest 174, every suite, 711 page checks). Held: Xtream movies and series (main checkout,
   `roadie/still-watching-and-more`, until the owner has tried the new guide). Not tried on the box: the remote's arrows

@@ -4370,6 +4370,9 @@ try {
       await dp.click("[data-name=tmdb-unseen]");
       ok(await until(() => last().from === "1990" && last().to === "1999" && last().rating === "7" && last().lang === "ko" && last().services === "8" && last().unseen === "1"),
         `the new look's Discover: years, rating, language, My services, Hide what I've watched (${JSON.stringify(last())})`);
+      const said = await dp.evaluate(() => document.querySelector("[data-ui=tmdb-summary]")?.textContent || "");
+      ok(/^Popular · movies: Drama · not Horror · 1990–1999 · 7\+ rating · in Korean · on .+ · not ones you've watched$/.test(said),
+        `(0.2.426) the new look's Discover: one line says what's shown (${said})`);
       ok(await dp.waitForSelector("[data-ui=tmdb-hidden]", { timeout: 10000 }).then((e) => e.textContent()).then((x) => /2 you've watched/.test(x), () => false),
         "the new look's Discover: says how many you've watched were left out");
       const hash = await dp.evaluate(() => location.hash);
@@ -4383,6 +4386,22 @@ try {
         `the new look's Discover: Anime films (genres and language start again) (${JSON.stringify(last())})`);
       await dp.click("[data-name=tmdb-clear]");
       ok(await until(() => last().type === "animemovie" && Object.keys(last()).length <= 2), `the new look's Discover: Clear (${JSON.stringify(last())})`);
+      // (0.2.426, the audit's m4) a second decade joins the first into a range, and Any clears the years
+      const years = async (name) => { await dp.click("[data-ui=tmdb-filter][data-name=years] button"); await dp.click(`[role=option]:has-text("${name}")`); };
+      await years("1990s");
+      await until(() => last().from === "1990" && last().to === "1999");
+      await years("2000s");
+      const joined = await until(() => last().from === "1990" && last().to === "2009");
+      await years("1970s");
+      const back = await until(() => last().from === "1970" && last().to === "2009");
+      const range = await dp.evaluate(() => document.querySelector("[data-ui=tmdb-summary]")?.textContent || "");
+      await years("1980s");
+      const inside = await until(() => last().from === "1980" && last().to === "1989");
+      await years("Any");
+      const none = await dp.waitForFunction(() => !/tfrom=|tto=/.test(location.hash), null, { timeout: 10000 }).then(() => true, () => false);   // (that answer is kept: nothing asked again)
+      const all = await dp.evaluate(() => document.querySelector("[data-ui=tmdb-summary]")?.textContent || "");
+      ok(joined && back && /1970–2009/.test(range) && inside && none && /anime films, everything$/.test(all),
+        `(0.2.426) the new look's Discover: a later decade reaches the years forward, an earlier one back, one inside is that decade alone, Any clears them (${joined}, ${back}, ${range}, ${inside}, ${none}, ${all})`);
       await dctx.unrouteAll({ behavior: "ignoreErrors" });
       await dctx.close();
       await noError("Discover's own filters in the new look");
@@ -4766,7 +4785,7 @@ try {
       const about = await waitFor(mp, () => {
         const p = document.querySelector("[data-ui=tv-panel]");
         return p?.querySelector("[data-ui=tv-panel-body]")?.dataset.tab === "about" && !!p.querySelector("[data-ui=tv-panel-title]")?.innerText
-          && !!p.querySelector("[data-ui=version-playing-name]")?.innerText && !!p.querySelector("[data-name=panel-show]");
+          && !!p.querySelector("[data-ui=playing-version-name]")?.innerText && !!p.querySelector("[data-name=panel-show]");
       }, null, { timeout: 10000 }).catch(() => false);
       await mp.locator("[data-ui=tv-panel] [data-name=panel-versions]").click();
       const vers = await waitFor(mp, () => [...document.querySelectorAll("[data-ui=version-name]")].some((e) => getComputedStyle(e).visibility === "visible")
@@ -4802,8 +4821,8 @@ try {
       await hp.goto(BASE + "/next/#/play/episode:tt0000002:1:2");
       await hp.locator("[data-ui=app-watch]").waitFor({ timeout: 30000 }).catch(() => {});
       const show = await waitFor(hp, () => document.querySelector("[data-ui=app-watch] [data-name=app-watch-show]")?.getAttribute("href") || "", null, { timeout: 15000 }).catch(() => "");
-      const ver = await waitFor(hp, () => document.querySelector("[data-ui=app-watch] [data-ui=version-playing-name]")?.innerText || "", null, { timeout: 15000 }).catch(() => "");
-      const warn = await hp.evaluate(() => document.querySelector("[data-ui=app-watch] [data-ui=version-playing-warning]")?.innerText || "");
+      const ver = await waitFor(hp, () => document.querySelector("[data-ui=app-watch] [data-ui=playing-version-name]")?.innerText || "", null, { timeout: 15000 }).catch(() => "");
+      const warn = await hp.evaluate(() => document.querySelector("[data-ui=app-watch] [data-ui=playing-version-warning]")?.innerText || "");
       ok(/series(:|%3A)tt0000002/.test(show) && !!ver && /may stall on this connection \(25 Mbps\)/.test(warn),
         `(0.2.422) the new look in the app (a phone), an episode playing: the show's name is a link, and the version playing is named with why it may not play well (${show}, ${ver}, ${warn})`);
       const more = await waitFor(hp, () => document.querySelectorAll("[data-ui=app-watch-season] [data-ui=player-episode]").length, null, { timeout: 15000 }).catch(() => 0);
@@ -4814,6 +4833,166 @@ try {
         `(0.2.422) the new look in the app (a phone), an episode playing: More in season 1 lists what's after it, and a tap plays one (${more}, ${head}, ${!!third}, ${hErrs.join(" | ")})`);
       await hctx.unrouteAll({ behavior: "ignoreErrors" });
       await hctx.close();
+    }
+    {   // (0.2.424, the audit's m4) the Versions list: today's chips (Resolution, HDR, Source, Size, with counts,
+      // remembered on this device; a pinned version stays whatever they say) and each row's marks
+      const cctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, storageState: await ctx.storageState() });
+      let total = 0;
+      await cctx.route(/\/api\/tv\/addon\/streams\/series\/tt0000002(:|%3A)1(:|%3A)3(\?|$)/, async (r) => {
+        const res = await r.fetch().catch(() => null);
+        if (!res) return;
+        const j = await res.json(), vs = j.versions || [];
+        total = vs.length;
+        vs.forEach((v, i) => Object.assign(v, i % 2
+          ? { height: 2160, hdr: true, dv: false, size: 40e9, filename: `Show.S01E03.2160p.REMUX.${i}.mkv`, pinned: false, rd: null, borrow: null }
+          : { height: 1080, hdr: false, dv: false, size: 4e9, filename: `Show.S01E03.1080p.WEB-DL.${i}.mkv`, pinned: false, rd: null, borrow: null }));
+        if (vs[0]) Object.assign(vs[0], { pinned: true, borrow: { state: "ready", from: "another" } });
+        if (vs[1]) vs[1].rd = { ready: true };
+        if (vs[2]) vs[2].rd = { progress: 42 };
+        await r.fulfill({ response: res, json: j });
+      });
+      const cp = await cctx.newPage();
+      const cErrs = []; cp.on("pageerror", (e) => cErrs.push(String(e)));
+      const open = async () => { await cp.goto("about:blank"); await cp.goto(BASE + "/next/#/item/series:tt0000002?pick=episode:tt0000002:1:3"); await cp.locator("[data-ui=version-name]").first().waitFor({ timeout: 30000 }).catch(() => {}); };
+      const look = () => cp.evaluate(() => ({
+        chips: [...document.querySelectorAll("[data-ui=versions-chip][data-group]")].map((c) => `${c.dataset.group}:${c.dataset.value}=${c.dataset.count}${c.getAttribute("aria-pressed") === "true" ? "*" : ""}`).join(" "),
+        rows: document.querySelectorAll("[data-ui=version]").length,
+        marks: [...document.querySelectorAll("[data-ui=version-marks]")].map((m) => m.textContent).join(" | "),
+        count: document.querySelector("[data-ui=versions-count]")?.textContent || "" }));
+      await open();
+      const first = await look();
+      const big = Math.floor(total / 2), small = total - big;
+      ok(total >= 2 && first.rows === total && first.chips.includes(`res:4k=${big}`) && first.chips.includes(`res:1080=${small}`) && /hdr:hdr=/.test(first.chips) && /src:remux=/.test(first.chips) && /size:l=/.test(first.chips),
+        `(0.2.424) the new look's Versions list: chips for Resolution, HDR, Source and Size, each with its count (${JSON.stringify(first)})`);
+      ok(/Pinned/.test(first.marks) && /English audio added/.test(first.marks) && /On Real-Debrid/.test(first.marks) && (total < 3 || /Real-Debrid 42%/.test(first.marks)),
+        `(0.2.424) the new look's Versions list: a row's marks (Pinned, English audio added, On Real-Debrid, how far it is) (${first.marks})`);
+      await cp.locator("[data-ui=versions-chip][data-group=res][data-value='4k']").click({ timeout: 10000 }).catch(() => {});
+      await waitFor(cp, (n) => document.querySelectorAll("[data-ui=version]").length === n, big + 1, { timeout: 10000 }).catch(() => {});
+      const picked = await look();
+      await open();
+      await waitFor(cp, (n) => document.querySelectorAll("[data-ui=version]").length === n, big + 1, { timeout: 10000 }).catch(() => {});
+      const again = await look();
+      ok(picked.rows === big + 1 && new RegExp(`^${big} of ${total} versions`).test(picked.count) && again.rows === big + 1 && /res:4k=\d+\*/.test(again.chips),
+        `(0.2.424) the new look's Versions list: 4K leaves its versions and the pinned one, says how many, and is remembered (${JSON.stringify(picked)}, ${JSON.stringify(again)})`);
+      await cp.locator("[data-ui=versions-chip][data-name=clear]").click({ timeout: 10000 }).catch(() => {});
+      await waitFor(cp, (n) => document.querySelectorAll("[data-ui=version]").length === n, total, { timeout: 10000 }).catch(() => {});
+      const cleared = await look();
+      ok(cleared.rows === total && !/\*/.test(cleared.chips) && !cErrs.length, `(0.2.424) the new look's Versions list: Clear shows them all again (${JSON.stringify(cleared)}, ${cErrs.join(" | ")})`);
+      await cctx.unrouteAll({ behavior: "ignoreErrors" });
+      await cctx.close();
+    }
+    {   // (0.2.425, the rest of the audit's m4) card notes (Next: S2 E3 on a search's card, from Trakt on Your list), a
+      // search that says when some of your addon's searches didn't answer (with Try again), a person's department and
+      // Known for, and More like this after a show's last episode out
+      const nctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, storageState: await ctx.storageState() });
+      let searches = 0;
+      await nctx.route(/\/api\/tv\/addon\/search\?/, async (r) => {
+        const res = await r.fetch().catch(() => null);
+        if (!res) return;
+        const j = await res.json();
+        searches += 1;
+        if (searches === 1) Object.assign(j, { missed: 1, catalogs: 3 });
+        else Object.assign(j, { missed: 0 });
+        for (const row of j.rows || []) for (const it of row.items || []) if (it && it.kind === "series" && it.id === "tt0000002") it.next = "S2 E3";
+        await r.fulfill({ response: res, json: j });
+      });
+      await nctx.route(/\/api\/tv\/addon\/library(\?|$)/, async (r) => {
+        if (r.request().method() !== "GET") return r.continue();
+        const res = await r.fetch().catch(() => null);
+        if (!res) return;
+        const j = await res.json();
+        j.items = [{ key: "movie:tt0000001", kind: "movie", id: "tt0000001", name: "Test Movie", status: "want", updated: Date.now() / 1000, source: "trakt" },
+          ...(j.items || []).filter((i) => i.key !== "movie:tt0000001")];
+        await r.fulfill({ response: res, json: j });
+      });
+      const np = await nctx.newPage();
+      const nErrs = []; np.on("pageerror", (e) => nErrs.push(String(e)));
+      await np.goto(BASE + "/next/#/search?in=titles&q=Test");
+      const missed = await waitFor(np, () => document.querySelector("[data-ui=search-missed]")?.innerText || "", null, { timeout: 30000 }).catch(() => "");
+      const nextNote = await waitFor(np, () => [...document.querySelectorAll("[data-ui=poster-card-note]")].map((n) => n.textContent).find((x) => /Next: S2 E3/.test(x)) || "", null, { timeout: 15000 }).catch(() => "");
+      ok(/1 of your addon's 3 searches didn't answer in time/.test(missed) && /Next: S2 E3/.test(nextNote),
+        `(0.2.425) the new look's search: says when some of your addon's searches didn't answer, and a show you're partway through says its next episode (${missed.replace(/\s+/g, " ")}, ${nextNote})`);
+      await np.locator("[data-ui=search-missed] [data-name=search-again]").click({ timeout: 10000 }).catch(() => {});
+      const againGone = await np.waitForSelector("[data-ui=search-missed]", { state: "detached", timeout: 15000 }).then(() => true, () => false);
+      const still = await np.evaluate(() => /Test Show/.test(document.body.innerText));
+      ok(againGone && searches >= 2 && still, `(0.2.425) the new look's search: Try again asks afresh, and the note goes once they all answer (${againGone}, ${searches}, ${still})`);
+      await np.goto(BASE + "/next/#/person/" + encodeURIComponent("person:A. Actor"));
+      const dept = await waitFor(np, () => document.querySelector("[data-ui=person-department]")?.innerText || "", null, { timeout: 20000 }).catch(() => "");
+      const known = await waitFor(np, () => { const r = document.querySelector("[data-row=person-known-for]"); const n = r ? r.querySelectorAll("a[href]").length : 0; return n && `${n}: ${r.innerText.replace(/\s+/g, " ").slice(0, 160)}`; }, null, { timeout: 20000 }).catch(() => "");
+      ok(/Acting/.test(dept) && /Known for/.test(known) && /Test (Movie|Show)/.test(known), `(0.2.425) the new look, a person's page: their department and a Known for row (${dept}, ${known})`);
+      await np.goto("about:blank");
+      await np.goto(BASE + "/next/#/");
+      const trakt = await waitFor(np, () => [...document.querySelectorAll("[data-row=library] [data-ui=poster-card-note]")].map((n) => n.textContent).join(" | "), null, { timeout: 30000 }).catch(() => "");
+      ok(/from Trakt/.test(trakt) && !nErrs.length, `(0.2.425) the new look's Home: one on Your list from your Trakt watchlist says so (${trakt}, ${nErrs.join(" | ")})`);
+      // a browser's player near the end of the show's last episode out (season 2's third: its fourth is next week's)
+      const longEp = readFileSync(path.join(files, "long-episode.webm"));
+      await nctx.route(/\/api\/tv\/addon\/media\/series\/tt0000002:2:3\//, (r) => {
+        const m = /bytes=(\d+)-(\d*)/.exec(r.request().headers().range || "");
+        const a = m ? +m[1] : 0, b = m && m[2] ? +m[2] : longEp.length - 1;
+        return r.fulfill({ status: m ? 206 : 200, body: longEp.subarray(a, b + 1), contentType: "video/webm",
+          headers: { "Accept-Ranges": "bytes", ...(m && { "Content-Range": `bytes ${a}-${b}/${longEp.length}` }) } });
+      });
+      await np.goto(BASE + "/next/#/play/episode:tt0000002:2:3");
+      await np.waitForFunction(() => { const v = document.querySelector("video"); return !!v && v.duration > 300 && !v.paused; }, null, { timeout: 30000 }).catch(() => {});
+      await np.evaluate(() => { const v = document.querySelector("video"); if (v) v.currentTime = v.duration - 8; });
+      const endCard = await waitFor(np, () => document.querySelector("[data-ui=last-episode-card]")?.innerText || "", null, { timeout: 20000 }).catch(() => "");
+      const noNext = !(await np.locator("[data-ui=next-episode-card]").count());
+      await np.locator("[data-ui=last-episode-action][data-name=more-like]").click({ timeout: 10000 }).catch(() => {});
+      const onShow = await np.waitForFunction(() => /#\/item\/series(:|%3A)tt0000002/.test(location.hash), null, { timeout: 15000 }).then(() => true, () => false);
+      ok(/The last episode out/i.test(endCard) && /More like this/.test(endCard) && noNext && onShow,
+        `(0.2.425) the new look's player: near the end of a show's last episode out, a More like this card, which opens the show's page (${endCard.replace(/\s+/g, " ")}, ${noNext}, ${np.url()})`);
+      await nctx.unrouteAll({ behavior: "ignoreErrors" });
+      await nctx.close();
+      // the TV app's own player: the app draws that card (told its buttons), and its first button opens the show's page
+      const ectx = await browser.newContext({ viewport: { width: 1280, height: 720 }, storageState: await ctx.storageState() });
+      await ectx.addInitScript(FAKE);
+      await ectx.addInitScript(() => {
+        window.EncoreTVAndroid.isTV = () => true;
+        localStorage.setItem("encore.newLook", "1"); localStorage.setItem("encore.next.appPlayer", "1");
+      });
+      const ep = await ectx.newPage();
+      await ep.goto(BASE + "/next/#/play/episode:tt0000002:2:3");
+      const playing = await waitFor(ep, () => window.__fake.log.filter((l) => l[0] === "play").map((l) => l[1]).find((p) => /tt0000002:2:3/.test(p.id))?.id, null, { timeout: 30000 }).catch(() => null);
+      await ep.evaluate(() => { window.__fake.P.dur = 300; window.__fake.P.pos = 280; });   // (to near its end; the clock held once the card is up)
+      const appCard = await waitFor(ep, () => window.__fake.log.filter((l) => l[0] === "upNext" && l[1]).map((l) => l[1]).at(-1), null, { timeout: 15000 }).catch(() => null);
+      await ep.evaluate((id) => { window.__fake.P.hold = true; window.__encoreTVNative(JSON.stringify({ type: "upnext", id, go: "now" })); }, playing);
+      const appShow = await ep.waitForFunction(() => /#\/item\/series(:|%3A)tt0000002/.test(location.hash), null, { timeout: 15000 }).then(() => true, () => false);
+      ok(!!playing && appCard?.button === "More like this" && appCard?.dismiss === "Close" && !appCard?.seconds && appShow,
+        `(0.2.425) the new look through the TV app's player: after a show's last episode out the app's card is More like this, nothing counting down, and it opens the show's page (${JSON.stringify(appCard)}, ${ep.url()})`);
+      await ectx.close();
+    }
+    {   // (0.2.426, the audit's m4) on a computer: a ⋮ on the card under the mouse opens its menu, and Ctrl-click or a
+      // middle click on an episode plays it in a new tab
+      const kctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, storageState: await ctx.storageState() });
+      const kp = await kctx.newPage();
+      const kErrs = []; kp.on("pageerror", (e) => kErrs.push(String(e)));
+      await kp.goto(BASE + "/next/#/search?in=titles&q=Test");
+      const card = kp.locator("main [data-item-menu] [data-ui=poster-card]").first();
+      await card.waitFor({ timeout: 30000 }).catch(() => {});
+      await card.hover({ timeout: 10000 }).catch(() => {});
+      const dots = await kp.waitForSelector("[data-ui=card-more]", { timeout: 10000 }).then(() => true, () => false);
+      await kp.locator("[data-ui=card-more]").click({ timeout: 10000 }).catch(() => {});
+      const menu = await kp.waitForSelector("[data-ui=item-menu]", { timeout: 10000 }).then(() => true, () => false);
+      ok(dots && menu, `(0.2.426) the new look on a computer: a ⋮ on the card under the mouse opens its menu (${dots}, ${menu})`);
+      await kp.keyboard.press("Escape");
+      await kp.goto(BASE + "/next/#/item/series:tt0000002");
+      const epSel = "[data-ui=episode-card] [data-ui=episode-title], [data-ui=episode-list-item] [data-ui=episode-title]";
+      await kp.locator(epSel).first().waitFor({ timeout: 30000 }).catch(() => {});
+      const was = await kp.evaluate(() => location.hash);
+      const opened = async (how) => {
+        const tab = kctx.waitForEvent("page", { timeout: 10000 }).catch(() => null);
+        await kp.locator(epSel).first().click({ timeout: 10000, ...how }).catch(() => {});
+        const t = await tab;
+        const url = t ? t.url() : "";
+        if (t) await t.close().catch(() => {});
+        return url;
+      };
+      const ctrl = await opened({ modifiers: ["Control"] });
+      const middle = await opened({ button: "middle" });
+      const stays = await kp.evaluate(() => location.hash) === was && !(await kp.locator("video").count());
+      ok(/\/next\/#\/play\/episode:tt0000002:\d+:\d+/.test(ctrl) && /\/next\/#\/play\/episode:tt0000002:\d+:\d+/.test(middle) && stays && !kErrs.length,
+        `(0.2.426) the new look on a computer: Ctrl-click or a middle click on an episode plays it in a new tab, this page staying (${ctrl}, ${middle}, ${stays}, ${kErrs.join(" | ")})`);
+      await kctx.close();
     }
     {   // (0.2.377, the owner's a7 on the gaps page) the next episode opens in the version most like this one's (the same
       // binge group, release group, picture and sound: today's Titles.similar), and while one plays the next one's
@@ -5163,6 +5342,67 @@ try {
       ok(true, "the new look: Stop following, on Encore");
       await page.keyboard.press("Escape");
       if (was) await setFollow(true);
+    }
+    {   // (0.2.423, the audit's m2) Your list, Follow and Remind me on a show's own page: buttons in its row, and in a
+      // phone's More
+      const api = (pg, path) => pg.evaluate((p) => fetch(p).then((r) => r.json()), path);
+      const listed = (pg) => api(pg, "/api/tv/addon/library").then((d) => d.items.find((i) => i.key === "series:tt0000002")?.status || null);
+      const follows = (pg) => api(pg, "/api/tv/addon/follows").then((d) => d.items.some((i) => i.key === "series:tt0000002"));
+      const reminded = (pg) => api(pg, "/api/tv/reminders").then((d) => d.items.some((i) => i.key === "series:tt0000002:2:4"));
+      const until = async (fn, want) => { const t0 = Date.now(); let got; while (Date.now() - t0 < 10000) { got = await fn(); if (got === want) break; await new Promise((r) => setTimeout(r, 200)); } return got; };
+      const post = (pg, path, body) => pg.evaluate(([p, b]) => fetch(p, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) }).then((r) => r.status), [path, body]);
+      const tctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, storageState: await ctx.storageState() });
+      const tp = await tctx.newPage();
+      const tErrs = []; tp.on("pageerror", (e) => tErrs.push(String(e)));
+      await tp.goto(BASE + "/next/#/item/series:tt0000002");
+      const wasList = await listed(tp), wasFollow = await follows(tp);
+      if (wasList) await post(tp, "/api/tv/addon/library", { kind: "series", id: "tt0000002", remove: true });
+      if (wasFollow) await post(tp, "/api/tv/addon/follow", { id: "tt0000002", name: "Test Show", on: false });
+      if (wasList || wasFollow) await tp.reload();
+      const act = (name) => tp.locator(`main [data-ui=item-action][data-name=${name}]`).first();
+      // (the page asks for the title again after a change, and an open menu closes with that: open it again)
+      const pick = async (name) => {
+        for (let i = 0; i < 4; i++) {
+          if (!(await tp.locator(`[data-name=${name}]`).count())) await act("your-list").click({ timeout: 10000 }).catch(() => {});
+          if (await tp.locator(`[data-name=${name}]`).first().click({ timeout: 3000 }).then(() => true, () => false)) return;
+        }
+      };
+      await act("your-list").click({ timeout: 20000 }).catch(() => {});
+      const added = await until(() => listed(tp), "want");
+      await tp.waitForSelector("main [data-ui=item-action][data-name=your-list][data-status=want]", { timeout: 10000 }).catch(() => {});
+      await pick("list-watching");
+      const moved = await until(() => listed(tp), "watching");
+      await tp.waitForSelector("main [data-ui=item-action][data-name=your-list][data-status=watching]", { timeout: 10000 }).catch(() => {});
+      await pick("list-remove");
+      const off = await until(() => listed(tp), null);
+      ok(added === "want" && moved === "watching" && off === null,
+        `(0.2.423) the new look, a show's page: Your list adds it as Want to watch, and its menu moves it along or takes it off (${added}, ${moved}, ${off})`);
+      await act("remind").click({ timeout: 15000 }).catch(() => {});
+      const set = await until(() => reminded(tp), true);
+      await tp.waitForSelector("main [data-ui=item-action][data-name=remind][data-active]", { timeout: 10000 }).catch(() => {});
+      await act("remind").click({ timeout: 10000 }).catch(() => {});
+      const unset = await until(() => reminded(tp), false);
+      ok(set === true && unset === false, `(0.2.423) the new look, a show's page: Remind me sets a reminder for its next episode not out yet, and takes it off (${set}, ${unset})`);
+      await act("follow").click({ timeout: 15000 }).catch(() => {});
+      const on = await until(() => follows(tp), true);
+      const noRemind = await tp.waitForSelector("main [data-ui=item-action][data-name=remind]", { state: "detached", timeout: 10000 }).then(() => true, () => false);
+      await tp.waitForSelector("main [data-ui=item-action][data-name=follow][data-active]", { timeout: 10000 }).catch(() => {});
+      await act("follow").click({ timeout: 10000 }).catch(() => {});
+      const offAgain = await until(() => follows(tp), false);
+      ok(on === true && noRemind && offAgain === false && !tErrs.length,
+        `(0.2.423) the new look, a show's page: Follow follows it (no Remind me then: following tells you), and Stop following (${on}, ${noRemind}, ${offAgain}, ${tErrs.join(" | ")})`);
+      if (wasList) await post(tp, "/api/tv/addon/library", { kind: "series", id: "tt0000002", name: "Test Show", status: wasList });
+      if (wasFollow) await post(tp, "/api/tv/addon/follow", { id: "tt0000002", name: "Test Show", on: true });
+      await tctx.close();
+      // a phone: they are in the page's More
+      const fctx = await browser.newContext({ viewport: { width: 412, height: 900 }, hasTouch: true, isMobile: true, storageState: await ctx.storageState() });
+      const fp = await fctx.newPage();
+      await fp.goto(BASE + "/next/#/item/series:tt0000002");
+      await fp.locator("[data-ui=item-action][data-name=more]").first().click({ timeout: 20000 }).catch(() => {});
+      const inMore = await waitFor(fp, () => { const m = document.querySelector("[data-name=item-more]");
+        const got = ["your-list", "follow", "remind"].filter((n) => m?.querySelector(`[data-ui=item-action][data-name=${n}]`)); return got.length === 3 && got.join(); }, null, { timeout: 15000 }).catch(() => "");
+      ok(inMore === "your-list,follow,remind", `(0.2.423) the new look, a show's page on a phone: More has Your list, Follow and Remind me (${inMore})`);
+      await fctx.close();
     }
     // Activity in the new look (0.2.229): the rail's Activity is what you watched each day, from Your stats
     await page.evaluate(async () => {
@@ -6014,11 +6254,19 @@ try {
     await page.click('[data-name=live-discover-when] >> text=Starting soon');
     const soon = page.locator("[data-ui=live-discover-card]:not([data-now])").filter({ hasText: "Weather" }).first();
     await soon.waitFor({ timeout: 15000 });
+    // (0.2.427, the audit's l3: a later programme's card opens its menu, with Remind me, Record and the channel's heart)
     await soon.locator("a, button, [role=button]").first().click();
+    const sheetRemind = page.locator("[data-name=live-programme] [data-ui=live-remind]");
+    await sheetRemind.waitFor({ timeout: 10000 });
+    const sheetHas = await page.evaluate(() => ["live-remind", "live-record", "live-record-series", "live-favourite"].filter((n) => document.querySelector(`[data-name=live-programme] [data-ui=${n}]`)).join());
+    ok(sheetHas === "live-remind,live-record,live-record-series,live-favourite", `(0.2.427) the new look's Discover: a later programme's card opens its menu, Remind me, Record, Record the series and the channel's heart (${sheetHas})`);
+    await sheetRemind.click();
     await waitFor(page, (n) => fetch("/api/tv/reminders").then((r) => r.json()).then((d) => d.items.filter((i) => i.key.startsWith("prog:")).length === n + 1), progsWere.length);
     await page.waitForFunction(() => /Reminder set/.test(document.querySelector("[data-ui=live-discover-card]:not([data-now])")?.innerText || ""), null, { timeout: 10000 });
-    await soon.locator("a, button, [role=button]").first().click();
+    await page.locator("[data-name=live-programme] [data-ui=live-remind][data-active]").click();
     await waitFor(page, (n) => fetch("/api/tv/reminders").then((r) => r.json()).then((d) => d.items.filter((i) => i.key.startsWith("prog:")).length === n), progsWere.length);
+    await page.keyboard.press("Escape");
+    await page.waitForSelector("[data-name=live-programme]", { state: "detached", timeout: 10000 }).catch(() => {});
     ok(true, "the new look: Discover's Starting soon sets Remind me on a programme, and takes it off again");
     // (0.2.269) Record in the new look's Guide, as today's Guide: the programme on now, then stopped (after asking)
     {
@@ -6053,6 +6301,49 @@ try {
       const left = (await recs()).items.filter((x) => !was.items.some((y) => y.id === x.id)).map((x) => x.id);
       for (const id of left) await page.evaluate((i) => fetch(`/api/tv/livetv/recordings/${i}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ remove: true }) }), id);
       ok(!!(sid && stoppedSeries), "the new look's Guide: Record the series, and stop it again (after asking)" + (sid && stoppedSeries ? "" : " " + JSON.stringify({ shownSeries, sid, stoppedSeries })));
+    }
+    {   // (0.2.427, the audit's l1) the Guide on a phone: each channel's programmes in a row from what's on now, a tap on
+      // one opens its menu (Remind me, Record, Record the series), the channel's name plays it; and (l3) in the wide
+      // Guide a hold on a programme opens the programme's menu, on a channel's name the channel's
+      const gctx = await browser.newContext({ viewport: { width: 412, height: 900 }, hasTouch: true, isMobile: true, storageState: await ctx.storageState() });
+      const gp = await gctx.newPage();
+      const gErrs = []; gp.on("pageerror", (e) => gErrs.push(String(e)));
+      await gp.goto(BASE + "/next/#/live?view=list");
+      const pill = await gp.locator("[data-name=live-view] >> text=Guide").first().waitFor({ timeout: 30000 }).then(() => true, () => false);
+      await gp.locator("[data-name=live-view] >> text=Guide").first().click({ timeout: 10000 }).catch(() => {});
+      const rows = await waitFor(gp, () => document.querySelectorAll("[data-ui=phone-guide] [data-ui=phone-guide-row]").length, null, { timeout: 20000 }).catch(() => 0);
+      const onNow = await waitFor(gp, () => document.querySelectorAll("[data-ui=phone-guide-programme][data-airing]").length, null, { timeout: 20000 }).catch(() => 0);
+      const later = gp.locator("[data-ui=phone-guide-programme]:not([data-airing])").first();
+      const laterName = await later.innerText({ timeout: 10000 }).catch(() => "");
+      ok(pill && rows > 0 && onNow > 0 && !!laterName, `(0.2.427) the new look on a phone: Live TV has a Guide, each channel's programmes in a row from what's on now (${pill}, ${rows} rows, ${onNow} on now, later: ${laterName.replace(/\s+/g, " ")})`);
+      const reminders = () => gp.evaluate(() => fetch("/api/tv/reminders").then((r) => r.json()).then((d) => d.items.filter((i) => i.key.startsWith("prog:")).length));
+      const had = await reminders();
+      await later.click({ timeout: 10000 }).catch(() => {});
+      const menu = await waitFor(gp, () => { const m = document.querySelector("[data-name=live-programme]");
+        return m && ["live-remind", "live-record", "live-record-series", "live-favourite"].filter((n) => m.querySelector(`[data-ui=${n}]`)).join(); }, null, { timeout: 10000 }).catch(() => "");
+      await gp.locator("[data-name=live-programme] [data-ui=live-remind]").click({ timeout: 10000 }).catch(() => {});
+      const set = await waitFor(gp, (n) => fetch("/api/tv/reminders").then((r) => r.json()).then((d) => d.items.filter((i) => i.key.startsWith("prog:")).length === n + 1), had, { timeout: 10000 }).catch(() => false);
+      const belled = await waitFor(gp, () => document.querySelectorAll("[data-ui=phone-guide-programme][data-reminded]").length, null, { timeout: 10000 }).catch(() => 0);
+      await gp.locator("[data-name=live-programme] [data-ui=live-remind][data-active]").click({ timeout: 10000 }).catch(() => {});
+      const unset = await waitFor(gp, (n) => fetch("/api/tv/reminders").then((r) => r.json()).then((d) => d.items.filter((i) => i.key.startsWith("prog:")).length === n), had, { timeout: 10000 }).catch(() => false);
+      await gp.keyboard.press("Escape");
+      await gp.waitForSelector("[data-name=live-programme]", { state: "detached", timeout: 10000 }).catch(() => {});
+      ok(menu === "live-remind,live-record,live-record-series,live-favourite" && !!set && belled > 0 && !!unset,
+        `(0.2.427) the new look's phone Guide: a tap on a later programme opens its menu, and Remind me there sets a reminder (a bell on it) and takes it off (${menu}, ${!!set}, ${belled}, ${!!unset})`);
+      await gp.locator("[data-ui=phone-guide-programme][data-airing]").first().click({ timeout: 10000 }).catch(() => {});
+      const nowMenu = await waitFor(gp, () => { const m = document.querySelector("[data-name=live-programme]");
+        return m && ["live-watch", "live-record"].filter((n) => m.querySelector(`[data-ui=${n}]`)).join(); }, null, { timeout: 10000 }).catch(() => "");
+      ok(nowMenu === "live-watch,live-record" && !gErrs.length, `(0.2.427) the new look's phone Guide: one on now offers Watch and Record (${nowMenu}, ${gErrs.join(" | ")})`);
+      await gctx.close();
+      await page.goto(BASE + "/next/#/live?view=guide");
+      const cell = page.locator("[data-ui=guide] [data-row][data-at]").first();
+      await cell.waitFor({ timeout: 20000 }).catch(() => {});
+      await cell.dispatchEvent("contextmenu", { bubbles: true, cancelable: true, button: 2 }).catch(() => {});
+      const held = await page.waitForSelector("[data-name=live-programme] [data-ui=programme-details]", { timeout: 10000 }).then(() => true, () => false);
+      const noChannelMenu = !(await page.locator("[data-ui=item-menu]").count());
+      await page.keyboard.press("Escape");
+      await page.waitForSelector("[data-name=live-programme]", { state: "detached", timeout: 10000 }).catch(() => {});
+      ok(held && noChannelMenu, `(0.2.427) the new look's Guide: a hold (right-click) on a programme opens the programme's menu (${held}, ${noChannelMenu})`);
     }
     await page.goto(BASE + "/#/");
     page.off("pageerror", onErr);
