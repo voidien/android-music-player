@@ -589,6 +589,23 @@ def main():
         check("removed from continue watching", me.j("/api/tv/positions")["positions"] == {})
         check("bad position refused", me.req("/api/tv/positions", method="POST", body={"video": v1, "pos": "x", "dur": 3})[0] == 400)
         check("positions are per profile", other.j("/api/tv/positions")["positions"] == {})
+        # --- Pause watch history (0.2.438, the audit's i1): a YouTube video isn't added to History and no place is kept in it
+        before = [x["id"] for x in me.j("/api/tv/history")["items"]]
+        seen_before = me.j("/api/tv/seen")["ids"]
+        check("pause watch history: off until it's switched on", "tv_history_paused" not in me.j("/api/me")["settings"])
+        check("pause watch history: kept on the profile",
+              me.j("/api/me/settings", method="POST", body={"tv_history_paused": True})["settings"]["tv_history_paused"] is True)
+        check("paused: a played video is answered, and said to be paused",
+              me.j("/api/tv/history", method="POST", body={"video": {**v1, "id": "vvvvvvvvvv4"}}).get("paused") is True)
+        me.j("/api/tv/positions", method="POST", body={"video": v1, "pos": 100.5, "dur": 300})
+        check("paused: not in History, no place kept, not marked watched",
+              [x["id"] for x in me.j("/api/tv/history")["items"]] == before and me.j("/api/tv/positions")["positions"] == {}
+              and me.j("/api/tv/seen")["ids"] == seen_before)
+        check("paused: only true or false", me.req("/api/me/settings", method="POST", body={"tv_history_paused": "yes"})[0] == 400)
+        me.j("/api/me/settings", method="POST", body={"tv_history_paused": False})
+        me.j("/api/tv/positions", method="POST", body={"video": v1, "pos": 100.5, "dur": 300})
+        check("history on again: a place is kept", me.j("/api/tv/positions")["positions"]["vvvvvvvvvv1"]["pos"] == 100.5)
+        me.j("/api/tv/positions/vvvvvvvvvv1", method="DELETE")
         # --- Up next marks what was seen (the page leaves it out): watched to 85% or more, or started and not in progress any more
         def seen(c):
             return {x["id"]: bool(x.get("watched")) for x in c.j("/api/tv/related/vvvvvvvvvv1")["items"]}
@@ -609,6 +626,26 @@ def main():
         check("Up next: someone else's views don't count", not any(seen(other).values()))
         me.j("/api/tv/positions/mmmmmmmmmm1", method="DELETE")
         check("Up next: after Remove from Continue watching it isn't marked (nothing kept)", not any(seen(me).values()))
+        # (0.2.437, the audit's i1) a video marked watched, or not, from its card's menu: the same list says so
+        ids = lambda who: who.j("/api/tv/seen")["ids"]
+        me.j("/api/tv/positions", method="POST", body={"video": m1, "pos": 100, "dur": 300})
+        r = me.j("/api/tv/seen", method="POST", body={"video": "mmmmmmmmmm1", "watched": True})
+        check("mark as watched: seen, its place forgotten, only for this profile",
+              r == {"ok": True, "watched": True} and ids(me) == ["mmmmmmmmmm1"] and "mmmmmmmmmm1" not in me.j("/api/tv/positions")["positions"] and ids(other) == [])
+        me.j("/api/tv/history", method="POST", body={"video": m1})
+        me.j("/api/tv/seen", method="POST", body={"video": "mmmmmmmmmm1", "watched": False})
+        check("mark as not watched: not seen, though it's in the history", ids(me) == [] and me.j("/api/tv/history")["items"][0]["id"] == "mmmmmmmmmm1")
+        me.j("/api/tv/history", method="DELETE")
+        me.j("/api/tv/history", method="POST", body={"video": m1})
+        check("mark as not watched: lasts until it's played again", ids(me) == ["mmmmmmmmmm1"])
+        check("mark as watched: a bad id or no true/false refused, and signed out",
+              me.req("/api/tv/seen", method="POST", body={"video": "nope", "watched": True})[0] == 400
+              and me.req("/api/tv/seen", method="POST", body={"video": "mmmmmmmmmm1"})[0] == 400
+              and anon.req("/api/tv/seen", method="POST", body={"video": "mmmmmmmmmm1", "watched": True})[0] == 401)
+        me.j("/api/tv/seen", method="POST", body={"video": "mmmmmmmmmm1", "watched": True})
+        me.j("/api/tv/history", method="DELETE")
+        r = me.j("/api/tv/seen", method="POST", body={"video": "mmmmmmmmmm1", "watched": None})
+        check("mark as watched: the mark taken back (null), all as it was", r == {"ok": True, "watched": None} and ids(me) == [])
 
         v2 = me.j("/api/tv/watch/vvvvvvvvvv2")
         q = me.j("/api/tv/queue", method="POST", body={"items": [v2, v1]})["items"]
@@ -628,6 +665,14 @@ def main():
         check("queue: an unknown change refused", me.req("/api/tv/queue", method="POST", body={"op": "shuffle"})[0] == 400)
         q = me.j("/api/tv/queue", method="POST", body={"op": "clear"})
         check("queue: clear", q["items"] == [])
+        # (0.2.437, the audit's i1) several out of Watch later in one go (the new look's Remove watched)
+        for v in (v1, v2, m1):
+            me.j("/api/tv/later", method="POST", body={"video": v, "on": True})
+        r = me.j("/api/tv/later", method="POST", body={"remove": ["vvvvvvvvvv1", "mmmmmmmmmm1", "zzzzzzzzzz9"]})
+        check("watch later: several removed at once, the rest kept", r == {"ok": True, "removed": 2} and [x["id"] for x in me.j("/api/tv/later?mine=1")["items"]] == ["vvvvvvvvvv2"])
+        check("watch later: a bad list refused", me.req("/api/tv/later", method="POST", body={"remove": []})[0] == 400
+              and me.req("/api/tv/later", method="POST", body={"remove": ["nope"]})[0] == 400 and me.req("/api/tv/later", method="POST", body={"remove": "vvvvvvvvvv2"})[0] == 400)
+        me.j("/api/tv/later", method="POST", body={"video": v2, "on": False})
         me.j("/api/tv/later", method="POST", body={"video": v2, "on": True})
         wl = me.j("/api/tv/later")
         check("watch later (signed out: Encore's only)", [x["id"] for x in wl["items"]] == ["vvvvvvvvvv2"] and wl["youtube"] == [] and not wl["signed_in"])
