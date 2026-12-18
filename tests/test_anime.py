@@ -133,10 +133,11 @@ def test_characters_and_staff(monkeypatch):
         anilist.people(5)
 
 
-def test_a_kids_profile_reaches_them_only_for_an_anime_it_may_watch():
+def test_a_kids_profile_never_reaches_them():
+    """The owner's t2 (2026-12-18): an anime's Characters and Staff aren't for a kids profile (its own page still is)."""
     import kids
     allowed = lambda path: any("GET" in ms and rx.match(path) for ms, rx in kids.ALLOW)  # noqa: E731
-    assert allowed("/api/tv/anime/1001/people") and not allowed("/api/tv/anime/1001/peoplex") and not allowed("/api/tv/anime/x/people")
+    assert not allowed("/api/tv/anime/1001/people") and allowed("/api/tv/anime/1001")
     assert kids.ANIME_ROUTE.match("/api/tv/anime/1001/people").group(1) == "1001", "checked by its rating, as the anime's own page"
     assert kids.ANIME_ROUTE.match("/api/tv/anime/1001").group(1) == "1001"
 

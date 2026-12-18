@@ -333,8 +333,12 @@ def main():
         e = me.j("/api/tv/history")["items"][0]
         check("odd video fields cleaned", len(e["title"]) == 300 and e["thumb"] is None and e["channel"]["id"] is None and "extra" not in e)
         check("bad video id refused", me.req("/api/tv/history", method="POST", body={"video": {"id": "nope"}})[0] == 400)
+        me.j("/api/tv/seen", method="POST", body={"video": "vvvvvvvvvv5", "watched": True})
+        marked = "vvvvvvvvvv5" in me.j("/api/tv/seen")["ids"]
         me.j("/api/tv/history", method="DELETE")
         check("clear history", me.j("/api/tv/history")["items"] == [])
+        check("clear history: a video marked watched from its card isn't any more (the owner's p2)",
+              marked and "vvvvvvvvvv5" not in me.j("/api/tv/seen")["ids"])
         me.j("/api/tv/likes", method="POST", body={"video": v1, "liked": True})
         check("like", me.j("/api/tv/likes/ids")["ids"] == ["vvvvvvvvvv1"] and me.j("/api/tv/likes")["items"][0]["title"] == "First Video")
         check("music likes separate", me.j("/api/likes/ids")["ids"] == [])
@@ -611,6 +615,12 @@ def main():
         check("paused: not in History, no place kept, not marked watched",
               [x["id"] for x in me.j("/api/tv/history")["items"]] == before and me.j("/api/tv/positions")["positions"] == {}
               and me.j("/api/tv/seen")["ids"] == seen_before)
+        me.j("/api/tv/playing", method="POST", body={"device": "pausedev0001", "video": v1, "pos": 12, "playing": True})
+        device_seen = next((x["device"] for o in me.j("/api/tv/admin/stats")["online"] for x in o["players"] if x["pos"] == 12), None)
+        dump = json.dumps([x for o in me.j("/api/tv/admin/stats")["online"] for x in o["players"] if x["device"] == device_seen])
+        check("paused: an admin's Server stats show a YouTube video is playing, not which (the owner's p2)",
+              device_seen and "watch history paused" in dump and v1["id"] not in dump and v1["title"] not in dump)
+        me.j("/api/tv/playing", method="POST", body={"device": "pausedev0001", "stopped": True})
         check("paused: only true or false", me.req("/api/me/settings", method="POST", body={"tv_history_paused": "yes"})[0] == 400)
         me.j("/api/me/settings", method="POST", body={"tv_history_paused": False})
         me.j("/api/tv/positions", method="POST", body={"video": v1, "pos": 100.5, "dur": 300})
@@ -808,10 +818,10 @@ def main():
                 if line.startswith("data: "):
                     out.put(json.loads(line[6:]))
         tv_events = _q.Queue()
-        _th.Thread(target=listen, args=(tvc, "/api/tv/screens/events?id=livingroom1234&name=Living%20room%20TV", tv_events), daemon=True).start()
+        _th.Thread(target=listen, args=(tvc, "/api/tv/screens/events?id=livingroom1234&name=Living%20room%20TV&tv=1", tv_events), daemon=True).start()
         check("screen says hello", tv_events.get(timeout=10)["type"] == "hello")
         sc = me.j("/api/tv/screens")["screens"]
-        check("the phone sees its profile's open screen", [(x["id"], x["name"]) for x in sc] == [("livingroom1234", "Living room TV")])
+        check("the phone sees its profile's open screen, a TV (it says so: the owner's w2)", [(x["id"], x["name"], x["tv"]) for x in sc] == [("livingroom1234", "Living room TV", True)])
         check("other profiles don't", other.j("/api/tv/screens")["screens"] == [])
         me.j("/api/tv/playing", method="POST", body={"device": "livingroom1234", "video": {"id": "vvvvvvvvvv1", "title": "First", "channel": {"name": "C"}}, "pos": 5, "playing": True})
         nv = me.j("/api/tv/screens")["screens"][0]["now"]["video"]
@@ -831,7 +841,7 @@ def main():
         while time.time() < end and not any(x["id"] == "rokutv12345678" for x in me.j("/api/tv/screens")["screens"]):
             time.sleep(0.2)
         check("a Roku (a screen that asks for its commands): the phone sees it once it asks",
-              any(x["id"] == "rokutv12345678" and x["name"] == "Living room Roku" for x in me.j("/api/tv/screens")["screens"]))
+              any(x["id"] == "rokutv12345678" and x["name"] == "Living room Roku" and x["tv"] for x in me.j("/api/tv/screens")["screens"]))
         me.j("/api/tv/screens/rokutv12345678/command", method="POST", body={"cmd": "play", "video": v1, "at": 7})
         got = asked.get(timeout=10)
         check("…the ask waiting gets the phone's command at once", [(c["cmd"], c["video"]["id"], c["at"]) for c in got["commands"]] == [("play", "vvvvvvvvvv1", 7)])
