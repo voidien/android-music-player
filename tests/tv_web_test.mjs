@@ -163,6 +163,15 @@ try {
     + ` [on ${page.url().split("#")[1] || "/"}, after "${lastOk.slice(0, 80)}"]`));   // (where, for CI)
   page.on("console", (m) => { if (m.type() === "error" && !/Failed to load resource/.test(m.text())) problems.push("console: " + m.text()); });
 
+  {   // (0.2.451, parity for the switch: the owner's i2 and 0.3.0) the new look on a server with no profile yet asks for
+    // the first, as today's page does (nothing is made here: today's page makes it just below)
+    const sp = await browser.newPage();
+    await sp.goto(BASE + "/next/");
+    const setupForm = await sp.locator("[data-page=sign-in][data-name=setup] [data-name=encore-sign-in]").waitFor({ timeout: 20000 }).then(() => true, () => false);
+    ok(setupForm && /Welcome to Encore TV/.test(await sp.locator("[data-ui=page-title]").innerText()) && await sp.locator("input[name=password2]").count() === 1,
+      "(0.2.451) the new look on a new server: Welcome to Encore TV, the first profile's form (name, password, again)");
+    await sp.close();
+  }
   // --- first visit: create the admin profile from the TV page
   await page.goto(BASE + "/");
   await page.waitForSelector("#gate-form");
@@ -6338,8 +6347,21 @@ try {
       const off = await until(() => listed(tp), null);
       ok(added === "want" && moved === "watching" && off === null && /title-more/.test(rowNames) && !/(^|,)(your-list|follow|remind)(,|$)/.test(rowNames),
         `(0.2.450) the new look, a show's page on a computer: one More button in the row (the owner's n3); its Your list adds it as Want to watch, then moves it along or takes it off (${rowNames}; ${added}, ${moved}, ${off})`);
+      // (Remind me sets whatever the page last read is not: in the full run the menu, opened again, could still show
+      // the reminder off a moment after it was set, and the second press set it again. Open it until it shows the
+      // state wanted, then press)
+      const remindShows = async (on) => {
+        for (let i = 0; i < 10; i++) {
+          await tp.keyboard.press("Escape").catch(() => {});
+          if (i) await tp.waitForTimeout(1000);
+          await more().click({ timeout: 10000 }).catch(() => {});
+          if (await menu("remind").waitFor({ timeout: 5000 }).then(async () => !!(await menu("remind").getAttribute("data-active")) === on, () => false)) return;
+        }
+      };
+      await remindShows(false);
       await pick("remind");
       const set = await until(() => reminded(tp), true);
+      await remindShows(true);
       await pick("remind");
       const unset = await until(() => reminded(tp), false);
       ok(set === true && unset === false, `(0.2.423) the new look, a show's page: Remind me sets a reminder for its next episode not out yet, and takes it off (${set}, ${unset})`);
@@ -6745,6 +6767,22 @@ try {
       moreCard.getByRole("button", { name: "Open" }).first().click()]);
     await page.waitForSelector("#acc-sound", { timeout: 15000 });
     ok(true, "the new look's Your other settings: today's Account");
+    {   // (0.2.451, parity for the switch: today's Account → App & updates in a browser) Settings → About: the Encore TV app
+        // the server has, to download (a fake build here, for this check only)
+      const appDir = path.join(env.DATA_DIR, "android-tv");
+      mkdirSync(appDir, { recursive: true });
+      writeFileSync(path.join(appDir, "EncoreTV.apk"), "PK-fake-apk");
+      writeFileSync(path.join(appDir, "version.json"), JSON.stringify({ versionCode: 7, versionName: "1.0.7", changes: [] }));
+      await page.goto(BASE + "/next/#/settings?tab=about");
+      const getApp = page.locator("[data-ui=settings-card][data-name=get-app]");
+      const shown = await getApp.waitFor({ timeout: 15000 }).then(() => true, () => false);
+      const said = shown ? (await getApp.innerText()).replace(/\s+/g, " ") : "";
+      const dl = shown ? await Promise.all([page.waitForEvent("download", { timeout: 15000 }).catch(() => null), getApp.locator("[data-name=get-app]").click()]).then(([d]) => d) : null;
+      const file = dl ? readFileSync(await dl.path()).toString() : "";
+      rmSync(appDir, { recursive: true, force: true });
+      ok(/Version 1\.0\.7, for phones, tablets and TV boxes/.test(said) && file === "PK-fake-apk",
+        `(0.2.451) the new look in a browser: Settings → About has the Encore TV app to download (${said.slice(0, 120)}; ${file.length} bytes)`);
+    }
     // (0.2.333, b1) Encore's own settings in the new look: what's skipped (shows, anime, SponsorBlock), the profile's on the
     // server as today's Account has them; and the PIN lock in Account
     {
@@ -6913,6 +6951,43 @@ try {
     ok(true, "the new look's player: Audio → English: from the server, the video muted beside it");
     await waitFor(page, () => fetch("/api/tv/tracks").then((r) => r.json()).then((d) => d.items.tt0000047?.audio === "en"));
     ok(true, "the new look's player: the audio picked is the profile's for the movie");
+    {   // (0.2.451, parity for the switch: today's WebSound.background) a phone's screen off during a film: its sound goes on
+        // alone from the server, the player's pause and seeks are the sound's, and the picture carries on from there after
+      await page.evaluate(() => {   // (the sound's own element isn't in the page: kept as it's played)
+        window.__sounds = new Set();
+        const play = HTMLMediaElement.prototype.play;
+        HTMLMediaElement.prototype.play = function () { if (this.tagName === "AUDIO") window.__sounds.add(this); return play.call(this); };
+      });
+      const screen = (off) => page.evaluate((off) => {
+        if (off) {
+          window.__mm = window.matchMedia;
+          window.matchMedia = (q) => (/pointer: coarse/.test(q) ? { matches: true, media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} } : window.__mm(q));
+          Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
+          Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
+        } else { window.matchMedia = window.__mm; delete document.hidden; delete document.visibilityState; }
+        document.dispatchEvent(new Event("visibilitychange"));
+      }, off);
+      const sound = () => page.evaluate(() => { const a = [...window.__sounds].find((x) => !x.paused) || [...window.__sounds].at(-1);
+        return a ? { src: a.src, paused: a.paused, t: a.currentTime } : null; });
+      await screen(true);
+      const off = await waitFor(page, () => { const v = document.querySelector("video"), a = [...window.__sounds].find((x) => !x.paused);
+        return v.paused && !!a && a.currentTime > 0.3 && /\/sound\/movie\/tt0000047\/[^/?]+\/1\.(opus|aac)\?s=[^&]+&t=/.test(a.src); }, null, { timeout: 20000 }).catch(() => false);
+      ok(off, "(0.2.451) the new look on a phone, the screen off during a film: the picture stops and its sound (English, from the server) goes on alone (" + JSON.stringify(await sound()) + ")");
+      // its pause and play: the player's (and so a phone's lock screen and headphones, which press them) go to the sound
+      await page.evaluate(() => document.querySelector("[data-ui=player-button][data-name=play]")?.click());
+      const paused = await waitFor(page, () => [...window.__sounds].every((x) => x.paused) && document.querySelector("video").paused, null, { timeout: 10000 }).catch(() => false);
+      await page.evaluate(() => document.querySelector("[data-ui=player-button][data-name=play]")?.click());
+      const again = await waitFor(page, () => [...window.__sounds].some((x) => !x.paused) && document.querySelector("video").paused, null, { timeout: 10000 }).catch(() => false);
+      ok(paused && again, `(0.2.451) …Pause pauses the sound, Play plays it on, the picture stays stopped (${paused}, ${again})`);
+      await waitFor(page, () => [...window.__sounds].some((x) => !x.paused && x.currentTime > 0.5), null, { timeout: 10000 }).catch(() => {});
+      const heard = await page.evaluate(() => { const a = [...window.__sounds].find((x) => !x.paused); const m = /&t=([\d.]+)$/.exec(a?.src || "");
+        return m ? +m[1] + a.currentTime : -1; });
+      await screen(false);
+      const back = await waitFor(page, () => { const v = document.querySelector("video"); return !v.paused && v.muted && v.currentTime > 0.3
+        && [...window.__sounds].some((x) => !x.paused) ? v.currentTime : false; }, null, { timeout: 20000 }).catch(() => false);
+      ok(back && back >= heard - 1 && back < heard + 6,
+        `(0.2.451) …the screen back on: the picture carries on from where the sound got to, with the server's English beside it again (${heard.toFixed(1)} → ${back && back.toFixed(1)})`);
+    }
     // (0.2.239) Skip intro in the new look's player: an episode's times from Encore's sources (TheIntroDB, asked from the page)
     await page.goto(BASE + "/next/#/play/episode:tt0000002:1:2");
     await page.locator("[data-ui=skip-segment]", { hasText: "Skip intro" }).waitFor({ timeout: 30000 });
@@ -10199,6 +10274,44 @@ try {
   await kb.waitForSelector("#topbar:not([hidden])", { timeout: 15000 });
   ok(true, "TV sign-in: the TV signs itself in once the phone confirms");
   await kctx.close();
+  {   // (0.2.451, parity for the switch) the new look signed out: on a TV its code first, entered on a phone, signs it in;
+    // in a browser a name and password, a passkey, and the code when asked for
+    const nk = await browser.newContext({ viewport: { width: 960, height: 540 } });
+    await nk.addInitScript(FAKE);
+    await nk.addInitScript(() => { window.EncoreTVAndroid.isTV = () => true; });
+    const nt = await nk.newPage();
+    await nt.goto(BASE + "/next/");
+    const codeRe = /^[A-Z2-9]{4}-[A-Z2-9]{4}$/;
+    const nCode = await waitFor(nt, (re) => { const c = document.querySelector("[data-ui=tv-code-n]")?.textContent || ""; return new RegExp(re).test(c) && c; }, codeRe.source, { timeout: 20000 }).catch(() => "");
+    const codeFirst = await nt.evaluate(() => { const c = document.querySelector("[data-ui=tv-code]"), u = document.querySelector("input[name=username]");
+      return !!c && !!u && !!(c.compareDocumentPosition(u) & Node.DOCUMENT_POSITION_FOLLOWING); });
+    ok(codeRe.test(nCode) && codeFirst, `(0.2.451) the new look signed out on a TV: a code to enter on a phone, before the name and password (${nCode})`);
+    await page.goto(BASE + "/#/account");
+    await page.waitForSelector("#link-code");
+    await page.fill("#link-code", String(nCode).toLowerCase());
+    await page.click("#link-form button[type=submit]");
+    ok(await nt.locator("[data-page=sign-in]").waitFor({ state: "detached", timeout: 15000 }).then(() => true, () => false)
+      && await waitFor(nt, () => fetch("/api/auth/state").then((r) => r.json()).then((d) => d.user?.username === "viewer"), null, { timeout: 10000 }).then(() => true, () => false),
+      "(0.2.451) the new look on a TV: the code entered on a phone signs it in");
+    await nk.close();
+    const nb = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const np = await nb.newPage();
+    await np.goto(BASE + "/next/");
+    await np.locator("[data-name=encore-sign-in]").waitFor({ timeout: 20000 });
+    const before = await np.evaluate(() => ({ code: !!document.querySelector("[data-ui=tv-code]"), pk: !!document.querySelector("[data-name=sign-in-passkey]") }));
+    await np.getByRole("button", { name: "Sign in with a code from your phone" }).click();
+    const asked = await waitFor(np, () => /^[A-Z2-9]{4}-[A-Z2-9]{4}$/.test(document.querySelector("[data-ui=tv-code-n]")?.textContent || ""), null, { timeout: 10000 }).then(() => true, () => false);
+    ok(!before.code && before.pk && asked, `(0.2.451) the new look signed out in a browser: Sign in with a passkey, and the code only when asked for (${JSON.stringify(before)}, ${asked})`);
+    await np.fill("input[name=username]", "viewer");
+    await np.fill("input[name=password]", "not it");
+    await np.locator("[data-name=encore-sign-in] [data-name=sign-in]").click();
+    const wrong = await waitFor(np, () => /wrong|match|password/i.test(document.querySelector("[data-name=encore-sign-in] p.text-red-300")?.textContent || ""), null, { timeout: 10000 }).then(() => true, () => false);
+    await np.fill("input[name=password]", "long enough pw");
+    await np.locator("[data-name=encore-sign-in] [data-name=sign-in]").click();
+    ok(wrong && await np.locator("[data-page=sign-in]").waitFor({ state: "detached", timeout: 15000 }).then(() => true, () => false),
+      "(0.2.451) the new look in a browser: a wrong password says so; the right one signs in");
+    await nb.close();
+  }
 
   {   // --- a screen whose stream the server refused (a restart behind Tailscale, too many open) listens again by itself
     const rc = await browser.newContext({ viewport: { width: 960, height: 540 }, storageState: await ctx.storageState() });
@@ -10897,6 +11010,24 @@ try {
     await wp.keyboard.press("Escape");
     await cover.waitFor({ state: "detached", timeout: 10000 });
     ok(await who(wp) === "robin", "Who's watching? in the new look: Back is Not now (who's in stays in)");
+    {   // (0.2.451, parity for the switch) the app opening the new look directly, not through today's page (as at `/`
+      // after the switch): its own first start asks Who's watching? on a TV with two profiles, and not again on a reload
+      const dp = await wc.newPage();
+      dp.on("pageerror", (e) => errs.push(e.message));
+      await dp.goto(BASE + "/next/#/");
+      const dCover = dp.locator("[data-ui=whos-watching]");
+      const direct = await dCover.waitFor({ timeout: 15000 }).then(() => true, () => false);
+      const dNames = direct ? await dCover.locator("[data-ui=who-name]").allInnerTexts() : [];
+      await dp.keyboard.press("Escape");
+      await dCover.waitFor({ state: "detached", timeout: 10000 }).catch(() => {});
+      await dp.reload();
+      await dp.locator("[data-page]").first().waitFor({ timeout: 15000 }).catch(() => {});
+      await dp.waitForTimeout(1500);
+      const again = await dCover.count();
+      ok(direct && JSON.stringify(dNames) === JSON.stringify(["viewer", "robin", "Add a profile"]) && !again,
+        `(0.2.451) the new look opened directly on a TV with two profiles: Who's watching? as it starts, not on a reload (${JSON.stringify(dNames)}, ${again})`);
+      await dp.close();
+    }
     await wp.goto(BASE + "/next/#/settings?tab=account");
     await wp.getByRole("button", { name: "Switch", exact: true }).click({ timeout: 15000 });
     await cover.waitFor({ timeout: 10000 });

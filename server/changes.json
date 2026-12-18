@@ -1,5 +1,17 @@
 [
  {
+  "version": "0.2.451",
+  "date": "2026-12-18",
+  "title": "In the new look, Encore's own sign-in and first start, a film's sound with a phone's screen off, and the app to download in a browser",
+  "notes": [
+   "The new look signs you in by itself when you're signed out: on a TV it shows a code to confirm from your phone first; elsewhere your name and password, a passkey, or a code from your phone. A new server's first profile is made there too, with the setup code when the server asks for one",
+   "Opened directly (not through today's page), the new look starts as today's page does: the server is told this device has started, a TV locked to a kids profile goes back into it, and a TV with more than one profile asks Who's watching?",
+   "On a phone, a movie or an episode keeps playing as sound with the screen off, from the server, in the language you picked. Pause, play and seeks from the lock screen go to that sound, and with the screen back on the picture carries on from where the sound got to",
+   "In a browser, Settings → About has the Encore TV app your server has, to download for a phone, a tablet or a TV box",
+   "In the Android app, an admin signing in to the new look lets the app use this server's passkeys, as today's page did"
+  ]
+ },
+ {
   "version": "0.2.450",
   "date": "2026-12-18",
   "title": "In the new look, two light themes, a TV's settings as big cards, the Compact list, one More button on a title's page and a passkey lock; and on the TV app's player, CH+ and CH− on a channel, Record, the phone's volume keys and mic, and Sleep at the end of a chapter",
@@ -494,14 +506,6 @@
   "notes": [
    "Live TV: a channel that stops coming through is started again by itself, so it doesn't repeat its last seconds",
    "Live TV recordings go on when the channel stalls, instead of stopping after a minute or two"
-  ]
- },
- {
-  "version": "0.2.344",
-  "date": "2026-12-15",
-  "title": "The new look's Discover has a Live tab, as today's Watch → Live",
-  "notes": [
-   "The new look: Live is a tab in Discover, beside Movies, Shows and Anime"
   ]
  }
 ]
