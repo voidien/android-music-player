@@ -1,5 +1,24 @@
 [
  {
+  "version": "0.2.446",
+  "date": "2026-12-18",
+  "title": "In the new look, one Up next list for YouTube that shows exactly what will play, and \"Watch this on the TV?\" when a TV is idle",
+  "notes": [
+   "When you start a video, a movie or an episode on a phone or a computer, and a TV of yours has Encore TV open with nothing playing, a small \"Watch this on <the TV>?\" shows for about 10 seconds. It pauses nothing and sits clear of the player's buttons",
+   "Watch there plays it on the TV from where you are and stops it on this device; the TV's remote opens",
+   "Its ✕ means no for that title: it isn't asked again. One you ignore isn't followed by another for half an hour",
+   "Never on a TV, on a kids profile, or while you're already casting",
+   "Settings → Account has \"Offer to watch on an idle TV\" for this device, on to start with",
+   "A YouTube video's Up next is one list in the order things will play: your queue first, then the list you're playing through, and YouTube's suggestion when nothing else is ahead",
+   "Each video in it says where it comes from: Queue, the playlist's name (or List), or Suggested",
+   "The same list is in the player's Queue and Up next, under the video on a phone, on a video's page and in the TV's panel",
+   "A video from your queue no longer makes the playlist you were in stop: the playlist goes on after it from where it was",
+   "Your queue's videos keep Move up and Remove, and the queue its Clear",
+   "With autoplay off, no suggestion is shown as about to play",
+   "When you've watched everything YouTube suggests, the list says so instead of showing nothing"
+  ]
+ },
+ {
   "version": "0.2.444",
   "date": "2026-12-18",
   "title": "In the new look, a day's screen time for kids, change your password and sign devices out, where to watch on every title, an anime's characters and staff, what's on nearby when you change channel, and sleep at the end of a chapter",
@@ -457,15 +476,6 @@
   "notes": [
    "The new look: AIOStreams' web app v2.39.2 (search, TV, gamepad and subtitle fixes)",
    "Server stats → AIOStreams: your AIOStreams and the new look both on v2.39.2"
-  ]
- },
- {
-  "version": "0.2.341",
-  "date": "2026-12-15",
-  "title": "Live TV writes down what happens at an ad break, to find why some channels repeat their last seconds",
-  "notes": [
-   "Live TV: what each ad break did, in the server's log, to find the repeating seconds",
-   "The new look on a TV: Today's page's name fits at a smaller Size"
   ]
  }
 ]
