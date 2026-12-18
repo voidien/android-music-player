@@ -1065,6 +1065,26 @@
   - Not done, and known: the same show's next episodes count as "the one playing" for up to 4 hours after it started
     (bedtime's rule, by the show's id), so a series can run past the allowance; no warning before it runs out; no
     setting on today's page; nothing on the kid's Home says how much is left.
+- **0.2.445 candidate (the owner's idea i2, "Watch this on the TV?"; fork `encore-tv-ui-445`; worktree
+  `../encore-wt-445`, branch `roadie/ui-445`, on the 0.2.444 batch):** no server change. `IdleTvOfferHost`
+  (features/screens/idle-tv-offer.tsx, in the layout beside `ScreensHost`; drawn on `document.body`, as the layout's
+  own part is hidden while the player fills the window) watches `usePlayback()`: 1.5 s after a title starts here it
+  asks `/api/tv/screens` once and `pickIdle` (lib/encore/idle-tv.ts) takes the profile's own screens (not `kid`, not
+  `paired`, not this device's `tv.screenId`) with neither `now.video` nor `state.video`: the one last cast to
+  (`encore.castLast`, written by `openRemote`), else the newest `since`. The offer (`data-ui="idle-tv-offer"`, under
+  the player's top bar at the end side, 10 s): `idle-tv-watch` calls `playThere` (now exported from screens.tsx) with
+  the player's position and version, then stops here (`stopPlayback` on the player's page, `closePlayback` from the
+  corner player) and `openRemote`s the screen, as Play on does; `idle-tv-close` (✕) keeps the title in
+  `encore.offerIdleTv.no` (a show's id for its episodes, 300 kept) and it isn't asked again. Never: on a TV, for a
+  kids profile (no Cast to a screen there either), while casting, for a link played outside a title, twice for a
+  title in one visit, or within 30 minutes of an offer left alone (in memory). Live TV channels and recordings are
+  offered, as Play on sends those too. The switch: Settings → Account, card `encore-offer-tv` ("Offer to watch on an
+  idle TV", `encore.offerIdleTv` = false when off; this device's localStorage, not carried to the server's device
+  settings). Checks: tv_web_test "(0.2.445" (5, its own block after the casting block, its own TV "Idle test TV" and
+  browser), passing alone. Not done, and known: any idle screen counts, a phone or computer used as a screen too (the
+  server doesn't say which is a TV); the check that the offer covers none of the player's buttons ran with the
+  trimmed run's video not loading, so the control bars weren't up (placement checked by eye against the top bar's
+  height only); not tried in the app on a phone, nor with a movie or an episode in a browser check.
 - **Live TV, left as it is:** the global search page still finds only channels (Discover's box finds programmes). Next:
   settings s1, s2, anime n1, the browser player p1, ideas i1, i2.
 - **Batches:** 0.2.418 released (414–418); 0.2.422 released (419–422, run 50230713726); 0.2.427 released (423–427, run
@@ -2247,3 +2267,30 @@ onn_4k_1 has adb to the owner's onn 4K box and is building a home launcher. The 
   - a per-device token made on Encore's Account page;
   - a content provider exported by app.encore.tv that the launcher reads on the box.
 - **0.2.441 candidate (the audit's i2: two ideas neither look had, in the new look only):** an anime's Characters and Staff, and Where to watch on every title's page. Server: `anilist.people` (query `People`: 12 characters by role with the first Japanese voice, 8 staff, one person's jobs joined; adult or unknown: 404), `GET /api/tv/anime/<id>/people` (`api_tv_anime_people` in anime.py, kept a week under `alpeople` in alcache.py, an old answer when AniList is busy); a kids profile reaches it only for an anime it may watch (kids.py `ALLOW`, `ANIME_ROUTE`). Fork: `AnimePeople` (app/item/_components/anime-people.tsx: rows `anime-characters` and `anime-staff` of `anime-person` cards, which open nothing; after Cast and Crew on a title's page and on `/anime/<id>`), `WhereToWatch` (app/item/_components/where-to-watch.tsx: `where-to-watch` under the header of a Movie or Series, `where-link` in a new tab, `where-name` on a TV, at most 8 then "and N more"; an anime: `sites` of `/api/tv/anime/<id>`, else `/api/tv/addon/where`), `useWhere` shared with `WhereElse` (features/versions/where-else.tsx, unchanged for when nothing is found). Fakes: AniList's `People` in mock_media.py (1001 has them). Checks: test_anime.py `test_characters_and_staff`, tv_anime_test "an anime's characters", tv_web_test "(0.2.441". In a browser check, pictures and responses the page's service worker asks for are seen only on the context (`ctx.route`, `ctx.waitForEvent("response")`), not the page. Not done: nothing known shows no line (no JustWatch search there; it's still under Versions when nothing is found); a kids profile sees the line as today's page shows it a kid; characters and staff don't open a page.
+- **0.2.446 candidate (the owner's i1 for YouTube; fork `encore-tv-ui-446`):** one Up next list that shows exactly what
+  will play, each row marked. `whatPlays(ahead, suggest)` in `lib/encore/youtube.ts` turns `youtubeAhead`'s answer
+  into ordered rows `{id, from: 'queue' | 'list' | 'suggested', listName?, video, card?}`: your queue, then the list
+  you're in (none after a Short; ones also in your queue once), and YouTube's suggestion only when nothing else is
+  ahead (after a queue or a list the suggestion is the last video's own, not known yet: the list says "After these,
+  YouTube's suggestion for the last one", `upNextThen`). `upNextOf` plays its first row, so the list and what plays
+  are one answer. `YoutubeUpNext` (app/item/_components/youtube-upnext.tsx: `data-ui="up-next-list"`, rows
+  `data-row="up-next"` with `data-from` and a mark `data-ui="up-next-mark"`: Queue, the list's name or List,
+  Suggested; `up-next-then` under them) replaced `YoutubeQueue` in the player's Queue and Up next
+  (youtube-actions.tsx), under the app's video on a phone (app-watch-page.tsx) and on a video's page (app/item/page.tsx);
+  the queue's rows keep `youtube-queue` / `youtube-queue-video`, Move up, Remove and Clear (now "Clear your queue",
+  under them); Related stays under it, whole (the suggested one is in both). The TV's panel (`TvPanel`,
+  app-actions.tsx) draws the same rows with the same marks (`tv-panel-plays`, each `tv-panel-video` with
+  `data-from`), then Related without the suggested one. A list's name is kept when it's started by name
+  (`setYoutubeQueue(videos, whole, name)`, `encore.ytQueueName`: a YouTube playlist's Play all and Shuffle, your own
+  playlists', Shuffle on Watch later / Liked); a list a card was tapped in has none and says List. **A change of
+  what plays:** a queued video that wasn't in the list used to make the list forgotten (as today's page, `Player.open`
+  with no `queue`), so "queue, then the list" was never true; now the list waits and goes on after it from where it
+  was (`listAfter(vid, queued)`: `encore.ytQueueAt` the list's video last played, `encore.ytQueueVia` the ids seen in
+  your queue while the list is on; `setYoutubeQueue` clears both), also for what goes to a screen (`queueAfter` in
+  features/screens/screens.tsx). Autoplay off (`useAutoplay`: Settings → Playback's switch, `EnableNextEpisodeAutoPlay`): no
+  Suggested row, and the list says nothing starts by itself. When Hide watched leaves every suggestion out (on a
+  whole test run by then: a video played and left counts as seen, `seen_ids`), no row shows and the list says
+  "Everything suggested has been watched, so nothing plays by itself", as today's page does at a video's end; the
+  check marks the two suggestions watched for that, then not watched for the Suggested row, and takes the marks back.
+  Checks: tv_web_test "(0.2.446" (7, after the 0.2.434 block; they reroute plans to AV1 720p30 as 0.2.434's). Not done: no browser check with autoplay off (the new look
+  has no route to set it from a test); a tapped list's name (a channel, a search); today's page is unchanged.
