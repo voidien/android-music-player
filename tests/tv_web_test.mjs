@@ -3269,6 +3269,10 @@ try {
         await page.goto(BASE + "/next/#/item/ytlist:PLfakeplaylist01");
         const i1Yt = await i1Shuffle("[data-ui=youtube-playlist-actions] [data-name=play-all] + [data-name=shuffle]:not([disabled])", "vvvvvvvvvv2");
         ok(i1Yt.went && i1Yt.ids === "vvvvvvvvvv2,vvvvvvvvvv1", `(0.2.437) the new look: a YouTube playlist's page has Shuffle beside Play all (${i1Yt.went}, ${i1Yt.ids})`);
+        // (0.2.447, the owner's p2) a channel's page has Shuffle too: its videos, mixed
+        await page.goto(BASE + "/next/#/item/ytchannel:UCfakechannel00000000001");
+        const i1Ch = await i1Shuffle("[data-name=channel-shuffle]:not([disabled])", "");
+        ok(i1Ch.went && i1Ch.ids.split(",").length >= 3, `(0.2.447) the new look: a YouTube channel's page has Shuffle, its videos in a mixed order (the owner's p2) (${i1Ch.went}, ${i1Ch.ids})`);
         // Watch later (the newest saved is first: Second, First) and Liked; History and the feed have no Shuffle
         await page.goto(BASE + "/next/#/");
         await page.waitForFunction(() => !!document.querySelector("[data-ui]"), null, { timeout: 20000 }).catch(() => {});
@@ -9795,6 +9799,17 @@ try {
     ok(await ap.evaluate(() => fetch("/api/kids/status").then((r) => r.json()).then((d) => d.allowance.now === false && d.allowance.until > Date.now() / 1000 + 1500))
       && await ap.evaluate(() => fetch("/api/tv/play/vvvvvvvvvv1").then((r) => r.status)) === 200,
       "(0.2.444) its grown-up's PIN on the cover: 30 more minutes, and the video starts");
+    {   // (0.2.447, the owner's p2) a video card's menu on a kids profile has no Mark as watched (its grown-up sees what it watched)
+      await ap.goto("about:blank");
+      await ap.goto(BASE + "/next/#/item/video:vvvvvvvvvv1");
+      const card = ap.locator("[data-ui=youtube-related] [data-card-of^='video:'] a").first();
+      await card.waitFor({ timeout: 20000 }).catch(() => {});
+      await card.click({ button: "right", timeout: 10000 }).catch(() => {});
+      const menu = await ap.locator("[data-ui=item-menu]").waitFor({ timeout: 10000 }).then(() => true, () => false);
+      const marks = await ap.locator("[data-ui=item-menu] [data-name=mark-watched], [data-ui=item-menu] [data-name=mark-unwatched]").count();
+      ok(menu && marks === 0, `(0.2.447) the new look on a kids profile: a video card's menu has no Mark as watched (the owner's p2) (${menu}, ${marks})`);
+      await ap.keyboard.press("Escape").catch(() => {});
+    }
     // as found: back to the grown-up, the kids profile and the PIN gone
     ok(await post("/api/kids/leave", { pin: "2468" }) === 200, "(0.2.444) and back to the grown-up with their PIN");
     await ap.evaluate(async (id) => {
@@ -10435,6 +10450,14 @@ try {
         `(0.2.416) the new look's panel: Up next has Shuffle and Hide watched; Hide watched leaves the watched ones out and says how many (${chips}; ${shown}/${all}, ${hid}/${unwatched}, "${note}")`);
       await yp.locator("[data-ui=tv-panel-chips] [data-name=upnext-hide-watched]").click();
       await waitFor(yp, () => document.querySelector("[data-name=upnext-hide-watched]")?.getAttribute("aria-pressed") === "false", null, { timeout: 10000 }).catch(() => {});
+      // (0.2.447, the owner's p2: Hide watched is the profile's now, not this device's: back on, its default, for what comes after)
+      const prof = await yp.evaluate(() => fetch("/api/me").then((r) => r.json()).then((d) => JSON.stringify(d.settings || {})));
+      await yp.locator("[data-ui=tv-panel-chips] [data-name=upnext-hide-watched]").click();
+      await waitFor(yp, () => document.querySelector("[data-name=upnext-hide-watched]")?.getAttribute("aria-pressed") === "true", null, { timeout: 10000 }).catch(() => {});
+      await yp.waitForTimeout(1200);   // (a setting is sent to the server half a second after it changes)
+      const profAfter = await yp.evaluate(() => fetch("/api/me").then((r) => r.json()).then((d) => JSON.stringify(d.settings || {})));
+      ok(/ytUpNextHideWatched/.test(prof) && !/ytUpNextHideWatched/.test(profAfter),
+        `(0.2.447) the new look: Up next's Hide watched is kept on the profile (off: kept; on again: its default) (the owner's p2) (${prof.length}, ${profAfter.length})`);
     }
     ok(await yp.evaluate(() => getComputedStyle(document.body).backgroundColor === "rgba(0, 0, 0, 0)" && document.documentElement.hasAttribute("data-tv-panel")),
       "the new look's panel over the TV app's video: the page see-through around it (the video shows)");
@@ -10781,11 +10804,23 @@ try {
     await tc.addInitScript(FAKE);
     await tc.addInitScript(() => { try { localStorage.setItem("tv.screenId", JSON.stringify("idletesttv000001")); } catch { /* fine */ }
       window.__isTV = true; const b = window.EncoreTVAndroid; b.isTV = () => true; b.deviceName = () => "Idle test TV"; });
-    const tv = await tc.newPage();
-    await tv.goto(BASE + "/#/");
     const rc = await browser.newContext({ viewport: { width: 1280, height: 800 }, storageState: await ctx.storageState() });
     const rp = await rc.newPage();
     const errs = []; rp.on("pageerror", (e) => errs.push(String(e)));
+    {   // (the owner's w2, 2026-12-18) only a TV is offered: a computer used as a screen, idle, isn't (no &tv=1)
+      const desk = await rc.newPage();
+      await desk.goto(BASE + "/api/tv/screens");
+      await desk.evaluate(() => { window.__es = new EventSource("/api/tv/screens/events?id=idledeskscr0001&name=Desk%20screen"); });
+      const listed = await waitFor(rp, () => fetch("/api/tv/screens").then((r) => r.json()).then((d) => d.screens.some((x) => x.id === "idledeskscr0001" && !x.tv)),
+        undefined, { timeout: 15000 }).then(() => true, () => false);
+      await rp.goto(BASE + "/next/#/"); await rp.locator("[data-name=screens]:not([data-ui=dialog]):visible").first().waitFor({ timeout: 20000 });
+      await rp.goto(BASE + "/next/#/play/video:vvvvvvvvvv1?source="); await rp.locator("[data-page=player]").waitFor({ timeout: 20000 });
+      const offeredDesk = await rp.locator("[data-ui=idle-tv-offer]").waitFor({ timeout: 6000 }).then(() => true, () => false);
+      ok(listed && !offeredDesk, `(0.2.447) the new look: a computer used as a screen, idle, isn't offered: only a TV is (the owner's w2) (${listed}, ${offeredDesk})`);
+      await desk.evaluate(() => window.__es.close()); await desk.close();
+    }
+    const tv = await tc.newPage();
+    await tv.goto(BASE + "/#/");
     await rp.goto(BASE + "/next/#/");
     const tvIs = (idle) => waitFor(rp, (idle) => fetch("/api/tv/screens").then((r) => r.json()).then((d) => { const s = d.screens.find((x) => x.id === "idletesttv000001");
       return !!s && (!(s.now?.video || s.state?.video)) === idle; }), idle, { timeout: 20000 }).then(() => true, () => false);
@@ -11152,6 +11187,9 @@ try {
     await np.locator('[data-ui=episode-block][data-block="51"][aria-expanded=true]').waitFor({ timeout: 30000 });
     hs = await heads();
     ok(hs[0].endsWith("|false|✓ All watched") && hs[1].endsWith("|true|10 of 50 watched"), "(0.2.433) the new look's long list: the block with your next episode open, how far you are on each " + JSON.stringify(hs));
+    await np.waitForFunction(() => /E61$/.test((document.querySelector("[data-ui=item-action][data-name=play]")?.textContent || "").trim()), null, { timeout: 15000 }).catch(() => {});
+    const playSays = (await np.locator("[data-ui=item-action][data-name=play]").innerText({ timeout: 5000 }).catch(() => "")).trim();
+    ok(/E61$/.test(playSays), "(0.2.447) the new look: Play on an anime's page follows your AniList list's progress, its 61st episode after 60 (the owner's t3) (" + playSays + ")");
     await np.click('[data-ui=episode-block][data-block="101"]');
     await np.locator('[data-ui=episode-block][data-block="101"][aria-expanded=true]').waitFor({ timeout: 10000 });
     ok(await np.locator("[data-ui=episode-block][aria-expanded=true]").count() === 1 && await drawn() === 20, "(0.2.433) the new look's long list: a heading opens its block, the open one folds (" + await drawn() + ")");
@@ -11235,23 +11273,23 @@ try {
     ok(unreminded && !!listed && !(await un5.locator("[data-name=anime-remind]").count()),
       "(0.2.433) the new look's anime page: the reminder comes off; kept on your list from its page (" + listed + "), and no Remind me once you're Watching it");
     await api("/api/tv/anime/list", { id: 1005, remove: true });
+    // (the owner's t3, 2026-12-18: no "Can't play here yet" row: an anime the addons can't play isn't listed in Seasons,
+    // Search's Anime or your anime list; its own page is still there, as above)
     await open("/anime/seasons?genre=Mystery");
-    const other = np.locator('[data-ui=anime-seasons] [data-ui=anime-others] [data-anime="1005"] a');
-    await other.waitFor({ timeout: 30000 });
-    const leftSays = (await np.locator("[data-ui=anime-seasons] [data-ui=anime-others-note]").innerText()).trim();
-    await other.click();
-    await un5.waitFor({ timeout: 20000 });
-    ok(/doesn't know a Kitsu id for these \(1\)/.test(leftSays), "(0.2.433) the new look's Seasons: an anime that can't play yet is listed and opens its page (" + leftSays + ")");
-    // …and the lists that left such anime out without saying: Search's Anime, and Discover's Anime (your list)
+    await np.locator("[data-ui=anime-seasons]").waitFor({ timeout: 30000 });
+    await np.waitForTimeout(1500);
+    const seasonsOther = await np.locator("[data-ui=anime-others]").count();
     await open("/search?in=anime&q=Unmapped");
-    const foundOther = await np.locator('[data-ui=search-results] [data-ui=anime-others] [data-anime="1005"] a').getAttribute("href", { timeout: 30000 }).catch(() => "");
+    await np.locator("[data-ui=search-results]").waitFor({ timeout: 30000 }).catch(() => {});
+    await np.waitForTimeout(1500);
+    const foundOther = await np.locator("[data-ui=anime-others]").count();
     await api("/api/tv/anime/list", { id: 1005, status: "PLANNING" });
     await open("/discover/view:anime:all?genre=" + encodeURIComponent("Plan to watch"));
-    const listedOther = await np.locator('[data-ui=anime-others] [data-anime="1005"] a').getAttribute("href", { timeout: 30000 }).catch(() => "");
-    const listedLine = (await np.locator('[data-ui=anime-others] [data-anime="1005"]').innerText().catch(() => "")).replace(/\s+/g, " ").trim();
+    await np.waitForTimeout(2500);
+    const listedOther = await np.locator("[data-ui=anime-others]").count();
     await api("/api/tv/anime/list", { id: 1005, remove: true });
-    ok(foundOther === "#/anime/1005" && listedOther === "#/anime/1005" && /Plan to watch/.test(listedLine),
-      "(0.2.433) the new look: Search's Anime and your anime list show the ones that can't play yet, each opening its page (" + foundOther + "; " + listedLine + ")");
+    ok(!seasonsOther && !foundOther && !listedOther,
+      `(0.2.447) the new look: no "Can't play here yet" row in Seasons, Search's Anime or your anime list (the owner's t3) (${seasonsOther}, ${foundOther}, ${listedOther})`);
     // an anime whose Kitsu id the server then finds (Kitsu's own mappings: the fake's 1004): its page moves on to its show
     await open("/anime/1004");
     const moved = await np.waitForFunction(() => /series(:|%3A)kitsu(:|%3A)4$/.test(location.hash.split("?")[0]), null, { timeout: 20000 }).then(() => true, () => false);

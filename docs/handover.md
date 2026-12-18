@@ -1,5 +1,19 @@
 # Handover for the next Claude session (2026-11-03, updated 2026-11-06 late evening)
 
+## 2026-12-18 from 07:30 CST: an 8-hour /solo stretch (8): the stretch-7 page's answers
+
+- **The briefing (memory `briefing-2026-12-18-solo8`):** the owner answered the stretch-7 decisions page (JQFFJ3…,
+  memory `stretch7-page-2026-12-18`) and said "answered. Continue working"; then "Feel free to use the onn box right
+  now" (as the test profile, switched back after). Wanted, in this order: w2, k2, t2, t3, p2 (five), p4 (all in
+  0.2.447), then i1 (five ideas), n1 (five app items: an app build), n3 (five design-pass items), i2 (plan the
+  switch to the new look: a list of what's left and a date). As built: u1, u2, w1, k1, a1, a2, t1, p1, p3, p5; no
+  ticks on k3, p6; n2 not now.
+- **0.2.447 candidate** (worktree `../encore-wt-447`, branch `roadie/ui-447`, fork `encore-tv-ui-447`; release texts
+  `.claude/rel/msg447.txt`, `line447.txt` in the main checkout): see its handover line.
+- **/tmp on this PC** filled up (tmpfs, 16 GB) with old test servers' data folders (`/tmp/tmp*` with `encore.db`, and
+  the borrowed-tracks fixtures): tv_addons_test's borrowed tracks then fail with "Less than 0 GB free" (it wants 2 GB
+  free). Removed those older than six hours on 2026-12-18.
+
 ## 2026-12-15 from 12:30 CST: an 8-hour /solo stretch (6): the UI redo, today's pages in the new look
 
 - **The briefing (memory `briefing-2026-12-15-solo6`, page BWbXJN…, unanswered: defaults in `.claude/solo-questions.md`

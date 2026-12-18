@@ -59,7 +59,7 @@ window.ScreenKit = (cfg) => {
     // time up to a minute (at once when the device is back online). While it's closed this isn't a screen (listening is
     // false); back after any break, the page says again what it's playing (onStart).
     function listen() {
-      const e = es = new EventSource(`${P}/events?id=${id()}&name=${enc(name())}`);
+      const e = es = new EventSource(`${P}/events?id=${id()}&name=${enc(name())}${tvMode ? "&tv=1" : ""}`);   // (tv: a TV, not a phone or computer used as a screen: the owner's w2)
       e.onopen = () => { wait = 2000; if (lost) { lost = false; S.onStart?.(true, id()); } };
       e.onmessage = (m) => { try { handle(JSON.parse(m.data)); } catch { /* ignore */ } };
       e.onerror = () => {
