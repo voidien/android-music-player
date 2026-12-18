@@ -173,7 +173,7 @@ try {
     await sp.close();
   }
   // --- first visit: create the admin profile from the TV page
-  await page.goto(BASE + "/");
+  await page.goto(BASE + "/classic/");
   await page.waitForSelector("#gate-form");
   ok(await page.textContent("#gate h1") === "Welcome to Encore TV", "setup screen on first visit");
   await page.fill("[name=username]", "viewer");
@@ -424,7 +424,7 @@ try {
 
   // --- a channel: dates on every card, sort, search inside it, load more
   // --- a link another app hands over (the app loads #/open?u=...): to the video (with its start time), a playlist, or a refusal
-  const openLink = async (u) => { await page.goto(BASE + "/#/open?u=" + encodeURIComponent(u)); };
+  const openLink = async (u) => { await page.goto(BASE + "/classic/#/open?u=" + encodeURIComponent(u)); };
   await openLink("https://youtu.be/vvvvvvvvvv1?t=2&si=share");
   await page.waitForFunction(() => location.hash === "#/watch/vvvvvvvvvv1?t=2", null, { timeout: 10000 });
   await page.waitForFunction(() => document.querySelector("#video").currentTime >= 1.5, null, { timeout: 20000 });
@@ -439,7 +439,7 @@ try {
   await page.waitForFunction(() => location.hash === "#/" && /isn't a link/.test(document.querySelector("#toast")?.textContent || ""));
   ok(true, "another site's link is refused, with a message");
 
-  await page.goto(BASE + "/#/channel/@fake");
+  await page.goto(BASE + "/classic/#/channel/@fake");
   await page.waitForSelector("#ch-items .vcard");
   ok(await page.$$eval("#ch-items .vcard", (v) => v.length) === 60, "channel: first 60 videos");
   ok(await page.$$eval("#ch-items .vcard", (v) => v.every((x) => /ago/.test(x.textContent))), "channel: every card says when it was uploaded");
@@ -454,7 +454,7 @@ try {
   await page.waitForFunction(() => { const t = [...document.querySelectorAll("#ch-items .v-title")];
     return location.hash.includes("q=upload") && t.length > 0 && t.every((x) => /upload 12/i.test(x.textContent)); }, null, { timeout: 15000 });
   ok(true, "channel: search inside it");
-  await page.goto(BASE + "/#/watch/vvvvvvvvvv2");
+  await page.goto(BASE + "/classic/#/watch/vvvvvvvvvv2");
   await page.waitForSelector("#w-like");
 
   // --- library: like, save, subscribe, then see it all on Home and in Library
@@ -470,7 +470,7 @@ try {
   await page.click(".w-row .sub-btn");
   await page.waitForFunction(() => document.querySelector(".w-row .sub-btn")?.textContent === "Subscribed");
   ok(true, "subscribe to its channel");
-  await page.goto(BASE + "/#/");
+  await page.goto(BASE + "/classic/#/");
   await page.waitForSelector("#home-more h2");
   const heads = await page.$$eval("#home-more h2", (h) => h.map((x) => x.textContent));
   ok(heads.includes("New from your subscriptions"), "home: new videos from subscriptions");
@@ -522,16 +522,16 @@ try {
   await page.waitForSelector("#alert-n[hidden]", { state: "attached" });
   ok(seenAt === 2000, "alerts: looking clears the count (seen up to the server's now)");
   await page.unroute("**/api/tv/alerts/seen"); await page.unroute("**/api/tv/alerts");
-  await page.goto(BASE + "/#/");
+  await page.goto(BASE + "/classic/#/");
   // the PIN lock (shared/pinlock.js; the server enforces it): set in Account, the page locks when it's out of sight
-  await page.goto(BASE + "/#/account");
+  await page.goto(BASE + "/classic/#/account");
   await page.waitForSelector("#pin-panel #pl-form");
   await page.fill('#pin-panel input[name="pin"]', "2468");
   await page.click('#pin-panel #pl-form button[type="submit"]');
   await page.waitForSelector("#pin-panel #pl-idle");
   ok(true, "PIN lock: set in Account");
   await page.evaluate(() => fetch("/api/lock/now", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }));   // (as a hidden tab does)
-  await page.goto(BASE + "/#/");
+  await page.goto(BASE + "/classic/#/");
   await page.waitForSelector("#pinlock .pl-pad");
   ok(await page.evaluate(() => document.activeElement?.dataset.k === "1"), "PIN lock: a locked session shows the lock, the number pad ready for a remote or a finger");
   for (const k of ["1", "1", "1", "1"]) await page.click(`#pinlock [data-k="${k}"]`);
@@ -548,7 +548,7 @@ try {
   await page.evaluate(() => { delete document.hidden; });
   await page.evaluate(() => fetch("/api/lock/unlock", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ pin: "2468" }) }));
   await page.evaluate(() => fetch("/api/lock/pin/remove", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }));
-  await page.goto(BASE + "/#/");
+  await page.goto(BASE + "/classic/#/");
   // stopped half-way on another device (the test clips are too short to leave part-way here)
   await page.evaluate(async () => {
     const v = await (await fetch("/api/tv/watch/vvvvvvvvvv1")).json();
@@ -568,7 +568,7 @@ try {
   // with no playlists, Library names the menu item that makes one, "Save to playlist" (it said "Save": the audit's change 32)
   await page.route("**/api/tv/playlists", (r) => (r.request().method() === "GET"
     ? r.fulfill({ status: 200, contentType: "application/json", body: '{"playlists":[]}' }) : r.continue()));
-  await page.goto(BASE + "/#/library");
+  await page.goto(BASE + "/classic/#/library");
   const noLists = await page.waitForSelector("#lib-pl .empty:not(:has(.spinner))", { timeout: 8000 }).then((e) => e.textContent()).catch(() => "");
   await page.unroute("**/api/tv/playlists");
   // (the wait is for the list's answer, not the "loading" box: that's an .empty too, with a spinner)
@@ -580,7 +580,7 @@ try {
   await page.evaluate(() => { HomeRows.load = window.__hl; });
   ok(/Couldn't load this: Can't reach your server/.test(homeSays) && (homeSays.match(/Couldn't load this/g) || []).length === 1,
     `Home with every row failing says so once, with Try again ("${homeSays.trim().slice(0, 80)}")`);
-  await page.goto(BASE + "/#/library");
+  await page.goto(BASE + "/classic/#/library");
   await page.waitForSelector("#lib-pl .vcard");
   ok((await page.textContent("#lib-pl")).includes("Watch later"), "library: your playlist");
   await page.click("#lib-pl .vcard");
@@ -611,14 +611,14 @@ try {
     for (const v of p.items.filter((x) => ["mmmmmmmmmm1", "oooooooooo1"].includes(x.id)))
       await fetch(`/api/tv/playlists/${pid}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ remove: v.item }) });
   }, pid);
-  await page.goto(BASE + "/#/liked");
+  await page.goto(BASE + "/classic/#/liked");
   await page.waitForSelector(".grid .vcard");
   ok((await page.textContent(".grid")).includes("Second Video"), "liked videos page");
-  await page.goto(BASE + "/#/history");
+  await page.goto(BASE + "/classic/#/history");
   await page.waitForSelector(".grid .vcard");
   ok(await page.$$eval(".grid .vcard", (v) => v.length) >= 2, "history page");
   // Your stats (the owner's picks, 2026-11-04): from Library; the numbers, the last 30 days, the streak, what most
-  await page.goto(BASE + "/#/library");
+  await page.goto(BASE + "/classic/#/library");
   await page.click('.lib-links a[href="#/stats"]');
   await page.waitForSelector(".stats-page .st-tile");
   ok(await page.$$eval(".st-tile", (t) => t.length) === 5 && await page.$$eval(".st-chart .st-bar", (b) => b.length) === 30
@@ -636,7 +636,7 @@ try {
   // watched, a card at a time, the year's top song quietly under it
   await page.evaluate(() => fetch("/api/history", { method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ track: { id: "aaaaaaaaaaa", title: "First Song", artists: [{ name: "Fake Band" }], duration: 200 } }) }));
-  await page.goto(BASE + "/#/");
+  await page.goto(BASE + "/classic/#/");
   await page.waitForSelector("#home-search");
   await page.evaluate(() => { state.me.recap = { ...state.me.recap, seen: false }; route(); });
   await page.waitForSelector(".recap-banner #recap-open");
@@ -653,7 +653,7 @@ try {
   await page.click('#recap a[data-rc="close"]');
   await page.waitForFunction(() => location.hash === "#/" && !!document.querySelector("#home-search") && !document.querySelector(".recap-banner"));
   ok(true, "the recap: Close, Home without the banner");
-  await page.goto(BASE + "/#/stats");
+  await page.goto(BASE + "/classic/#/stats");
   await page.waitForSelector(".stats-page .recap-banner a[href='#/recap']");
   ok(true, "the recap: on Your stats after it's watched (Watch again)");
   // the server's What's new (the owner's ask, 2026-11-04): once after it updates (here: a profile that last saw an old one)
@@ -667,7 +667,7 @@ try {
   await page.waitForSelector("#view h1");
   await sleep(1500);
   ok(await page.evaluate(() => document.querySelector("#menu").hidden), "What's new: only once");
-  await page.goto(BASE + "/#/account");
+  await page.goto(BASE + "/classic/#/account");
   await page.click("#upd-news");
   await page.waitForSelector('#menu:not([hidden]) .t-title:has-text("What\'s new on your server")', { timeout: 10000 });
   ok(await page.$$eval("#menu .upd-ver", (x) => x.length) >= 2, "Account → App & updates: What's new, any time (a button: a card on a TV)");
@@ -687,8 +687,9 @@ try {
   await page.unroute(/\/api\/updates\?/);
   ok(!(await page.evaluate(() => caches.keys())).includes("tv-shell-0.0.1-test"), "Reload: the service worker's kept copies are dropped first, then the page loads again");
   // Encore TV's new look (web-tv/next, AIOStreams' app with Encore's changes: docs/ui-overhaul-research.md section 8):
-  // Account → Try it opens it signed in as you, in Encore's colours; Back to Encore TV comes back. And the source.
-  await page.goto(BASE + "/#/account");
+  // Account → Open it (since the switch, docs/new-look-switch-plan.md §B: the site's page at /) opens it signed in as
+  // you, in Encore's colours; Today's page comes back to /classic/. And the source.
+  await page.goto(BASE + "/classic/#/account");
   await page.waitForSelector(".upd-panel #upd-next", { timeout: 15000 });
   ok(await page.$eval(".upd-panel a[href='/api/source']", (a) => a.hasAttribute("download")), "Account → App & updates: Encore's source, a download");
   const nextErrs = [];
@@ -696,8 +697,8 @@ try {
   page.on("pageerror", onNextErr);
   await page.click("#upd-next");
   await page.waitForSelector("[data-ui=home-rows]", { timeout: 20000 });
-  ok(await page.evaluate(() => location.pathname) === "/next/" && await page.title() === "Encore TV",
-    "the new look at /next/: signed in as you, no sign-in to do");
+  ok(await page.evaluate(() => location.pathname) === "/" && await page.title() === "Encore TV",
+    "the new look at /: signed in as you, no sign-in to do");
   ok(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--color-brand-500").trim()) === "255 77 90",
     "the new look: Encore's coral, not AIOStreams' colours");
   ok(await page.$eval("link[rel=icon]", (l) => l.getAttribute("href")) === "/next/logo.svg", "the new look: Encore's logo");
@@ -709,38 +710,27 @@ try {
   const deskSize = page.viewportSize();
   await page.setViewportSize({ width: 390, height: 844 });
   await page.locator("[data-ui=mobile-nav-item][aria-label=Account]").click({ timeout: 10000 });
-  await Promise.all([page.waitForURL(BASE + "/", { timeout: 15000 }), page.locator("[role=menuitem][data-name=todays-page]").click({ timeout: 10000 })]);
+  await Promise.all([page.waitForURL(BASE + "/classic/", { timeout: 15000 }), page.locator("[role=menuitem][data-name=todays-page]").click({ timeout: 10000 })]);
   await page.setViewportSize(deskSize);
   page.off("pageerror", onNextErr);
   ok(!nextErrs.length, "the new look: Today's page under You (the owner's i2, 0.2.334), and nothing went wrong on it" + (nextErrs.length ? `: ${nextErrs[0]}` : ""));
-  // (0.2.334, the owner's i1 and i2) the new look first in a browser: Account → App & updates → Open it first here; today's
-  // Home then opens it; Today's page in its menu stays on today's page in that tab; Turn off
+  // (the switch, docs/new-look-switch-plan.md §B) the new look at /; today's page at /classic/ stays there (its Home
+  // sends nowhere, as before for a device with the new look off); today's link at / opens the new look's own page for it
+  // (its lib/encore/new-look.ts todaysLinkAtStart, as a phone notification's)
   {
-    await page.goto(BASE + "/#/account");
-    await page.waitForSelector(".upd-panel #upd-next-app", { timeout: 15000 });
-    await Promise.all([page.waitForURL((u) => u.pathname === "/next/", { timeout: 15000 }), page.click(".upd-panel #upd-next-app")]);
-    const keys = () => page.evaluate(() => [localStorage.getItem("encore.newLook"), localStorage.getItem("encore.next.appPlayer"), sessionStorage.getItem("encore.today")].join());
-    const turnedOn = await keys();
     await page.goto(BASE + "/");
-    await page.waitForURL((u) => u.pathname === "/next/", { timeout: 15000 }).catch(() => {});
-    const sent = await page.evaluate(() => location.pathname);
     await page.waitForSelector("[data-ui=home-rows]", { timeout: 20000 });
-    await page.setViewportSize({ width: 390, height: 844 });
-    await page.locator("[data-ui=mobile-nav-item][aria-label=Account]").click({ timeout: 10000 });
-    await Promise.all([page.waitForURL((u) => u.pathname === "/", { timeout: 15000 }), page.locator("[role=menuitem][data-name=todays-page]").click({ timeout: 10000 })]);
-    await page.setViewportSize(deskSize);
+    const atRoot = await page.evaluate(() => location.pathname);
+    await page.goto(BASE + "/classic/");
     await page.waitForSelector("#home-more h2", { timeout: 20000 }).catch(() => {});
+    await page.waitForTimeout(1500);
     const stayed = await page.evaluate(() => location.pathname);
-    ok(turnedOn === "1,," && sent === "/next/" && stayed === "/",
-      "the new look first in a browser (i1): Open it first here, today's Home sends you there, its menu's Today's page stays here " + JSON.stringify({ turnedOn, sent, stayed }));
-    await page.goto(BASE + "/#/account");
-    await page.waitForSelector(".upd-panel #upd-next-app[data-on='1']", { timeout: 15000 });
-    await page.click(".upd-panel #upd-next-app");
-    await page.waitForSelector(".upd-panel #upd-next-app[data-on='0']", { timeout: 10000 });
-    ok((await keys()).startsWith(","), "…and Turn off: today's page opens first again");
-    await page.evaluate(() => sessionStorage.removeItem("encore.today"));
+    await page.goto(BASE + "/#/title/movie/tt0000001");
+    const titled = await page.waitForURL((u) => u.pathname === "/" && /item(\/|%2F)movie(:|%3A)tt0000001/.test(u.hash), { timeout: 15000 }).then(() => true, () => false);
+    ok(atRoot === "/" && stayed === "/classic/" && titled,
+      "the switch: the new look at /, today's page stays at /classic/, and today's link at / opens the new look's page " + JSON.stringify({ atRoot, stayed, titled }));
   }
-  await page.goto(BASE + "/#/subscriptions");
+  await page.goto(BASE + "/classic/#/subscriptions");
   await page.waitForSelector("#s-list .ccard");
   ok((await page.textContent("#s-list")).includes("Fake Channel"), "subscriptions page");
   // signed in to YouTube (on the music site): its subscriptions show up by themselves, no button to press
@@ -749,24 +739,24 @@ try {
   await page.reload();
   await page.waitForFunction(() => [...document.querySelectorAll("#s-list h2")].some((h) => h.textContent.startsWith("On YouTube")));
   ok((await page.textContent("#s-list")).includes("Other"), "signed in to YouTube: its subscriptions show up by themselves");
-  await page.goto(BASE + "/#/");
+  await page.goto(BASE + "/classic/#/");
   await page.waitForFunction(() => document.querySelector("#home-more")?.textContent.includes("From a YouTube subscription"));
   ok(true, "home: new videos from YouTube subscriptions too");
   await page.evaluate(() => fetch("/api/me/youtube", { method: "DELETE" }));
 
   // --- download to the server, then it plays from there
-  await page.goto(BASE + "/#/watch/vvvvvvvvvv2");
+  await page.goto(BASE + "/classic/#/watch/vvvvvvvvvv2");
   await page.waitForSelector("#w-dl");
   await page.click("#w-dl");
   await page.click("#menu .menu-item >> text=360p >> nth=-1");   // (the last 360p: "keep on the server"; the first saves to this device)
   await page.waitForSelector("#toast:not([hidden]) >> text=Downloading to the server");
-  await page.goto(BASE + "/#/downloads");
+  await page.goto(BASE + "/classic/#/downloads");
   await page.waitForFunction(() => document.querySelector("#d-lib")?.textContent.includes("Second Video"), null, { timeout: 20000 });
   ok(true, "downloads page shows the video on the server");
   ok(await page.evaluate(() => fetch("/api/tv/play/vvvvvvvvvv2").then((r) => r.json()).then((p) => p.local === true)), "and it now plays from the server's copy");
 
   // --- save to this device without keeping it on the server (the server makes a temporary file), and remove from the server
-  await page.goto(BASE + "/#/watch/vvvvvvvvvv1");
+  await page.goto(BASE + "/classic/#/watch/vvvvvvvvvv1");
   await page.waitForSelector("#w-dl");
   await page.click("#w-dl");
   const labels = await page.$$eval("#menu .menu-title, #menu .menu-item", (els) => els.map((e) => e.textContent.trim()));
@@ -777,7 +767,7 @@ try {
   ]);
   ok(/First Video \(360p\)\.mp4$/.test(dl.suggestedFilename()), `it arrives as a file on this device: ${dl.suggestedFilename()}`);
   ok(await page.evaluate(() => fetch("/api/tv/server-library/ids").then((r) => r.json()).then((j) => j.ids.vvvvvvvvvv1 === undefined)), "and it was not put in the server's library");
-  await page.goto(BASE + "/#/downloads");
+  await page.goto(BASE + "/classic/#/downloads");
   await page.waitForSelector('#d-lib [data-rm="vvvvvvvvvv2"]');
   ok(true, "Library → Downloads lists the server's videos, each with Remove");
   await page.click('#d-lib [data-rm="vvvvvvvvvv2"]');
@@ -785,7 +775,7 @@ try {
   ok(await page.evaluate(() => fetch("/api/tv/play/vvvvvvvvvv2").then((r) => r.json()).then((p) => p.local !== true)), "Remove deletes it from the server");
 
   // --- For you: picks from what you watched, with "not interested" and undo
-  await page.goto(BASE + "/#/foryou?fresh=1");
+  await page.goto(BASE + "/classic/#/foryou?fresh=1");
   await page.waitForSelector("#fy-grid .rec");
   ok((await page.textContent("#fy-grid")).includes("Old Muxed Video") && (await page.textContent("#fy-grid")).includes("Because you watched"), "For you: a pick, saying why");
   ok(!(await page.textContent("#fy-grid")).includes("Second Video"), "For you: leaves out what you've watched");
@@ -801,7 +791,7 @@ try {
   await page.click('#fy-grid [data-rec="mmmmmmmmmm1"] a.vcard', { button: "right" });
   await page.click("#menu .menu-item >> text=Don't recommend");
   await page.waitForSelector('#fy-grid [data-rec="mmmmmmmmmm1"][hidden]', { state: "attached" });
-  await page.goto(BASE + "/#/hidden");
+  await page.goto(BASE + "/classic/#/hidden");
   await page.waitForSelector(".hid-row");
   ok((await page.textContent("#hid-list")).includes("Fake Channel"), "Hidden page lists the channel");
   await page.click(".hid-row button");
@@ -813,14 +803,14 @@ try {
   let broken = true, replans = 0;
   await ctx.route("**/api/tv/media/ffffffffff1/**", (r) => (broken ? r.fulfill({ status: 404, body: "no such stream" }) : r.continue()));
   ctx.on("request", (r) => { if (/\/api\/tv\/play\/ffffffffff1/.test(r.url()) && ++replans === 2) broken = false; });
-  await page.goto(BASE + "/#/watch/ffffffffff1");
+  await page.goto(BASE + "/classic/#/watch/ffffffffff1");
   for (let t = 0; replans < 2 && t < 150; t++) await page.waitForTimeout(100);
   await page.waitForTimeout(300);
   await page.waitForFunction(() => document.querySelector("#video").currentTime > 0.5, null, { timeout: 30000 });
   ok(replans === 2 && await page.isHidden("#stage-msg"), "a failing stream: looked up again by itself, and it plays");
   await ctx.unroute("**/api/tv/media/ffffffffff1/**");
   // the admin's Server stats: who's on and what plays, and that error (it came right by itself)
-  await page.goto(BASE + "/#/admin/stats");
+  await page.goto(BASE + "/classic/#/admin/stats");
   await page.waitForSelector(".stats-tiles");
   const statsText = await page.textContent("#view");
   ok(/viewer/.test(statsText) && /Player error/.test(statsText) && /came right by itself/.test(statsText) && /Video starts/.test(statsText),
@@ -828,10 +818,10 @@ try {
   await shot(page, "server-stats");
 
   // --- unavailable and live videos explain themselves
-  await page.goto(BASE + "/#/watch/gggggggggg1");
+  await page.goto(BASE + "/classic/#/watch/gggggggggg1");
   await page.waitForFunction(() => document.querySelector("#w-info")?.textContent.includes("isn't available"), null, { timeout: 15000 });
   ok(true, "unavailable video explained");
-  await page.goto(BASE + "/#/watch/lllllllll01");
+  await page.goto(BASE + "/classic/#/watch/lllllllll01");
   await page.waitForFunction(() => document.querySelector("#video").currentTime > 0.5, null, { timeout: 25000 });
   const t0 = await page.evaluate(() => document.querySelector("#video").currentTime);
   await sleep(1500);
@@ -847,7 +837,7 @@ try {
   await shot(page, "live");
 
   // --- go-live: Live now on Home (after the server has looked); admins record channels
-  await page.goto(BASE + "/#/channel/UCfakechannel00000000001");
+  await page.goto(BASE + "/classic/#/channel/UCfakechannel00000000001");
   await page.waitForSelector("#ch-record");
   // the channel's bell: its new videos are alerts (settings tv_bells)
   await page.click('[data-bell="UCfakechannel00000000001"]');
@@ -860,11 +850,11 @@ try {
   await page.waitForSelector('#ch-items .ccard[href="#/channel/UCfeatured00000000000001"]');
   ok(/Featured Friend/.test(await page.textContent("#ch-items")) && !(await page.$("#ch-more")) && /active/.test(await page.getAttribute('#view .chip[href$="tab=related"]', "class")),
     "a channel's Related tab: channels like it (the ones it features, here)");
-  await page.goto(BASE + "/#/channel/UCfakechannel00000000001");
+  await page.goto(BASE + "/classic/#/channel/UCfakechannel00000000001");
   await page.waitForSelector("#ch-items .vcard");
   await page.click("#ch-record");
   await page.waitForFunction(() => /will be recorded/.test(document.querySelector("#toast").textContent));
-  await page.goto(BASE + "/#/admin/live");
+  await page.goto(BASE + "/classic/#/admin/live");
   await page.waitForSelector("#lr-check");
   ok(await page.$$eval(".lr-ch", (r) => r.length) === 1, "admin: the channel is on the Live recording page");
   await page.click("#lr-check");
@@ -882,7 +872,7 @@ try {
   await page.click("#lr-recs .lr-rec [data-del]");
   await page.waitForFunction(() => !document.querySelector("#lr-recs .lr-rec") && /Deleted Live Now/.test(document.querySelector("#toast").textContent));
   ok(!("lllllllll01" in (await page.evaluate(() => fetch("/api/tv/server-library/ids").then((r) => r.json()))).ids), "admin: Delete takes the recording off the server");
-  await page.goto(BASE + "/#/");
+  await page.goto(BASE + "/classic/#/");
   await page.waitForFunction(() => [...document.querySelectorAll("#home-more h2")].some((h) => /Live now/.test(h.textContent)));
   ok(await page.$('#home-more a[href^="#/watch/lllllllll01"]') && [...await page.$$eval("#home-more h2", (h) => h.map((x) => x.textContent))].some((t) => /Coming up live/.test(t)),
     "home: Live now and Coming up live, from channels you follow");
@@ -890,11 +880,11 @@ try {
 
   // --- movies and shows (flag tv_addons): this profile's own addon (a fake AIOStreams on the media host)
   ok(await page.$('[data-nav="watch"]:not([hidden])') && !(await page.$('[data-nav="movies"], [data-nav="anime"]')), "Watch is in the menu (one item for movies, shows and anime)");
-  await page.goto(BASE + "/#/watch");
+  await page.goto(BASE + "/classic/#/watch");
   await page.waitForFunction(() => location.hash === "#/movies");
   await page.waitForSelector('#m-rows a.btn[href="#/account"]');
   ok(true, "Movies & shows: says to add the addon first");
-  await page.goto(BASE + "/#/account");
+  await page.goto(BASE + "/classic/#/account");
   await page.waitForSelector("#addon-form");
   await page.fill('#addon-form input[name="url"]', "https://example.com/not-an-addon");
   await page.click("#addon-form button");
@@ -922,7 +912,7 @@ try {
   await page.click("#addon-reload");
   await page.waitForFunction(() => /Reloaded AIOStreams web/.test(document.querySelector("#toast")?.textContent || "") && document.querySelector("#addon-reload:not([disabled])"));
   ok(!(await page.innerHTML("#addon-panel")).includes("/addon/web/"), "Account: Reload reads your addon again from the link kept (no pasting it)");
-  await page.goto(BASE + "/#/movies");
+  await page.goto(BASE + "/classic/#/movies");
   await page.waitForSelector("#m-rows .tcard");
   ok((await page.$$eval(".watch-tabs .chip", (c) => c.map((x) => x.textContent))).join() === "Movies,Shows,Anime"
     && await page.$('.watch-tabs .chip.active[href="#/movies"]'), "Watch: Movies | Shows | Anime tabs");
@@ -932,7 +922,7 @@ try {
   await page.click('.watch-tabs a[href="#/shows"]');
   await page.waitForFunction(() => [...document.querySelectorAll("#m-rows h2")].map((x) => x.textContent).join("|") === "Popular shows|Trending");
   ok(true, "Shows: the show rows");
-  await page.goto(BASE + "/#/watch");
+  await page.goto(BASE + "/classic/#/watch");
   await page.waitForFunction(() => location.hash === "#/shows");
   ok(true, "Watch opens the tab used last");
   await page.waitForSelector("#m-rows .tcard img");
@@ -964,7 +954,7 @@ try {
   await page.waitForFunction(() => document.querySelector("#menu").hidden);
   {   // the Search page: YouTube · Movies & shows · Anime ("don't assume one or the other"): it asks, then starts on the last pick
     await page.evaluate(() => store.set(ukey("searchSrc"), ""));
-    await page.goto(BASE + "/#/search?q=Test");
+    await page.goto(BASE + "/classic/#/search?q=Test");
     await page.waitForSelector(".search-src .chip");
     const first = await page.evaluate(() => ({ chips: [...document.querySelectorAll(".search-src .chip")].map((c) => c.textContent + (c.classList.contains("active") ? "*" : "")),
       ask: document.querySelector("#results").textContent, hint: document.querySelector("#page-q").placeholder }));
@@ -974,13 +964,13 @@ try {
     await page.waitForFunction(() => location.hash.includes("s=titles") && document.querySelector("#results .tcard"), null, { timeout: 30000 });
     ok(await page.evaluate(() => document.querySelector("#page-q").placeholder === "Search movies and shows" && document.querySelector("#page-q").value === "Test"),
       "Search page: Movies & shows searches your addon, with the same words");
-    await page.goto(BASE + "/#/search");
+    await page.goto(BASE + "/classic/#/search");
     await page.waitForSelector(".search-src .chip.active");
     ok(await page.textContent(".search-src .chip.active") === "Movies & shows", "Search page: starts on the last pick");
-    await page.goto(BASE + "/#/search?s=anime&q=Test");
+    await page.goto(BASE + "/classic/#/search?s=anime&q=Test");
     await page.waitForSelector("#results .tcard, #results a[href^='#/anime/']", { timeout: 30000 });
     ok(true, "Search page: Anime searches AniList");
-    await page.goto(BASE + "/#/");
+    await page.goto(BASE + "/classic/#/");
     await page.waitForSelector("#home-q");
     await page.fill("#home-q", "cats"); await page.press("#home-q", "Enter");
     await page.waitForFunction(() => location.hash === "#/search?q=cats&s=yt");
@@ -1058,7 +1048,7 @@ try {
   {   // a version that won't play: the next best one by itself (the most like it, of those that play here), saying so
     const mv = (await (await page.request.get(BASE + "/api/tv/addon/streams/movie/tt0000001")).json()).versions;
     const dead = mv.find((v) => v.name === "Elsewhere"), fhd = mv.find((v) => /FHD/.test(v.name));
-    await page.goto(BASE + `/#/play/${encodeURIComponent("a:movie:tt0000001")}?v=${dead.v}`);
+    await page.goto(BASE + `/classic/#/play/${encodeURIComponent("a:movie:tt0000001")}?v=${dead.v}`);
     await page.waitForFunction(() => /That version wouldn't play: trying/.test(document.querySelector("#toast")?.textContent || ""), null, { timeout: 30000 });
     await page.waitForFunction((v) => Player.castable()?.version === v && document.querySelector("#video").currentTime > 0.3, fhd.v, { timeout: 30000 });
     ok(/FHD/.test(await page.textContent("#toast")), "a version that won't play: Encore tries the next best one by itself, and says which");
@@ -1071,7 +1061,7 @@ try {
     const nv = (await (await page.request.get(BASE + "/api/tv/addon/streams/movie/tt0000045")).json()).versions;
     const nr = nv.find((v) => v.cached === false), rd = nv.find((v) => v.cached === true);
     ok(nr && rd && nv.indexOf(nr) === 0, "Ready and Not Ready read from a version's text");
-    await page.goto(BASE + `/#/play/${encodeURIComponent("a:movie:tt0000045")}?v=${nr.v}`);
+    await page.goto(BASE + `/classic/#/play/${encodeURIComponent("a:movie:tt0000045")}?v=${nr.v}`);
     await page.waitForFunction(() => /Not on your debrid service yet: trying/.test(document.querySelector("#toast")?.textContent || ""), null, { timeout: 30000 });
     await page.waitForFunction((v) => Player.castable()?.version === v && document.querySelector("#video").currentTime > 0.3, rd.v, { timeout: 30000 });
     ok(true, "a Not Ready version's clip: the Ready one plays instead, and Encore says why");
@@ -1151,7 +1141,7 @@ try {
     const [e2, e3, f1] = await Promise.all([vers("tt0000002:1:2"), vers("tt0000002:1:3"), vers("tt0000002:2:1")]);
     const web = (l) => l.find((v) => /FHD/.test(v.name));
     ok(e2[0].v !== e3[1].v && /2160p/.test(e3[0].filename) && web(e3) === e3[1], "(the test show: each episode's own files; S1E3's addon order has the 4K first)");
-    await page.goto(BASE + `/#/play/${encodeURIComponent("a:series:tt0000002:1:2")}?v=${web(e2).v}`);
+    await page.goto(BASE + `/classic/#/play/${encodeURIComponent("a:series:tt0000002:1:2")}?v=${web(e2).v}`);
     await page.waitForFunction(() => { const v = document.querySelector("#video"); return v && v.currentTime > 0.3; }, null, { timeout: 30000 });
     // under the player: when it aired and how long, the show (year, rating), the version in one line, the rest of the season
     await page.waitForSelector('#w-season [data-ep="tt0000002:1:3"]', { timeout: 20000 });
@@ -1243,7 +1233,7 @@ try {
   }
   {   // a browser's Audio menu (the owner, 2026-11-05: "Make sure on a PC there is an option to change the audio language"): the
       // version's sound tracks; one the browser can't pick comes from the server as AAC, in step with the picture (WebSound)
-    await page.goto(BASE + `/#/play/${encodeURIComponent("a:movie:tt0000047")}`);
+    await page.goto(BASE + `/classic/#/play/${encodeURIComponent("a:movie:tt0000047")}`);
     await page.waitForFunction(() => Player.current?.id === "a:movie:tt0000047" && WebSound.tracks?.length === 2, null, { timeout: 30000 });
     await page.waitForFunction(() => WebSound.active && /\/1\.(aac|opus)\?s=[^&]+&t=/.test(WebSound.el.src) && WebSound.el.currentTime > 0.3 && !WebSound.el.paused
       && document.querySelector("#video").muted && document.querySelector("#video").currentTime > 0.3, null, { timeout: 30000 });
@@ -1265,7 +1255,7 @@ try {
     const octx = await browser.newContext({ storageState: await ctx.storageState() });
     await octx.addInitScript(() => { try { for (const k of Object.keys(localStorage)) if (/:tracks:/.test(k)) localStorage.removeItem(k); } catch { /* none */ } });
     const other = await octx.newPage();
-    await other.goto(BASE + "/#/");
+    await other.goto(BASE + "/classic/#/");
     await other.waitForFunction((c) => typeof Titles !== "undefined" && Titles.picks(c)?.audio === "ja", curPick, { timeout: 15000 });
     ok(true, "…kept for the profile on the server: another device starts this title in Japanese too");
     await octx.close();
@@ -1345,7 +1335,7 @@ try {
     ok(true, "stopping: the server's sound stops with it");
     // what's really in it (probe.py): read on the server once it played; Versions… says so
     await waitFor(page, async () => !!(await (await fetch("/api/tv/addon/streams/movie/tt0000047")).json()).versions[0].probe, null, { timeout: 30000, polling: 500 });
-    await page.goto(BASE + "/#/title/movie/tt0000047");
+    await page.goto(BASE + "/classic/#/title/movie/tt0000047");
     await page.waitForSelector("#t-versions");
     await page.click("#t-versions");
     await page.waitForSelector("#menu:not([hidden]) .menu-head:not(.busy)");
@@ -1354,14 +1344,14 @@ try {
     await page.keyboard.press("Escape");
     await page.waitForFunction(() => document.querySelector("#menu").hidden);
   }
-  await page.goto(BASE + "/#/title/movie/tmdb:777");   // (listed by its TMDB id, as AIOStreams' catalogs do)
+  await page.goto(BASE + "/classic/#/title/movie/tmdb:777");   // (listed by its TMDB id, as AIOStreams' catalogs do)
   await page.waitForSelector("#t-versions");
   await page.click("#t-versions");
   await page.waitForSelector("#menu:not([hidden]) .menu-head:not(.busy)");
   ok(/3 versions/.test(await page.textContent("#menu .t-sub")), "a movie listed by its TMDB id finds its versions (under its IMDb id)");
   await page.keyboard.press("Escape");
   await page.waitForFunction(() => document.querySelector("#menu").hidden);
-  await page.goto(BASE + "/#/title/movie/tt0000001");
+  await page.goto(BASE + "/classic/#/title/movie/tt0000001");
   await page.waitForFunction(() => /Test Movie \(web\)/.test(document.querySelector(".t-info h1")?.textContent || "") && !document.querySelector("#view.busy"));
   ok(await page.$("#t-versions"), "a movie's page");
   await page.waitForSelector('#t-cast .person[href="#/person/501"]');
@@ -1392,7 +1382,7 @@ try {
     await cctx.addInitScript(FAKE);
     await cctx.addInitScript(() => { window.EncoreTVAndroid.isTV = () => true; });
     const cp = await cctx.newPage();
-    await cp.goto(BASE + "/#/title/series/tt0000002");
+    await cp.goto(BASE + "/classic/#/title/series/tt0000002");
     await cp.waitForSelector("#t-cast .person");
     await cp.waitForSelector("#t-similar .tcard");
     ok(await cp.evaluate(() => !!document.activeElement?.closest(".title-page .actions")),
@@ -1461,7 +1451,7 @@ try {
       "#/movies/library", "#/library", "#/search?s=yt&q=cats", "#/account", "#/admin", "#/admin/stats", "#/anime/1001", "#/person/501", "#/stats"];
     const clipped = [];
     for (const h of pages) {
-      await fp.goto(BASE + "/" + h);
+      await fp.goto(BASE + "/classic/" + h);
       await fp.waitForSelector("#view a[href], #view button", { timeout: 20000 }).catch(() => {});
       await sleep(1500);
       if (/^#\/(movies|shows)$/.test(h)) await shot(fp, "tv-" + h.slice(2));   // (posters and their rating tags at 10 feet)
@@ -1474,7 +1464,7 @@ try {
     // opening an anime's (or a movie's) page: the remote lands on its buttons at the top, not on "More like this" under the episodes
     // (picked from its list, after the audit above went all over both pages: still their top)
     for (const [from, h] of [["#/anime", "#/anime/1001"], ["#/movies", "#/title/movie/tt0000001"]]) {
-      await fp.goto(BASE + "/" + from);
+      await fp.goto(BASE + "/classic/" + from);
       await fp.waitForSelector(`#view a[href="${h}"]`, { timeout: 30000 });
       await fp.click(`#view a[href="${h}"]`);
       await fp.waitForFunction((x) => location.hash === x && document.querySelector("#view .title-page .actions .btn"), h, { timeout: 20000 });
@@ -1484,7 +1474,7 @@ try {
       ok(at.inTop && at.top < 80, `TV: ${h} opens at the top, on its own buttons (${at.el}, scrolled ${Math.round(at.top)} px)`);
     }
     {   // Discover on a TV: one row of filter cards (what each is set to), the results right under them
-      await fp.goto(BASE + "/#/movies/discover?type=movie");
+      await fp.goto(BASE + "/classic/#/movies/discover?type=movie");
       await fp.waitForSelector("#d-cards .d-card", { timeout: 20000 });
       await fp.waitForSelector("#d-grid .tcard", { timeout: 20000 });
       await sleep(800);
@@ -1512,7 +1502,7 @@ try {
         `TV Discover: Back: the card says what's picked (${after.v}), the address keeps it, the remote back on the card`);
     }
     {   // moving fast on a big page, on a slow box (the CPU slowed 4×): each press handled quickly, and the page keeps up
-      await fp.goto(BASE + "/#/search?s=yt&q=cats");
+      await fp.goto(BASE + "/classic/#/search?s=yt&q=cats");
       await fp.waitForSelector("#results .vcard", { timeout: 20000 });
       await fp.evaluate(() => {   // (about 400 videos on the page, like a long Home)
         const first = document.querySelector("#results a.vcard"), g = first.closest(".grid"), cards = [...g.children];
@@ -1573,16 +1563,16 @@ try {
   await page.click('#pp-grid .tcard[href="#/title/series/tmdb%3A301"]');
   await page.waitForFunction(() => /Test Show/.test(document.querySelector(".t-info h1")?.textContent || ""));
   ok(true, "and a card opens that show");
-  await page.goto(BASE + "/#/person?name=A.%20Actor");
+  await page.goto(BASE + "/classic/#/person?name=A.%20Actor");
   await page.waitForFunction(() => location.hash === "#/person/501" && /Test Actor/.test(document.querySelector(".person-page h1")?.textContent || ""));
   ok(true, "a cast member found by name (when TMDB doesn't know the title)");
   // search: one of the addon's searches didn't answer: it says so (with Try again), not "nothing found"
-  await page.goto(BASE + "/#/movies/search?q=broken%20search");
+  await page.goto(BASE + "/classic/#/movies/search?q=broken%20search");
   await page.waitForSelector("#m-rows .note [data-retry]", { timeout: 30000 });
   ok(/didn't answer in time/.test(await page.textContent("#m-rows")) && !/Nothing found/.test(await page.textContent("#m-rows")),
     "search: the addon didn't answer: it says so, with Try again");
   // nothing from your addon: where else it streams
-  await page.goto(BASE + "/#/title/movie/tt0000044");
+  await page.goto(BASE + "/classic/#/title/movie/tt0000044");
   await page.waitForSelector("#t-versions");
   await page.click("#t-versions");
   await page.waitForFunction(() => /Watch it on/.test(document.querySelector("#menu .t-sub")?.textContent || ""), null, { timeout: 30000 });
@@ -1590,7 +1580,7 @@ try {
     "versions: nothing from your addon: watch it on the services that have it");
   await page.keyboard.press("Escape");
   await page.waitForFunction(() => document.querySelector("#menu").hidden);
-  await page.goto(BASE + "/#/play/a%3Amovie%3Att0000044");
+  await page.goto(BASE + "/classic/#/play/a%3Amovie%3Att0000044");
   await page.waitForSelector("#w-info .where a.btn", { timeout: 30000 });
   ok(/found nothing/.test(await page.textContent("#w-info")) && await page.$('#w-info .where a.btn[href="https://www.netflix.com/search?q=Nothing%20Film"]'),
     "playing it: nothing from your addon, so Watch on Netflix (a search there)…");
@@ -1600,7 +1590,7 @@ try {
     const [yt, nf] = d.querySelectorAll("a");
     return yt.getAttribute("href") === "#/search?s=yt&q=Nothing%20Film" && !yt.target && nf.target === "_blank";
   }), "Watch on YouTube: a search in Encore (not YouTube's app); other services still open outside");
-  await page.goto(BASE + "/#/title/movie/tt0000001");
+  await page.goto(BASE + "/classic/#/title/movie/tt0000001");
   await page.waitForFunction(() => /Test Movie \(web\)/.test(document.querySelector(".t-info h1")?.textContent || "") && !document.querySelector("#view.busy"));
   await page.click("#t-versions");
   await page.waitForSelector("#menu:not([hidden]) .menu-head:not(.busy)");
@@ -1735,7 +1725,7 @@ try {
   await sleep(500);
   await page.evaluate(() => fetch("/api/tv/positions", { method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ video: { id: "a:movie:tt0000001", name: "Test Movie (web)", duration: 6000 }, pos: 1500, dur: 6000 }) }));   // (stopped part-way: the clip is too short to)
-  await page.goto(BASE + "/#/movies");
+  await page.goto(BASE + "/classic/#/movies");
   await page.waitForSelector('#m-rows a.vcard[href="#/play/a%3Amovie%3Att0000001"]');
   ok(true, "Continue watching: the movie, where you stopped");
   await page.focus('#m-rows a.vcard[href="#/play/a%3Amovie%3Att0000001"]');
@@ -1759,7 +1749,7 @@ try {
   await page.waitForFunction(() => location.hash === "#/title/movie/tt0000001" && /Test Movie/.test(document.querySelector(".t-info h1")?.textContent || ""));
   ok(true, "Continue watching: Go to its page");
   // Home's Spotlight: a big banner for what you're watching (its backdrop, name, what it is), Resume and More info
-  await page.goto(BASE + "/#/");
+  await page.goto(BASE + "/classic/#/");
   await page.waitForSelector("#home-more .spotlight .sp-text .btn.accent");
   const spAt = await page.evaluate(() => [...document.querySelectorAll(".sp-dot")].findIndex((d) => /Test Movie/.test(d.getAttribute("aria-label"))));
   if (spAt > 0) await page.click(`.sp-dot[data-sp="${spAt}"]`);
@@ -1799,7 +1789,7 @@ try {
     const d = await dctx.newPage();
     d.on("pageerror", (e) => problems.push("computer page error: " + e.message));
     const near = (a, b) => Math.abs(a - b) < 4;
-    await d.goto(BASE + "/#/movies");
+    await d.goto(BASE + "/classic/#/movies");
     const cw = '#m-rows a.vcard[href="#/play/a%3Amovie%3Att0000001"]';
     await d.waitForSelector(cw, { timeout: 30000 });
     ok(await d.evaluate(() => Desk.on && document.body.classList.contains("desk")), "a computer: menus and clicks as on a computer");
@@ -1852,7 +1842,7 @@ try {
     await d.click(".hover-card");
     await d.waitForFunction((h) => location.hash === h, thref, { timeout: 10000 });
     ok(await d.evaluate(() => document.querySelector(".hover-card").hidden), "a computer: a click on the bigger card opens it (" + thref + ")");
-    await d.goto(BASE + "/#/watch/vvvvvvvvvv1");
+    await d.goto(BASE + "/classic/#/watch/vvvvvvvvvv1");
     await d.waitForFunction(() => Player.current?.id === "vvvvvvvvvv1" && document.querySelector("#video").currentTime > 0.3, null, { timeout: 30000 });
     await d.mouse.move(640, 300);
     await d.click("#ctl-more", { timeout: 10000 });
@@ -1916,7 +1906,7 @@ try {
     await d.keyboard.press("Escape");
     await d.waitForFunction(() => document.querySelector("#menu").hidden);
     // a show's episodes: a click plays; right-click: Play, Other versions…; Ctrl-click: a new tab
-    await d.goto(BASE + "/#/title/series/tt0000002?s=1");   // (season 1: the page opens on S2, the season of the episode left partway above: Q7)
+    await d.goto(BASE + "/classic/#/title/series/tt0000002?s=1");   // (season 1: the page opens on S2, the season of the episode left partway above: Q7)
     const ep = '#view .episodes [data-ep="tt0000002:1:2"]';
     await d.waitForSelector(ep, { timeout: 30000 });
     const [tab] = await Promise.all([dctx.waitForEvent("page"), d.click(ep, { modifiers: ["Control"] })]);
@@ -1933,7 +1923,7 @@ try {
     await d.waitForFunction(() => window.__played.length === 1, null, { timeout: 15000 });
     ok(await d.evaluate(() => window.__played[0] === "series tt0000002:1:2" && document.querySelector("#menu").hidden), "a computer: a click on an episode plays it at once (no Versions…)");
     // Account → Menus and clicks
-    await d.goto(BASE + "/#/account");
+    await d.goto(BASE + "/classic/#/account");
     await d.waitForSelector("#acc-desk");
     const dOpts = await d.$$eval("#acc-desk option", (o) => o.map((x) => x.value));
     await d.selectOption("#acc-desk", "off");
@@ -1947,12 +1937,12 @@ try {
     await wctx.addInitScript(() => { try { localStorage.setItem("tv.desk", JSON.stringify("on")); } catch { /* no storage */ } });
     const w = await wctx.newPage();
     w.on("pageerror", (e) => problems.push("wide page error: " + e.message));
-    await w.goto(BASE + "/#/movies");
+    await w.goto(BASE + "/classic/#/movies");
     await w.waitForSelector("#view a.tcard", { timeout: 30000 });
     const mw = await w.evaluate(() => { const on = Math.round(document.querySelector("main").getBoundingClientRect().width); Desk.set("off");
       const off = Math.round(document.querySelector("main").getBoundingClientRect().width); Desk.set("on"); return { on, off }; });
     ok(mw.on >= 1900 && mw.off <= 1200, "a wide screen: the page takes its width on a computer (as a phone: as before) (" + JSON.stringify(mw) + ")");
-    await w.goto(BASE + "/#/watch/vvvvvvvvvv1");
+    await w.goto(BASE + "/classic/#/watch/vvvvvvvvvv1");
     await w.waitForSelector("#w-related a.vcard", { timeout: 30000 });
     const ww = await w.evaluate(() => { const s = document.querySelector("#stage-slot").getBoundingClientRect(), a = document.querySelector(".w-side").getBoundingClientRect();
       return { sw: Math.round(s.width), bottom: Math.round(s.bottom), side: Math.round(a.left), right: Math.round(s.right), H: innerHeight }; });
@@ -1977,7 +1967,7 @@ try {
     await w.selectOption("#acc-deskstyle", "side");
     ok(sOpts.join() === "top,side" && await w.evaluate(() => Desk.style() === "side" && document.body.classList.contains("desk-side")),
       "Account → On a computer: tabs at the top or a sidebar, at once");
-    await w.goto(BASE + "/#/watch/vvvvvvvvvv1");
+    await w.goto(BASE + "/classic/#/watch/vvvvvvvvvv1");
     // (its video playing: Up next may be empty by now, every related one seen)
     await w.waitForFunction(() => Player.current?.id === "vvvvvvvvvv1" && document.querySelector("#w-info .w-title"), null, { timeout: 30000 });
     await w.evaluate(() => { location.hash = "#/"; });
@@ -2016,10 +2006,10 @@ try {
   await page.click("#menu .menu-item:nth-of-type(1)");
   await page.waitForFunction(() => /Want to watch/.test(document.querySelector("#t-lib").textContent));
   ok(true, "Library: added, the button says how");
-  await page.goto(BASE + "/#/movies");
+  await page.goto(BASE + "/classic/#/movies");
   await page.waitForFunction(() => [...document.querySelectorAll("#m-rows h2")].some((h) => h.textContent === "Your list"), null, { timeout: 30000 });
   ok(/Want to watch/.test(await page.textContent('#m-rows .tcard[href="#/title/movie/tt0000001"]')), "the Movies tab: Your list, saying how each one stands");
-  await page.goto(BASE + "/#/library");
+  await page.goto(BASE + "/classic/#/library");
   await page.waitForSelector('a.btn[href="#/movies/library"]');
   ok(/^\s*Your list\s*$/.test(await page.textContent('a.btn[href="#/movies/library"]')), "the Library tab: Your list (one name for it everywhere)");
   await page.click('a.btn[href="#/movies/library"]');
@@ -2033,14 +2023,14 @@ try {
   ok(true, "the Library page: by status and movies or shows (in the address)");
   await shot(page, "library");
   await page.evaluate(() => fetch("/api/tv/addon/library", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: "movie", id: "tt0000001", remove: true }) }));
-  await page.goto(BASE + "/#/title/movie/tt0000001");
+  await page.goto(BASE + "/classic/#/title/movie/tt0000001");
   await page.waitForSelector("#t-play");
   ok(/Resume from 25:00/.test(await page.textContent("#t-play")), "its page: Resume from where you stopped");
   ok(await page.evaluate(() => document.body.contains(document.getElementById("video")) && !document.querySelector("#view.busy")),
     "from the playing page to the title page: the video player stays in the page (the playing page isn't held while loading)");
 
   // Discover (a fake TMDB): filters in the address, the streaming-service filter, a card opens its title
-  await page.goto(BASE + "/#/movies");
+  await page.goto(BASE + "/classic/#/movies");
   await page.waitForFunction(() => /Because you watched Test Movie/.test(document.querySelector("#m-rows")?.textContent || ""), null, { timeout: 30000 });
   ok(await page.$('#m-rows .tcard[href="#/title/movie/tmdb%3A102"]') && !(await page.$('#m-rows .shelf-head + .posters .tcard[href="#/title/movie/tmdb%3A101"]')),
     "For you: like what you watched, saying why (not what you watched)");
@@ -2093,7 +2083,7 @@ try {
   await page.click("#d-toggle");
   ok(await page.$eval("#d-panel", (x) => x.hidden) && /Show filters/.test(await page.textContent("#d-toggle")), "Discover: the filters fold away");
   await page.click("#d-toggle");
-  await page.goto(BASE + "/#/movies/discover?type=series&genres=18&services=8");
+  await page.goto(BASE + "/classic/#/movies/discover?type=series&genres=18&services=8");
   await page.waitForSelector('#d-grid .tcard[href="#/title/series/tmdb%3A301"]');
   await page.click('#d-grid .tcard[href="#/title/series/tmdb%3A301"]');
   await page.waitForSelector("#t-follow");
@@ -2108,14 +2098,14 @@ try {
   ok((await (await page.request.get(BASE + "/api/tv/reminders")).json()).items.length === 0, "Remind me: and off again");
   await page.click("#t-follow");
   await page.waitForFunction(() => document.querySelector("#t-follow").getAttribute("aria-pressed") === "true");
-  await page.goto(BASE + "/#/shows");
+  await page.goto(BASE + "/classic/#/shows");
   await page.waitForSelector('#m-rows a.vcard[href="#/play/a%3Aseries%3Att0000002%3A2%3A3"]', { timeout: 30000 });
   ok(/Coming soon/.test(await page.textContent("#m-rows")), "Follow: its new episode under Watch → Shows, and what's coming soon");
-  await page.goto(BASE + "/#/movies/follows");
+  await page.goto(BASE + "/classic/#/movies/follows");
   await page.waitForSelector('.tcard[href="#/title/series/tt0000002"]');
   ok(true, "Shows you follow");
   // Home's Coming this week: its episode next week, when it's out on the still, to its page on that season
-  await page.goto(BASE + "/#/");
+  await page.goto(BASE + "/classic/#/");
   await page.waitForSelector('#home-more [data-row="coming"] a.vcard.coming', { timeout: 30000 });
   const cwk = await page.$eval('#home-more [data-row="coming"] a.vcard.coming', (a) => ({ when: a.querySelector(".when").textContent, title: a.querySelector(".v-title").textContent,
     sub: a.querySelector(".v-sub").textContent, href: a.getAttribute("href") }));
@@ -2127,11 +2117,11 @@ try {
   // no TMDB key: the Movies tab says what Discover needs, and where to add it
   const setKey = (k) => page.evaluate((k) => fetch("/api/admin/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tmdb_key: k }) }), k);
   await setKey("");
-  await page.goto(BASE + "/#/movies");
+  await page.goto(BASE + "/classic/#/movies");
   await page.waitForSelector(".d-nokey", { timeout: 30000 });
   ok(/TMDB key/.test(await page.textContent(".d-nokey")) && await page.$('.d-nokey a[href="#/admin"]') && !(await page.$('a.btn[href^="#/movies/discover"]')),
     "no TMDB key: the Movies tab says Discover needs one, and where to add it");
-  await page.goto(BASE + "/#/title/movie/tt0000001");
+  await page.goto(BASE + "/classic/#/title/movie/tt0000001");
   await page.waitForSelector('#t-names a.cast-link[href="#/movies/search?q=A.%20Actor&cast=1"]');
   await page.click("#t-names a.cast-link");
   await page.waitForSelector("#m-rows .tcard, #m-rows .empty", { timeout: 30000 });
@@ -2140,7 +2130,7 @@ try {
   await setKey("testkey");
 
   // Account: my streaming services, and Trakt (a fake: approved on the second ask)
-  await page.goto(BASE + "/#/account");
+  await page.goto(BASE + "/classic/#/account");
   await page.waitForSelector('#svc-mine [data-svc="337"]');
   await page.click('#svc-mine [data-svc="337"]');
   await page.waitForFunction(() => document.querySelector('#svc-mine [data-svc="337"]').classList.contains("active"));
@@ -2165,7 +2155,7 @@ try {
   await page.click("#trakt-off");
   await page.waitForSelector("#trakt-on");
   ok(true, "Trakt: disconnect");
-  await page.goto(BASE + "/#/movies/discover");
+  await page.goto(BASE + "/classic/#/movies/discover");
   await page.waitForSelector("#d-svcs [data-mine]");
   await page.click("#d-svcs [data-mine]");
   await page.waitForFunction(() => location.hash.includes("services=337"));
@@ -2173,7 +2163,7 @@ try {
   await page.evaluate(() => fetch("/api/tv/addon/follow", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: "tt0000002", on: false }) }));
 
   // --- the Anime tab (flag tv_anime; a fake AniList): charts, an anime's page, the list, sub or dub, a score, AniList from a phone
-  await page.goto(BASE + "/#/movies");
+  await page.goto(BASE + "/classic/#/movies");
   await page.waitForSelector('.watch-tabs a[href="#/anime"]');
   await page.click('.watch-tabs a[href="#/anime"]');
   await page.waitForSelector('#an-rows .tcard[href="#/anime/1001"]');
@@ -2201,14 +2191,14 @@ try {
   ok(true, "Status: Plan to watch");
   { // a long list (the owner's picks, 2026-11-13: One Piece): blocks of 50 under folding headings, the one with your next
   // episode open, how far you are on each, Go to episode, Hide watched, Newest first; a short list as it was
-  await page.goto(BASE + "/#/anime/1100");
+  await page.goto(BASE + "/classic/#/anime/1100");
   await page.waitForSelector("#an-eps .ep-block");
   const heads = () => page.$$eval("#an-eps .ep-block", (h) => h.map((x) => `${x.querySelector("b").textContent}|${x.getAttribute("aria-expanded")}|${x.querySelector(".small").textContent}`));
   let hs = await heads();
   ok(JSON.stringify(hs) === JSON.stringify(["Episodes 1–50|true|50 episodes", "Episodes 51–100|false|50 episodes", "Episodes 101–120|false|20 episodes"])
     && (await page.$$("#an-eps .episodes .episode")).length === 50, "a long anime: blocks of 50 under headings, the first open, only its episodes drawn " + JSON.stringify(hs));
   await page.evaluate(() => fetch("/api/tv/anime/list", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: 1100, status: "CURRENT", progress: 60 }) }));
-  await page.goto(BASE + "/#/anime/1100?again");
+  await page.goto(BASE + "/classic/#/anime/1100?again");
   await page.waitForSelector('#an-eps .ep-block[aria-expanded="true"][data-block="51"]');
   hs = await heads();
   ok(hs[0].endsWith("|false|✓ All watched") && hs[1].endsWith("|true|10 of 50 watched"), "the block with your next episode open; how far you are on each " + JSON.stringify(hs));
@@ -2216,7 +2206,7 @@ try {
   // leaves them out of the list and out of Play's next episode
   await waitFor(page, () => fetch("/api/tv/anime/1100").then((r) => r.json()).then((d) => d.episodes.some((x) => x.filler === "filler")));
   await page.evaluate(() => { document.querySelector("#an-eps").dataset.old = "1"; });
-  await page.goto(BASE + "/#/anime/1100?filler");
+  await page.goto(BASE + "/classic/#/anime/1100?filler");
   await page.waitForSelector('#an-eps:not([data-old]) .episode[data-ep="55"] .ep-filler');
   ok(/Filler/.test(await page.textContent('#an-eps .episode[data-ep="55"] .ep-filler')) && /Mixed/.test(await page.textContent('#an-eps .episode[data-ep="60"] .ep-filler'))
     && /Play episode 61/.test(await page.textContent("#an-play")) && await page.$('.ep-opts [data-opt="skipfill"]'), "filler marks on a long anime's episodes, and a Skip filler switch");
@@ -2235,7 +2225,7 @@ try {
   await page.waitForSelector('#an-eps .ep-block[aria-expanded="true"][data-block="51"]');
   ok(await page.evaluate(() => document.activeElement?.dataset?.ep === "77"), "Go to episode: its block opens on it");
   await page.evaluate(() => { document.querySelector("#an-eps").dataset.old = "1"; });   // (the page drawn again, not this one)
-  await page.goto(BASE + "/#/anime/1100?keys");
+  await page.goto(BASE + "/classic/#/anime/1100?keys");
   await page.waitForSelector("#an-eps:not([data-old]) .ep-block");
   await page.evaluate(() => document.activeElement?.blur());   // (nothing focused: the keys work anywhere on the page)
   for (const k of ["1", "1", "5"]) await page.keyboard.press(k);
@@ -2253,18 +2243,18 @@ try {
   ok(true, "Newest first: the last block first");
   await page.click('.ep-opts [data-opt="newest"]');
   await page.evaluate(() => { document.querySelector("#an-eps").dataset.old = "1"; });
-  await page.goto(BASE + "/#/anime/1001?short");
+  await page.goto(BASE + "/classic/#/anime/1001?short");
   await page.waitForSelector("#an-eps:not([data-old]) .episodes .episode");
   ok(!(await page.$("#an-eps .ep-block")) && !(await page.$(".ep-opts")), "a short list stays as it was: no blocks, no switches");
   await page.evaluate(() => fetch("/api/tv/anime/list", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: 1100, remove: true }) }));
   // story arcs (TMDB's episode groups, the owner's pick): the blocks follow them, then blocks of 50 for the rest
-  await page.goto(BASE + "/#/anime/1101");
+  await page.goto(BASE + "/classic/#/anime/1101");
   await page.waitForSelector("#an-eps .ep-block");
   hs = await heads();
   ok(JSON.stringify(hs) === JSON.stringify(["Alpha Arc|true|1–30 · 30 episodes", "Beta Arc|false|31–70 · 40 episodes", "Episodes 71–120|false|50 episodes"]),
     "story arcs from TMDB as the blocks, then blocks of 50 " + JSON.stringify(hs));
   await page.evaluate(() => { document.querySelector("#an-eps").dataset.old = "1"; });   // (back to Test Anime for what follows)
-  await page.goto(BASE + "/#/anime/1001?back");
+  await page.goto(BASE + "/classic/#/anime/1001?back");
   await page.waitForSelector("#an-eps:not([data-old]) .episodes .episode");
   }
   // an episode's menu (right-click, long-press, hold OK): where you are, set by hand (the owner: "an easy option to reset")
@@ -2299,7 +2289,7 @@ try {
     ok(calls.length === 2 && calls[1] === "kitsu:1:2" && await page.evaluate(() => document.querySelector("#menu").hidden), "an anime: Play and a tap on an episode play it at once " + JSON.stringify(calls));
   }
   {   // an anime episode playing: AniSkip's recap and intro for this file's length, marked on the bar, with a Skip button
-    await page.goto(BASE + "/#/play/" + encodeURIComponent("a:series:kitsu:1:1"));
+    await page.goto(BASE + "/classic/#/play/" + encodeURIComponent("a:series:kitsu:1:1"));
     await page.waitForFunction(() => { const v = document.querySelector("#video"); return v && v.currentTime > 0.2 && v.duration > 1; }, null, { timeout: 30000 });
     await page.evaluate(() => { const v = document.querySelector("#video"); v.pause(); v.currentTime = 2.5; v.play(); });
     await page.waitForFunction(() => /Skip intro/.test(document.querySelector("#sb-skip:not([hidden])")?.textContent || ""), null, { timeout: 10000 });
@@ -2313,7 +2303,7 @@ try {
   ok(true, "the last of an anime: Completed, and it asks for a score");
   await page.click('#menu .menu-item:has-text("9")');
   await page.waitForFunction(() => document.querySelector("#menu").hidden);
-  await page.goto(BASE + "/#/anime/list");
+  await page.goto(BASE + "/classic/#/anime/list");
   await page.waitForSelector('#al-status [data-status="COMPLETED"]');
   ok(/Completed \(1\)/.test(await page.textContent('#al-status [data-status="COMPLETED"]')) && /Plan to watch \(1\)/.test(await page.textContent('#al-status [data-status="PLANNING"]')),
     "My list: a tab per status, with counts");
@@ -2322,7 +2312,7 @@ try {
   // (the score comes with the list's next read: wait for it rather than reading the first draw)
   ok(await page.waitForFunction(() => /★ 9/.test(document.querySelector("#al-grid .tcard")?.textContent || ""), null, { timeout: 10000 }).then(() => true, () => false),
     "Completed: the film, with its score");
-  await page.goto(BASE + "/#/anime/season");
+  await page.goto(BASE + "/classic/#/anime/season");
   await page.waitForSelector("#as-grid .tcard");
   await page.selectOption("#as-format", "MOVIE");
   await page.waitForFunction(() => location.hash.includes("format=MOVIE") && document.querySelectorAll("#as-grid .tcard").length === 1);
@@ -2330,7 +2320,7 @@ try {
   await page.click("#as-prev");
   await page.waitForFunction((n) => document.querySelector("#as-name") && document.querySelector("#as-name").textContent !== n, seasonName);
   ok(true, "Seasons: a format, and the season before");
-  await page.goto(BASE + "/#/account");
+  await page.goto(BASE + "/classic/#/account");
   await page.waitForSelector("#an-pref");
   await page.selectOption("#an-pref", "dub");
   await waitFor(page, () => fetch("/api/auth/state").then((r) => r.json()).then((s) => s.user.settings.anime_audio === "dub"));
@@ -2906,13 +2896,11 @@ try {
       ok(/isn't a link Encore TV can open/.test(await page.locator("[data-sonner-toaster]").innerText().catch(() => "")),
         "…and says it isn't a link Encore TV can open");
       await page.goto("about:blank");
-      await page.goto(BASE + "/#/");
-      await page.evaluate(() => localStorage.setItem("encore.newLook", "1"));
-      await page.goto("about:blank");
+      // (since the switch: the app opens the link at its server's address, /, the new look itself)
       await page.goto(BASE + "/#/open?u=" + encodeURIComponent("https://www.youtube.com/channel/" + CH));
-      const handed = await page.waitForURL((u) => u.pathname === "/next/" && decodeURIComponent(u.hash) === "#/item/ytchannel:" + CH, { timeout: 20000 })
+      const handed = await page.waitForURL((u) => u.pathname === "/" && decodeURIComponent(u.hash) === "#/item/ytchannel:" + CH, { timeout: 20000 })
         .then(() => true, () => false);
-      ok(handed, "today's page, opened at a YouTube link with the new look on, hands it to the new look (" + page.url() + ")");
+      ok(handed, "the app opened at a YouTube link (at /, since the switch): the new look opens it (" + page.url() + ")");
       await page.evaluate(() => { for (const k of ["encore.newLook", "encore.next.appPlayer", "encore.newLook.tries"]) localStorage.removeItem(k); });
       await noError("a YouTube link handed over");
       // (0.2.347) the new look as a screen your phones play on (lib/encore/screen.ts), as today's page is one: listed
@@ -2928,7 +2916,7 @@ try {
         const np = await sctx.newPage();
         const nerrs = [];
         np.on("pageerror", (e) => nerrs.push(String(e)));
-        if (inApp) { await np.goto(BASE + "/#/"); await np.waitForFunction(() => !!window.state?.me || !!document.querySelector("#topbar:not([hidden])"), null, { timeout: 20000 }).catch(() => {}); }
+        if (inApp) { await np.goto(BASE + "/classic/#/"); await np.waitForFunction(() => !!window.state?.me || !!document.querySelector("#topbar:not([hidden])"), null, { timeout: 20000 }).catch(() => {}); }
         // (its phones' event stream open before a phone sends anything: sent sooner, a Play went to today's page's stream,
         // gone with it, as GitHub's slower runs showed)
         const listening = np.waitForResponse((r) => r.url().includes("/api/tv/screens/events"), { timeout: 20000 }).catch(() => null);
@@ -3077,7 +3065,7 @@ try {
           await cmd({ cmd: "stop" });
           await np.waitForFunction(() => !/^#\/play\//.test(location.hash), null, { timeout: 15000 }).catch(() => {});
         } else {
-          const handed = await np.waitForFunction(() => location.pathname === "/" && location.hash === "#/watch/vvvvvvvvvv1"
+          const handed = await np.waitForFunction(() => location.pathname === "/classic/" && location.hash === "#/watch/vvvvvvvvvv1"
             && window.__fake?.log.some((l) => l[0] === "play" && l[1].id === "vvvvvvvvvv1" && l[1].startMs === 5000), null, { timeout: 20000 }).then(() => true, () => false);
           ok(sent === 200 && handed, `the new look ${where}: a phone's Play goes to today's page, which plays it in the app's player from the phone's time (${np.url()})`);
           ok(await waitFor(page, (sid) => fetch("/api/tv/screens").then((r) => r.json()).then((d) => d.screens.some((x) => x.id === sid && x.now?.video?.id === "vvvvvvvvvv1")), sid, { timeout: 20000 }),
@@ -3143,14 +3131,14 @@ try {
       }, null, { timeout: 15000 }).then(() => true, () => false),
         "the new look: Related videos' thumbnails that don't load are hidden, not broken-picture marks");
       // (0.2.322) Recent searches: one list for today's page and the new look
-      await page.goto(BASE + "/#/");
+      await page.goto(BASE + "/classic/#/");
       await page.waitForFunction(() => typeof store !== "undefined" && typeof ukey === "function" && !!state.me, null, { timeout: 20000 });
       const recentHad = await page.evaluate(() => { const was = store.get(ukey("recentSearches"), []);
         store.set(ukey("recentSearches"), ["dogs on skateboards", ...was]); return was; });
       await page.goto(BASE + "/next/#/");
       ok(await page.waitForFunction(() => [...document.querySelectorAll("[data-name=home-recent-search]")].some((b) => b.textContent.trim() === "dogs on skateboards"),
         null, { timeout: 20000 }).then(() => true, () => false), "the new look: Home's Recent searches are today's page's too");
-      await page.goto(BASE + "/#/");
+      await page.goto(BASE + "/classic/#/");
       await page.waitForFunction(() => typeof store !== "undefined" && !!state.me, null, { timeout: 20000 });
       await page.evaluate((was) => store.set(ukey("recentSearches"), was), recentHad);
       // (0.2.312) YouTube's search: All, Videos, Channels and Playlists, and More results, as today's search page
@@ -4177,7 +4165,7 @@ try {
         window.EncoreTVAndroid.isTV = () => true;
         window.__rk = []; window.EncoreTVAndroid.remoteKey = (k) => window.__rk.push(k);
         window.__pads = 0; const pads = navigator.getGamepads?.bind(navigator); navigator.getGamepads = () => { window.__pads++; return pads ? pads() : []; };
-        localStorage.setItem("encore.newLook", "1"); localStorage.removeItem("encore.next.appPlayer");
+        localStorage.setItem("encore.newLook", "1"); localStorage.setItem("encore.next.appPlayer", "0");
         localStorage.setItem("tv.screen", "true"); localStorage.setItem("tv.screenName", JSON.stringify("Keys TV"));
       });
       const kp = await kctx.newPage();
@@ -4235,7 +4223,7 @@ try {
         await sctx.addInitScript(FAKE);
         await sctx.addInitScript((d) => {
           window.EncoreTVAndroid.decoders = () => d;
-          localStorage.setItem("encore.newLook", "1"); localStorage.removeItem("encore.next.appPlayer");
+          localStorage.setItem("encore.newLook", "1"); localStorage.setItem("encore.next.appPlayer", "0");
           localStorage.removeItem("aiostreams-web-last-versions");
         }, decoders);
         const sp = await sctx.newPage();
@@ -4707,7 +4695,7 @@ try {
       const lp = await lctx.newPage(), pp = await pctx.newPage();
       const signIn = (p, pw) => p.evaluate(([h, pw]) => fetch("/api/auth/login", { method: "POST", headers: h, body: JSON.stringify({ username: "acct442", password: pw }) }).then((r) => r.status), [J, pw]);
       const me = (p) => p.evaluate(() => fetch("/api/me").then((r) => r.status));
-      await lp.goto(BASE + "/"); await pp.goto(BASE + "/");
+      await lp.goto(BASE + "/classic/"); await pp.goto(BASE + "/classic/");
       const in1 = await signIn(lp, "first pw 442"), in2 = await signIn(pp, "first pw 442");
       await lp.goto(BASE + "/next/#/settings?tab=account");
       const card = lp.locator('[data-ui=settings-card][data-name="encore-devices"]');
@@ -4760,7 +4748,7 @@ try {
       await dlg.getByText("passwords need at least 8 characters").waitFor({ timeout: 10000 });
       await tryPw("not my password", "second pw 442", "second pw 442");
       await dlg.getByText("current password is wrong").waitFor({ timeout: 10000 });
-      const before = [await me(pp), await signIn(await pctx.newPage().then(async (x) => { await x.goto(BASE + "/"); return x; }), "second pw 442")];
+      const before = [await me(pp), await signIn(await pctx.newPage().then(async (x) => { await x.goto(BASE + "/classic/"); return x; }), "second pw 442")];
       await tryPw("first pw 442", "second pw 442", "second pw 442");
       await dlg.waitFor({ state: "detached", timeout: 10000 });
       await lp.getByText("Password changed. Your other devices were signed out.").first().waitFor({ timeout: 10000 });
@@ -4771,7 +4759,7 @@ try {
       {   // (0.2.448, the owner's i1) Sign out everywhere else: asks first, then every other device at once, this one kept
         const tctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
         const tp = await tctx.newPage();
-        await tp.goto(BASE + "/");
+        await tp.goto(BASE + "/classic/");
         const in3 = await signIn(tp, "second pw 442");
         await lp.reload();
         const everyBtn = card.locator('[data-name="sign-out-others"]');
@@ -4848,7 +4836,7 @@ try {
         window.__isTV = true; const b = window.EncoreTVAndroid; b.isTV = () => true; b.deviceName = () => "Keys test TV";
         b.volume = () => 30; b.setVolume = (l) => window.__fake.log.push(["volume", l]); });
       const tv = await tc.newPage();
-      await tv.goto(BASE + "/#/watch/vvvvvvvvvv1");
+      await tv.goto(BASE + "/classic/#/watch/vvvvvvvvvv1");
       await tv.waitForFunction(() => window.__fake.log.some((l) => l[0] === "play" && l[1].id === "vvvvvvvvvv1"), null, { timeout: 15000 }).catch(() => {});
       await tv.evaluate(() => { window.__fake.P.hold = true; });
       const pc = await browser.newContext({ viewport: { width: 412, height: 900 }, storageState: await ctx.storageState() });
@@ -5347,7 +5335,7 @@ try {
       await page.evaluate(() => fetch("/api/admin/users", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username: "pal2", password: "password99" }) }));
       const fc = await browser.newContext();
       const f = await fc.newPage();
-      await f.goto(BASE + "/");
+      await f.goto(BASE + "/classic/");
       const paired = await f.evaluate(async (c) => { await fetch("/api/auth/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username: "pal2", password: "password99" }) });
         return fetch("/api/tv/pair", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code: c }) }).then((r) => r.status); }, code);
       ok(paired === 200 && await waitFor(pp, () => /Paired now: pal2/.test(document.querySelector("[data-ui=pair-now]")?.textContent || ""), null, { timeout: 10000 }).then(() => true, () => false),
@@ -5572,7 +5560,7 @@ try {
       await page.evaluate(() => fetch("/api/admin/users", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username: "nlbox", password: "password99" }) }));
       const xctx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
       const lp = await xctx.newPage();
-      await lp.goto(BASE + "/");
+      await lp.goto(BASE + "/classic/");
       const seeded = await lp.evaluate(async (b) => {
         await fetch("/api/auth/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username: "nlbox", password: "password99" }) });
         return fetch("/api/tv/device-settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) }).then((r) => r.status);
@@ -5625,11 +5613,11 @@ try {
         && /^https:/.test(row[0].art) && row[1]?.kind === "video" && row[1].link === "#/next/play/video:vid00000001?source=yt" && row[1].pos === 30,
         `the new look in the app: the TV home screen's Play Next row is Continue watching, opening the new look's player (${JSON.stringify(row)})`);
       // a card's link: today's page passes it on to the new look
-      await xp.goto(BASE + "/#/next/play/episode:tt0000002:1:2");
+      await xp.goto(BASE + "/classic/#/next/play/episode:tt0000002:1:2");
       ok(await xp.waitForFunction(() => location.pathname === "/next/" && /^#\/play\/episode(:|%3A)tt0000002/.test(location.hash), null, { timeout: 15000 }).then(() => true, () => false),
         `a Play Next card into the new look: today's page passes "#/next/…" on (${xp.url()})`);
       // today's page keeps the new look's own when it saves
-      await xp.goto(BASE + "/#/library");
+      await xp.goto(BASE + "/classic/#/library");
       await xp.waitForSelector("#topbar:not([hidden])", { timeout: 20000 }).catch(() => {});
       const todays = await xp.evaluate(async (k) => { await DeviceSettings.save(); return (await api(`/api/tv/device-settings?device=${k}`)).settings?.page; }, KEY).catch((e) => String(e));
       ok(todays?.["tv.nl.controls-time-left"] === true && todays["tv.encore.newLook"] === 1,
@@ -6185,7 +6173,7 @@ try {
           && (!nl.ids.includes("library") || nl.ids.indexOf("library") < nl.ids.indexOf("titles-foryou")),
           `the new look's Home: For you for movies and shows is a row, ${first.name} in it, after Your list (${nl.ids.join(",")})`);
         await noError("Home's For you for movies and shows");
-        await page.goto(BASE + "/#/");
+        await page.goto(BASE + "/classic/#/");
         const td = await waitFor(page, (key) => { const r = document.querySelector('#home-more [data-row="titlesForYou"]');
           const card = [...(r?.querySelectorAll("a") || [])].some((a) => decodeURIComponent(a.getAttribute("href") || "").endsWith(key.replace(":", "/")));
           const ids = [...document.querySelectorAll("#home-more [data-row]")].map((x) => x.dataset.row);
@@ -6838,7 +6826,7 @@ try {
       "the new look's Account: More of Encore TV, with New for you and Pair with another profile's TV");
     // (0.2.237) Your other settings first: today's Account
     ok(/^Your other settings/.test((await moreCard.innerText()).replace(/^More of Encore TV\s*/, "")), "the new look's Account: Your other settings, first in More of Encore TV");
-    await Promise.all([page.waitForURL((u) => u.pathname === "/" && u.hash === "#/account", { timeout: 15000 }),
+    await Promise.all([page.waitForURL((u) => u.pathname === "/classic/" && u.hash === "#/account", { timeout: 15000 }),
       moreCard.getByRole("button", { name: "Open" }).first().click()]);
     await page.waitForSelector("#acc-sound", { timeout: 15000 });
     ok(true, "the new look's Your other settings: today's Account");
@@ -7193,13 +7181,13 @@ try {
     await page.goto(BASE + "/next/#/item/movie:tt0000001");
     await page.getByRole("button", { name: /^(Play|Resume)/ }).first().waitFor({ timeout: 15000 });
     await page.keyboard.press("Escape");
-    await page.goto(BASE + "/#/");
+    await page.goto(BASE + "/classic/#/");
     page.off("pageerror", onErr);
     ok(!errs.length, "the new look: nothing went wrong on its pages" + (errs.length ? `: ${errs[0]}` : ""));
   }
 
   await page.evaluate(() => fetch("/api/tv/addon", { method: "DELETE" }));
-  await page.goto(BASE + "/#/");
+  await page.goto(BASE + "/classic/#/");
 
   // --- the music site is a separate site, with the same profiles
   const music = await ctx.newPage();
@@ -7264,11 +7252,11 @@ try {
   ok(forM3u === "source,url,kids_groups" && forFree === "source,kids_groups" && forXtream === "source,server,username,password,kids_groups",
     `Live TV's form: only the fields for the source picked (${forM3u} | ${forFree} | ${forXtream})`);
   await music.selectOption('#addon-add select[name="kind"]', "stremio");
-  await page.goto(BASE + "/#/account");
+  await page.goto(BASE + "/classic/#/account");
   await page.waitForSelector("#addon-extras [data-extra]");
   await page.check("#addon-extras [data-extra]");
   await waitFor(page, () => fetch("/api/tv/addon").then((r) => r.json()).then((d) => d.extras.some((x) => x.name === "Free Films" && x.on)));
-  await page.goto(BASE + "/#/movies");
+  await page.goto(BASE + "/classic/#/movies");
   await page.waitForFunction(() => [...document.querySelectorAll("#m-rows h2")].some((h) => /Free classics.*Free Films/.test(h.textContent)), null, { timeout: 20000 });
   ok(true, "Account: switched on; its row joins Movies, saying which addon it's from");
   {   // the server out of reach while you browse (the owner's yes on the UI audit): a strip at the top, with Try again; the page
@@ -7292,10 +7280,10 @@ try {
   // playing through the server's tuner, channel up, a favourite
   await page.evaluate((m) => fetch("/api/admin/tv/addons", { method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ kind: "iptv", name: "Home IPTV", everyone: true, settings: { source: "m3u", url: `http://127.0.0.1:${m}/iptv/list.m3u` } }) }), MEDIA);
-  await page.goto(BASE + "/#/movies");
+  await page.goto(BASE + "/classic/#/movies");
   await waitFor(page, () => fetch("/api/tv/addon").then((r) => r.json()).then((d) => d.live));
   await page.waitForSelector("#m-rows .tcard");
-  await page.goto(BASE + "/#/live");
+  await page.goto(BASE + "/classic/#/live");
   await page.waitForSelector("#l-rows .ld-groups .chip");
   const groupChips = await page.$$eval("#l-rows .ld-groups .chip", (h) => h.map((x) => x.firstChild.textContent.trim()));
   ok(await page.$('.watch-tabs a.active[href="#/live"]') && groupChips.join("|") === "News|Kids|Movies" && await page.$('#l-rows a[href="#/live/discover"]')
@@ -7309,7 +7297,7 @@ try {
   await shot(page, "live-guide");
   // Discover (the owner's picks on the Live TV Discover page, 2026-11-07): what's on across the lists, a Kind chip, a
   // search from the Live tab, a later programme's menu, a group's channels
-  await page.goto(BASE + "/#/live/discover");
+  await page.goto(BASE + "/classic/#/live/discover");
   await page.waitForSelector("#ld-res .ld-grid .lcard");
   const dSays = await page.textContent("#ld-res");
   ok(/Morning News/.test(dSays) && /Cartoons/.test(dSays) && /Test News · \d+ min left/.test(dSays) && await page.$('#ld-top .chip[data-k="kind"][data-v="films"]')
@@ -7319,7 +7307,7 @@ try {
   ok(/kind=films/.test(await page.evaluate(() => location.hash)) && await page.evaluate(() => document.activeElement?.dataset?.v) === "films",
     "Discover: a Kind chip shows only those, changes the address in place, and keeps focus on the chip");
   await shot(page, "live-discover");
-  await page.goto(BASE + "/#/live");
+  await page.goto(BASE + "/classic/#/live");
   await page.waitForSelector("#l-rows .ld-search input");
   await page.fill("#l-rows .ld-search input", "weather");
   await page.press("#l-rows .ld-search input", "Enter");
@@ -7333,7 +7321,7 @@ try {
     "Discover: a later programme opens its menu (Remind me, Record it, Watch the channel now)");
   await page.keyboard.press("Escape");
   await page.waitForSelector("#menu", { state: "hidden" }).catch(() => {});
-  await page.goto(BASE + "/#/live");
+  await page.goto(BASE + "/classic/#/live");
   await page.waitForSelector("#l-rows .ld-groups .chip");
   await page.click('#l-rows .ld-groups .chip:has-text("Kids")');
   await page.waitForSelector("#ld-res .ld-grid .lcard");
@@ -7344,13 +7332,13 @@ try {
   await page.waitForSelector(".guide .g-row[data-ch]");
   const gRows = await page.$$eval(".guide .g-row[data-ch] .g-ch", (h) => h.map((x) => x.textContent.replace(/^\d+/, "").trim()));
   ok(/g=Kids/.test(await page.evaluate(() => location.hash)) && gRows.join("|") === "Kids Fun|Teen Zone", "See in the Guide: the same group there " + JSON.stringify(gRows));
-  await page.goto(BASE + "/#/live/guide");
+  await page.goto(BASE + "/classic/#/live/guide");
   await page.waitForSelector(".guide .g-row[data-ch]");
   await page.click('.g-kinds .chip:has-text("Films")');
   await page.waitForFunction(() => /kind=films/.test(location.hash) && document.querySelectorAll(".guide .g-row[data-ch]").length === 1);
   ok(/Late Movies/.test(await page.textContent(".guide")) && await page.$('.g-kinds .chip.active:has-text("Films")'), "the Guide's Kind chips: only the films channel");
   // Admin → Live TV: the list's guide coverage (how many have programmes, each guide read, the channels with none)
-  await page.goto(BASE + "/#/admin");
+  await page.goto(BASE + "/classic/#/admin");
   await page.waitForSelector("#addons-panel .lt-cover summary", { timeout: 30000 });
   await page.click("#addons-panel .lt-cover summary");
   const covSays = await page.textContent("#addons-panel .lt-cover");
@@ -7887,11 +7875,11 @@ try {
         body: JSON.stringify({ channel: r.channel, start: r.start, remove: true }) }), r);
       await lc.close();
     }
-    await page.goto(BASE + "/#/");
+    await page.goto(BASE + "/classic/#/");
     page.off("pageerror", onErr);
     ok(!errs.length, "the new look's Live TV: nothing went wrong on its pages" + (errs.length ? `: ${errs[0]}` : ""));
   }
-  await page.goto(BASE + "/#/live/guide");
+  await page.goto(BASE + "/classic/#/live/guide");
   await page.waitForSelector(".guide .g-prog");
   // Remind me (right-click, long-press or hold OK on a later programme): set and marked; at its start an open page shows a
   // note with Watch now (the phone app notifies: Alerts.kt)
@@ -7927,7 +7915,7 @@ try {
   ok(true, "Watch now plays its channel");
   await page.evaluate((r) => fetch("/api/tv/reminders", { method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ kind: "programme", channel: r.channel, start: +r.key.split(":").at(-1), remove: true }) }), remSet);
-  await page.goto(BASE + "/#/live/guide");
+  await page.goto(BASE + "/classic/#/live/guide");
   await page.waitForSelector(".guide .g-prog");
   await page.click(".guide .g-row:not(.g-head) a.g-ch >> nth=0");
   // (what's on now: Morning News, or Weather once the fake guide has moved on at the half hour, as in 0.2.452's first run)
@@ -7954,7 +7942,7 @@ try {
     // broken one, which never plays)
     const chs = await page.evaluate(() => fetch("/api/tv/livetv").then((r) => r.json()).then((d) => d.channels.map((c) => [c.name, c.id])));
     const kidsId = chs.find((c) => c[0] === "Kids Fun")[1], newsId = chs.find((c) => c[0] === "Test News")[1];
-    await lt.goto(BASE + "/#/play/" + encodeURIComponent(kidsId));
+    await lt.goto(BASE + "/classic/#/play/" + encodeURIComponent(kidsId));
     await lt.waitForFunction(() => Player.current?.type === "livetv" && window.__fake.log.some((l) => l[0] === "play"), null, { timeout: 40000 });
     const was = await lt.evaluate(() => Player.current.id);
     await lt.evaluate(() => window.__encoreTVNative(JSON.stringify({ type: "command", name: "previous" })));
@@ -8003,7 +7991,7 @@ try {
     await gctx.addInitScript(() => { window.__isTV = true; window.EncoreTVAndroid.isTV = () => true; });
     const gp = await gctx.newPage();
     gp.on("pageerror", (e) => problems.push("TV, Guide: " + e.message));
-    await gp.goto(BASE + "/#/live/guide");
+    await gp.goto(BASE + "/classic/#/live/guide");
     await gp.waitForSelector(".guide .g-prog");
     await gp.evaluate(() => { if (document.querySelector("#who")) { document.querySelector("#who").remove(); SpatialNav.settle(); } });   // (Who's watching?, if it asked)
     const focused = () => gp.evaluate(() => { const a = document.activeElement, cs = a && getComputedStyle(a);
@@ -8027,7 +8015,7 @@ try {
   if (edgeMs < 120000) await new Promise((r) => setTimeout(r, edgeMs + 1000));
   await page.evaluate(() => fetch("/api/tv/livetv").then((r) => r.json()).then((d) => d.channels[0].id.split(":")[1])
     .then((n) => fetch(`/api/admin/livetv/${n}/check?wait=1`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" })));
-  await page.goto(BASE + "/#/live/guide");
+  await page.goto(BASE + "/classic/#/live/guide");
   await page.waitForSelector(".guide .g-prog");
   await page.click('.guide .g-row:has(a.g-ch:has-text("Test News")) .g-prog.on[data-start]', { button: "right" });
   await page.waitForSelector('#menu:not([hidden]) .menu-item:has-text("Record it from now")');
@@ -8035,7 +8023,7 @@ try {
   await page.click('#menu .menu-item:has-text("Record it from now")');
   await page.waitForSelector(".guide .g-prog.on.recd b svg");
   ok(/Recording Morning News now/.test(await page.textContent("#toast")), "the Guide: it records, and the programme is marked");
-  await page.goto(BASE + "/#/library");
+  await page.goto(BASE + "/classic/#/library");
   await page.click('.lib-links a[href="#/live/recordings"]');
   await page.waitForSelector("#rec-list .rec-item");
   ok(/Morning News/.test(await page.textContent("#rec-list .rec-item")) && /Test News/.test(await page.textContent("#rec-list .rec-item")),
@@ -8056,7 +8044,7 @@ try {
     await sleep(300);
     await page.evaluate((id) => fetch("/api/tv/positions", { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ video: { id, title: "Morning News", name: "Test News", duration: 600 }, pos: 120, dur: 600 }) }), rid);
-    await page.goto(BASE + "/#/");
+    await page.goto(BASE + "/classic/#/");
     const card = await page.waitForSelector(`a.rcard[href="#/play/${encodeURIComponent(rid)}"]`, { timeout: 20000 }).then((e) => e.textContent()).catch(() => "");
     ok(/Morning News/.test(card) && /Test News/.test(card) && /Recording/.test(card),
       `a recording where you stopped: in Continue watching, with its channel ("${card.trim().replace(/\s+/g, " ")}")`);
@@ -8098,11 +8086,11 @@ try {
       .then((d) => d.online.some((o) => o.players.some((x) => x.video && x.video.id === id))), "rec:" + recNow.id);
     ok(true, "the new look: a recording playing sends the heartbeat as today's player does (rec:<id>)");
     ok(!(await page.$("[data-luffy-error-image]")), "the new look: a recording in its own player, with no error shown");
-    await page.goto(BASE + "/#/");   // (back to today's page: what follows is its)
+    await page.goto(BASE + "/classic/#/");   // (back to today's page: what follows is its)
     await page.waitForFunction(() => typeof Player !== "undefined", null, { timeout: 15000 });
   }
   await page.evaluate(() => Player.stop());
-  await page.goto(BASE + "/#/live/recordings");
+  await page.goto(BASE + "/classic/#/live/recordings");
   await page.waitForSelector("#rec-list [data-keep]");
   await page.click("#rec-list [data-keep]");
   await page.waitForSelector('#rec-list [data-keep][aria-pressed="true"]');
@@ -8115,7 +8103,7 @@ try {
   ok(await waitFor(page, () => fetch("/api/tv/livetv/recordings").then((r) => r.json()).then((d) => d.items.length === 0)), "Delete: it's gone (and stops recording)");
   // Record a series (§I item 10): every Weather on Test News, as the Guide has them; Recordings lists the series with its
   // next one (the rest are in its line); Stop the series takes off what it planned
-  await page.goto(BASE + "/#/live/guide");
+  await page.goto(BASE + "/classic/#/live/guide");
   await page.waitForSelector(".guide .g-prog");
   const wxCell = '.guide .g-row:has(a.g-ch:has-text("Test News")) .g-prog[data-later]';
   await page.click(wxCell, { button: "right" });
@@ -8130,7 +8118,7 @@ try {
   ok(await page.waitForSelector('#menu:not([hidden]) .menu-item:has-text("Recording every airing: stop the series")').then(() => true, () => false),
     "the Guide: the same menu stops the series");
   await page.keyboard.press("Escape");
-  await page.goto(BASE + "/#/live/recordings");
+  await page.goto(BASE + "/classic/#/live/recordings");
   await page.waitForSelector("#rec-list .rec-series");
   const serText = await page.textContent("#rec-list .rec-series"), serRows = (await page.$$("#rec-list .rec-item:not(.rec-series)")).length;
   const serPlanned = serApi.items.filter((x) => x.series && x.state === "planned").length, serOther = serApi.items.length - serPlanned;
@@ -8147,7 +8135,7 @@ try {
   // read; another name looked for, one picked (read for it at once), listed on Admin → Live TV; back to the one found by itself
   const lateRow = (re) => page.waitForFunction((x) => new RegExp(x).test([...document.querySelectorAll(".guide .g-row")]
     .find((r) => /Late Movies/.test(r.querySelector(".g-ch")?.textContent || ""))?.querySelector(".g-line")?.textContent || ""), re, { timeout: 40000 });
-  await page.goto(BASE + "/#/live/guide");
+  await page.goto(BASE + "/classic/#/live/guide");
   await page.waitForSelector(".guide .g-prog");
   const pickTip = await page.textContent(".g-tip");   // (in the words of the device: this page isn't on a computer's)
   ok(/(hold OK on|right-click|long-press) its name to pick its guide/.test(pickTip), `the Guide says how to pick a channel's guide ("${pickTip}")`);
@@ -8168,12 +8156,12 @@ try {
   await page.click('#menu .menu-item:has-text("sport.one")');
   await lateRow("The Big Match");
   ok(/its guide is sport\.one now/.test(await page.textContent("#toast")), "one picked: read for it at once, its programmes in the Guide");
-  await page.goto(BASE + "/#/admin");
+  await page.goto(BASE + "/classic/#/admin");
   await page.waitForSelector("#addons-panel .lt-cover summary", { timeout: 30000 });
   await page.click("#addons-panel .lt-cover summary");
   const pickedSays = (await page.textContent("#addons-panel .lt-picks")).replace(/\s+/g, " ");
   ok(/Picked by hand \(1\): Late Movies → sport\.one 127\.0\.0\.1 guide1\.xml\.gz \(\w+\) Undo/.test(pickedSays), "Admin → Live TV: the guides picked by hand, who picked, Undo (" + pickedSays + ")");
-  await page.goto(BASE + "/#/live/guide");
+  await page.goto(BASE + "/classic/#/live/guide");
   await page.waitForSelector(".guide .g-prog");
   await page.click(lateCh, { button: "right" });
   await page.click('#menu:not([hidden]) .menu-item:has-text("Pick its guide…")');
@@ -8187,14 +8175,14 @@ try {
   await page.evaluate((m) => fetch("/api/admin/tv/addons", { method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ kind: "iptv", name: "World", everyone: true, settings: { source: "m3u", url: `http://127.0.0.1:${m}/iptv/world.m3u` } }) }), MEDIA);
   await waitFor(page, () => fetch("/api/tv/livetv").then((r) => r.json()).then((d) => d.channels.some((c) => /^Buzzr/.test(c.name))));
-  await page.goto(BASE + "/#/live/guide?g=US");
+  await page.goto(BASE + "/classic/#/live/guide?g=US");
   await page.reload();   // (the Live tab keeps its channel list for a minute)
   await page.waitForSelector(".guide .g-row[data-ch]");
   ok(/still being read/.test(await page.textContent(".guide")) && !(await page.$("#view.busy")), "the Guide: a channel whose country's guide isn't read yet says it's being read (the page ready meanwhile)");
   await page.waitForFunction(() => /Family Feud/.test(document.querySelector(".guide")?.textContent || ""), null, { timeout: 40000 });
   ok(!/still being read/.test(await page.textContent(".guide")), "and fills in by itself once it's read (BUZZR.Stream.us2 for Buzzr.us)");
   await page.evaluate(() => fetch("/api/admin/tv/addons").then((r) => r.json()).then((d) => Promise.all(d.addons.map((x) => fetch(`/api/admin/tv/addons/${x.id}`, { method: "DELETE" })))));
-  await page.goto(BASE + "/#/");
+  await page.goto(BASE + "/classic/#/");
 
   // --- Profiles & server → Server settings (they used to be .env lines): a country for Discover, a Test, the keys never shown
   await music.goto(MUSIC + "/#/admin");
@@ -8218,7 +8206,7 @@ try {
   await page.evaluate(() => Speed.flush());   // (this page's own timings: sent now rather than in a minute)
   await waitFor(page, () => fetch("/api/admin/speed").then((r) => r.json()).then((d) => d.kinds.some((k) => k.group.startsWith("Device") && k.name.startsWith("play:"))
     && d.kinds.some((k) => k.group.startsWith("Device") && k.name === "GET /api/tv/addon/home")));
-  await page.goto(BASE + "/#/account");
+  await page.goto(BASE + "/classic/#/account");
   await page.waitForSelector('a.btn[href="#/admin"]');
   await page.click('a.btn[href="#/admin"]');
   await page.waitForSelector("#set-tmdb");
@@ -8305,7 +8293,7 @@ try {
   await page.evaluate(() => fetch("/api/admin/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tmdb_region: "US" }) }));
 
   // --- Account → Connection to your server: a speed test; then Profiles & server → Bandwidth lists it
-  await page.goto(BASE + "/#/account");
+  await page.goto(BASE + "/classic/#/account");
   await page.waitForSelector("#speed-go");
   await page.click("#speed-go");
   await page.waitForFunction(() => /Mbps, through/.test(document.querySelector("#speed-out")?.textContent || "") && !document.querySelector("#speed-go").disabled, null, { timeout: 30000 });
@@ -8313,7 +8301,7 @@ try {
   await page.$eval("#speed", (e) => e.scrollIntoView());
   await shot(page, "tv-speedtest");
   ok(/[\d.]+ Mbps, through this server itself/.test(speedText) && /Enough for: .*4K remux/.test(speedText), "Account: Test connection says the speed, which way it connects and what that's enough for");
-  await page.goto(BASE + "/#/admin/stats");
+  await page.goto(BASE + "/classic/#/admin/stats");
   await page.waitForSelector("#bw-panel .bw-row");
   const bwText = await page.textContent("#bw-panel");
   ok(/Speed test/.test(bwText) && /This server/.test(bwText) && /Per day/.test(bwText) && /Mbps/.test(bwText), "Server stats → Bandwidth: the speed test, its path and speed, today's total");
@@ -8342,7 +8330,7 @@ try {
   });
   const hw = await hctx.newPage(), hwPlays = [];
   hw.on("request", (r) => { if (r.url().includes("/api/tv/play/")) hwPlays.push(r.url()); });
-  await hw.goto(BASE + "/#/watch/vvvvvvvvvv1");   // (vvvvvvvvvv2 is saved on the server by now: plays from disk)
+  await hw.goto(BASE + "/classic/#/watch/vvvvvvvvvv1");   // (vvvvvvvvvv2 is saved on the server by now: plays from disk)
   await hw.waitForFunction(() => document.querySelector("#video").currentTime > 1, null, { timeout: 20000 });
   await hw.hover("#stage video"); await hw.click("#ctl-settings");
   ok(/caps=vp9%3A720p60%2Copus$/.test(hwPlays.at(-1)) && /VP9/.test(await hw.textContent("#ctl-menu .ctl-menu-h")),
@@ -8354,7 +8342,7 @@ try {
   const m = await mctx.newPage();
   {   // a phone: the Spotlight's dot for the one showing is a small pill (its bigger button for a finger was all white: the owner, 2026-11-05)
     const pg = await mctx.newPage();
-    await pg.goto(BASE + "/#/");
+    await pg.goto(BASE + "/classic/#/");
     await pg.waitForSelector("#view > *", { timeout: 30000 });
     // (by now this run's profile has nothing for a Spotlight: its dots, drawn as Home draws them)
     await pg.evaluate(() => document.querySelector("#view").insertAdjacentHTML("afterbegin",
@@ -8366,7 +8354,7 @@ try {
   {   // a phone: every poster in a row the same size (the first one was squeezed in a long row, stretched in a short one)
     const pg = await mctx.newPage();
     for (const h of ["#/anime"]) {   // (Movies, by now in this run, has no addon rows)
-      await pg.goto(BASE + "/" + h);
+      await pg.goto(BASE + "/classic/" + h);
       await pg.waitForSelector(".grid.posters.row .tcard", { timeout: 30000 });
       await sleep(600);
       const rows = await pg.$$eval(".grid.posters.row", (rs) => rs.map((r) => [...r.children].map((c) => Math.round(c.getBoundingClientRect().width))));
@@ -8374,7 +8362,7 @@ try {
     }
     await pg.close();
   }
-  await m.goto(BASE + "/#/watch/vvvvvvvvvv1");
+  await m.goto(BASE + "/classic/#/watch/vvvvvvvvvv1");
   await m.waitForFunction(() => document.querySelector("#video").currentTime > 1, null, { timeout: 20000 });
   await m.evaluate(() => { Object.defineProperty(document, "hidden", { configurable: true, get: () => true }); document.dispatchEvent(new Event("visibilitychange")); });
   await m.waitForFunction(() => !document.querySelector("#audio").paused && document.querySelector("#audio").src.includes("/api/tv/media/vvvvvvvvvv1/140"), null, { timeout: 10000 });
@@ -8385,7 +8373,7 @@ try {
   ok(true, "screen on: back to the video");
 
   // --- a video's menu (right-click / long-press / hold OK): queue and Watch later
-  await page.goto(BASE + "/#/search?s=yt&q=cats");
+  await page.goto(BASE + "/classic/#/search?s=yt&q=cats");
   await page.waitForSelector('#results a[href^="#/watch/mmmmmmmmmm1"]');
   await page.click('#results a[href^="#/watch/mmmmmmmmmm1"]', { button: "right" });
   await page.waitForSelector("#menu:not([hidden]) .menu-item");
@@ -8399,19 +8387,19 @@ try {
   await page.waitForFunction(() => /Saved to Watch later/.test(document.querySelector("#toast").textContent));
   await sleep(600);   // the queue is saved to the server a moment after a change
   ok((await (await page.request.get(BASE + "/api/tv/queue")).json()).items.map((v) => v.id).join() === "mmmmmmmmmm1", "the queue is kept on the server");
-  await page.goto(BASE + "/#/watch/vvvvvvvvvv1");
+  await page.goto(BASE + "/classic/#/watch/vvvvvvvvvv1");
   await page.waitForSelector("#w-queue .q-item");
   ok(await page.textContent("#w-queue h2") === "Queue · 1", "watch page: the queue above Up next");
   await shot(page, "queue");
   await page.click("#w-queue [data-qrm]");
   await page.waitForFunction(() => !document.querySelector("#w-queue .q-item"));
   ok(true, "remove from the queue");
-  await page.goto(BASE + "/#/later");
+  await page.goto(BASE + "/classic/#/later");
   await page.waitForSelector('#view a[href^="#/watch/mmmmmmmmmm1"]');
   ok(true, "Watch later page lists it");
 
   // --- SponsorBlock settings on the Account page
-  await page.goto(BASE + "/#/account");
+  await page.goto(BASE + "/classic/#/account");
   await page.waitForSelector('[data-sb="sponsor"]');
   ok(await page.inputValue('[data-sb="sponsor"]') === "auto" && await page.inputValue('[data-sb="intro"]') === "button", "sponsorblock: SmartTube-style defaults shown");
   await shot(page, "sponsorblock-settings");
@@ -8451,7 +8439,7 @@ try {
   for (const id of ["vvvvvvvvvv1", "vvvvvvvvvv2"]) await a.request.delete(`${BASE}/api/tv/positions/${id}`, { headers: { Origin: BASE } });   // and on the server
   const aproblems = [];
   a.on("pageerror", (e) => aproblems.push(e.message));
-  await a.goto(BASE + "/#/search?s=yt&q=cats");
+  await a.goto(BASE + "/classic/#/search?s=yt&q=cats");
   await a.waitForSelector("#results .vcard");
   await a.click('#results a[href^="#/watch/vvvvvvvvvv1"]');
   await a.waitForFunction(() => window.__fake.log.some((l) => l[0] === "play"));
@@ -8506,14 +8494,14 @@ try {
       && !l2.some((x) => x[0] === "loading" && x[1] === null), "loading: from a paused video too, the cover comes up and stays until the app's picture ("
       + l2.filter((x) => ["loading", "fadeOut", "play", "pause", "resume"].includes(x[0])).map((x) => x[0] + (x[0] === "loading" ? ":" + (x[1] ? x[1].step : "null") : "")).join(" → ") + ")");
   }
-  await a.goto(BASE + "/#/account");
+  await a.goto(BASE + "/classic/#/account");
   await a.waitForSelector(".upd-panel #upd-check");
   ok(/Android app/.test(await a.textContent(".upd-panel")) && /Server/.test(await a.textContent(".upd-panel")), "Account: App & updates box in the app (the app, the server)");
   await a.click("#upd-check");
   await a.waitForFunction(() => window.__fake.log.some((l) => l[0] === "checkForUpdate"));
   ok(true, "Account: Check asks the app");
   // the app's player was stuck loading and started again by itself: the admin's Server stats hear about it
-  await a.goto(BASE + "/#/watch/vvvvvvvvvv1");
+  await a.goto(BASE + "/classic/#/watch/vvvvvvvvvv1");
   await a.waitForFunction(() => window.__fake.P.id === "vvvvvvvvvv1", null, { timeout: 15000 });
   await a.evaluate(() => window.__encoreTVNative(JSON.stringify({ type: "stall", id: "vvvvvvvvvv1", why: "network changed" })));
   await waitFor(a, async () => (await (await fetch("/api/tv/admin/stats")).json()).problems.some((p) => /Stalled \(network changed\)/.test(p.message) && p.recovered && p.engine === "app"), null, { timeout: 8000, polling: 500 });
@@ -8554,7 +8542,7 @@ try {
   });
   await tctx.addInitScript(() => { try { localStorage.setItem("tv.u1:hideWatched", "false"); } catch { /* fine */ } });
   const tv = await tctx.newPage();
-  await tv.goto(BASE + "/#/search?s=yt&q=cats");
+  await tv.goto(BASE + "/classic/#/search?s=yt&q=cats");
   await tv.waitForSelector("#results .vcard");
   ok(await tv.evaluate(() => document.body.classList.contains("tvmode")), "TV box: remote mode on");
   ok(await tv.evaluate(() => document.body.dataset.layout === "tv" && getComputedStyle(document.querySelector(".topbar")).position === "fixed" &&
@@ -8608,7 +8596,7 @@ try {
   // a long recent search: its chip as wide as the row at most, its end cut short (it ran off the TV's screen: the owner, 2026-11-05)
   const recentWas = await tv.evaluate(() => { const was = store.get(ukey("recentSearches"), []);
     store.set(ukey("recentSearches"), ["how to fix a squeaky door hinge without any tools at home quickly and cheaply ".repeat(3).trim(), ...was]); return was; });
-  await tv.goto(BASE + "/#/");
+  await tv.goto(BASE + "/classic/#/");
   await tv.waitForSelector("#home-q");
   const longChip = await tv.evaluate(() => { const c = document.querySelector("#view .chips.wrap .chip"), r = c?.getBoundingClientRect();
     return c && { right: Math.round(r.right), w: innerWidth, page: document.documentElement.scrollWidth, cut: c.scrollWidth > c.clientWidth }; });
@@ -8660,7 +8648,7 @@ try {
   await tv.waitForFunction(() => decodeURIComponent(location.hash).includes("q=cats two"));
   ok(true, "search on TV: OK on a suggestion searches for it");
   // Account with the remote: rows of cards (one row a topic, one card a setting), made from the page's own controls
-  await tv.goto(BASE + "/#/account");
+  await tv.goto(BASE + "/classic/#/account");
   await tv.waitForSelector(".tvc-root .tvc-card");
   await tv.waitForFunction(() => document.activeElement?.closest?.(".tvc-root"));
   const rowsTv = await tv.$$eval(".tvc-row .tvc-h", (h) => h.map((x) => x.textContent.trim()));
@@ -8745,7 +8733,7 @@ try {
   await shot(tv, "tv-account-cards");
 
 
-  await tv.goto(BASE + "/#/watch/vvvvvvvvvv1");   // (one that isn't saved on the server, so it streams)
+  await tv.goto(BASE + "/classic/#/watch/vvvvvvvvvv1");   // (one that isn't saved on the server, so it streams)
   await tv.waitForFunction(() => window.__fake.log.some((l) => l[0] === "play" && l[1].id === "vvvvvvvvvv1"), null, { timeout: 15000 });
   const tplay = await tv.evaluate(() => window.__fake.log.find((l) => l[0] === "play" && l[1].id === "vvvvvvvvvv1")[1]);
   ok(tplay.url.endsWith("?k=vp9%3A1080p60%2Copus"), "newer app: its hardware decoders pick the stream (VP9 1080p60 + Opus)");
@@ -8974,7 +8962,7 @@ try {
   await tv.waitForFunction((h) => document.activeElement?.getAttribute("href") === h, onCard, { timeout: 3000 }).catch(() => {});
   ok(await tv.evaluate((h) => document.activeElement?.getAttribute("href") === h, onCard), "the corner player's ✕: the remote back on the card it was on, not the logo");
 
-  await tv.goto(BASE + "/#/");
+  await tv.goto(BASE + "/classic/#/");
   await tv.waitForSelector(".grid .vcard");
   await shot(tv, "tv-home");
   await tv.click("#home-search [data-voice]");
@@ -9019,7 +9007,7 @@ try {
   const inRowP = (pg, title, sel) => pg.evaluate(([t, q]) => !![...document.querySelectorAll(".tvc-row")].find((r) => r.querySelector(".tvc-h").textContent.trim() === t)?.querySelector(q), [title, sel]);
   const focusInP = (pg, title, sel) => pg.evaluate(([t, q]) => [...document.querySelectorAll(".tvc-row")].find((r) => r.querySelector(".tvc-h").textContent.trim() === t).querySelector(q).focus(), [title, sel]);
   // Profiles & server, and Server stats, on the TV the same way: rows of cards (a page of its own: the steps above run on the clock of the video playing there)
-  await tvc.goto(BASE + "/#/admin");
+  await tvc.goto(BASE + "/classic/#/admin");
   await tvc.waitForSelector(".tvc-root .tvc-card");
   ok(await tvc.$('.tvc-card[aria-label^="viewer · Reset password"]') && await inRowP(tvc, "Discover and For you: TMDB", '.tvc-card[data-ctl="tmdb_region"]'),
     "TV Profiles & server: cards for each profile and each server setting");
@@ -9031,7 +9019,7 @@ try {
   ok(true, "TV Profiles & server: a setting's text card, then its Save card: saved");
   await tvc.evaluate(() => fetch("/api/admin/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tmdb_region: "US" }) }));
   await shot(tvc, "tv-admin-cards");
-  await tvc.goto(BASE + "/#/admin/stats");
+  await tvc.goto(BASE + "/classic/#/admin/stats");
   await tvc.waitForFunction(() => [...document.querySelectorAll(".tvc-row")].some((r) => r.querySelector(".tvc-h").textContent.trim() === "Health" && r.querySelector(".tvc-stat"))
     && [...document.querySelectorAll(".tvc-row")].some((r) => r.querySelector(".tvc-h").textContent.trim() === "Speed tests" && r.querySelector(".tvc-open")));
   await focusInP(tvc, "Speed tests", ".tvc-open"); await tvc.keyboard.press("Enter");
@@ -9043,7 +9031,7 @@ try {
 
   // More with the remote (the owner's report: the focus jumped to the top left): it stays on the list, on the first new one
   const tvm = await tctx.newPage();
-  await tvm.goto(BASE + "/#/channel/@fake");
+  await tvm.goto(BASE + "/classic/#/channel/@fake");
   await tvm.waitForFunction(() => document.querySelectorAll("#ch-items .vcard").length === 60);
   await tvm.evaluate(() => { const c = document.querySelectorAll("#ch-items .vcard")[59]; c.focus(); c.scrollIntoView({ block: "center" }); });
   await tvm.waitForFunction(() => document.querySelectorAll("#ch-items .vcard").length === 120, null, { timeout: 15000 });
@@ -9069,7 +9057,7 @@ try {
   await hctx2.addInitScript(() => { const b = window.EncoreTVAndroid; b.isTV = () => true; b.decoders = () => "vp9hdr:2160p60,vp9:2160p60,h264:1080p60,opus";
     b.setVideoInfo = (j) => window.__fake.log.push(["info", JSON.parse(j)]); });
   const hd = await hctx2.newPage();
-  await hd.goto(BASE + "/#/watch/vvvvvvvvvv1");
+  await hd.goto(BASE + "/classic/#/watch/vvvvvvvvvv1");
   await hd.waitForFunction(() => window.__fake.log.some((l) => l[0] === "play"), null, { timeout: 15000 });
   ok(await hd.evaluate(() => window.__fake.log.find((l) => l[0] === "play")[1].url.includes("k=vp9hdr%3A2160p60")), "HDR: an HDR10 screen and decoder get the HDR copy (VP9 profile 2, 4K60)");
   ok(await hd.evaluate(() => { const i = window.__fake.log.find((l) => l[0] === "info")[1].hdr; return i.available === true && i.on === true; }), "HDR: the app's player is told (for its HDR switch)");
@@ -9079,21 +9067,21 @@ try {
   await hd.waitForFunction(() => window.__fake.log.some((l) => l[0] === "play"), null, { timeout: 15000 });
   const again = await hd.evaluate(() => window.__fake.log.find((l) => l[0] === "play")[1]);
   ok(again.id === "vvvvvvvvvv1" && again.url.includes("k=vp9%3A2160p60") && again.startMs >= 1500, "HDR switch on the player: off, the same video again in SDR from where it was");
-  await hd.goto(BASE + "/#/account");
+  await hd.goto(BASE + "/classic/#/account");
   await hd.waitForSelector('.tvc-card[data-ctl="acc-hdr"]');
   ok(!(await hd.isChecked("#acc-hdr")) && /Off/.test(await hd.textContent('.tvc-card[data-ctl="acc-hdr"]')), "HDR: Account shows the player's choice (its card)");
   await hd.focus('.tvc-card[data-ctl="acc-hdr"]'); await hd.keyboard.press("Enter");
   await hd.waitForFunction(() => document.querySelector("#acc-hdr").checked);
   ok(true, "HDR: switched back on with the remote (its card)");
   await hd.evaluate(() => { window.__fake.log.length = 0; });
-  await hd.goto(BASE + "/#/watch/ffffffffff1");
+  await hd.goto(BASE + "/classic/#/watch/ffffffffff1");
   await hd.waitForFunction(() => window.__fake.log.some((l) => l[0] === "play"), null, { timeout: 15000 });
   ok(await hd.evaluate(() => window.__fake.log.find((l) => l[0] === "play")[1].url.includes("k=vp9hdr")), "HDR on: the next video in HDR");
   await hctx2.close();
   const nctx = await browser.newContext({ viewport: { width: 960, height: 540 }, storageState: await ctx.storageState() });
   await nctx.addInitScript(FAKE);
   const nh = await nctx.newPage();
-  await nh.goto(BASE + "/#/account"); await nh.waitForSelector("#acc-layout", { state: "attached" });
+  await nh.goto(BASE + "/classic/#/account"); await nh.waitForSelector("#acc-layout", { state: "attached" });
   ok(!(await nh.$("#acc-hdr")), "HDR: no switch where the app doesn't say HDR works");
   await nctx.close();
 
@@ -9102,7 +9090,7 @@ try {
   await ccx.addInitScript(FAKE);
   const cc = await ccx.newPage();
   cc.on("pageerror", (e) => console.log("CC PAGE ERROR:", e.message, (e.stack || "").split("\n").slice(0, 8).join(" <- ")));
-  await cc.goto(BASE + "/#/watch/vvvvvvvvvv1");
+  await cc.goto(BASE + "/classic/#/watch/vvvvvvvvvv1");
   await cc.waitForSelector("#w-cast", { timeout: 20000 });
   await cc.evaluate(() => Queue.add({ id: "ffffffffff1", title: "Flaky Video", channel: { name: "Fake Channel" }, duration: 6, thumb: "" }));
   await cc.click("#w-cast");
@@ -9142,7 +9130,7 @@ try {
   const lx = await browser.newContext({ viewport: { width: 400, height: 800 }, storageState: await ctx.storageState() });
   await lx.addInitScript(FAKE);
   const lp = await lx.newPage();
-  await lp.goto(BASE + "/#/watch/vvvvvvvvvv1");
+  await lp.goto(BASE + "/classic/#/watch/vvvvvvvvvv1");
   await lp.waitForSelector("#w-cast", { timeout: 20000 });
   await lp.click("#w-cast");
   await lp.click('#menu .menu-item:has-text("Chromecast")');
@@ -9160,13 +9148,13 @@ try {
     window.__isTV = true; const b = window.EncoreTVAndroid; b.isTV = () => true; b.deviceName = () => "Living room TV";
     b.volume = () => 30; b.setVolume = (l) => window.__fake.log.push(["volume", l]); });
   const tvp = await cctx.newPage();
-  await tvp.goto(BASE + "/#/watch/ffffffffff1");   // the TV is playing something of its own
+  await tvp.goto(BASE + "/classic/#/watch/ffffffffff1");   // the TV is playing something of its own
   await tvp.waitForFunction(() => window.__fake.log.some((l) => l[0] === "play" && l[1].id === "ffffffffff1"), null, { timeout: 15000 });
   await tvp.waitForFunction(() => Player.engine.time >= 2.2);
   await tvp.evaluate(() => { window.__fake.P.hold = true; });   // (stops its clock: it stays there)
   const pctx = await browser.newContext({ viewport: { width: 400, height: 800 }, isMobile: true, hasTouch: true, storageState: await ctx.storageState() });
   const phone = await pctx.newPage();
-  await phone.goto(BASE + "/#/watch/vvvvvvvvvv1");
+  await phone.goto(BASE + "/classic/#/watch/vvvvvvvvvv1");
   await phone.waitForSelector("#w-cast");
   await phone.waitForFunction(() => document.querySelector("#video").currentTime > 0.5, null, { timeout: 20000 });
   ok(await phone.evaluate(() => document.documentElement.scrollWidth <= 401 && innerWidth === 400), "phone watch page: nothing wider than the screen");
@@ -9405,7 +9393,7 @@ try {
   await page.evaluate((u) => fetch("/api/tv/addon", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url: u }) }),
     `http://127.0.0.1:${MEDIA}/addon/web/manifest.json`);
   await phone.waitForFunction(() => !Cast.screen, null, { timeout: 10000 });   // (the casting before is over on the phone too)
-  await phone.goto(BASE + "/#/title/movie/tt0000001");
+  await phone.goto(BASE + "/classic/#/title/movie/tt0000001");
   await phone.waitForSelector("#t-versions");
   // (the owner's phone: a movie with a long cast row and a longer description made the page wider than the screen, so the
   // phone zoomed out and the Versions list opened off it)
@@ -9538,7 +9526,7 @@ try {
     const e2 = (await vers("tt0000002:1:2")).find((v) => /FHD/.test(v.name));
     const E2 = "a:series:tt0000002:1:2";
     const playEp = async () => {
-      await tvp.goto(BASE + `/#/play/${encodeURIComponent(E2)}?v=${e2.v}`);
+      await tvp.goto(BASE + `/classic/#/play/${encodeURIComponent(E2)}?v=${e2.v}`);
       await tvp.waitForFunction((id) => window.__fake.P.id === id && Player.current?.id === id, E2, { timeout: 20000 });
       await tvp.evaluate(() => { const P = window.__fake.P; P.hold = true; P.dur = 1400; P.pos = 600; P.playing = true; });
       await tvp.evaluate(() => window.__encoreTVNative(JSON.stringify({ type: "state", id: window.__fake.P.id, pos: 600, dur: 1400, playing: true })));
@@ -9668,7 +9656,7 @@ try {
     }
     {   // the last episode out (S2 E3: E4 comes next week): More like this instead, nothing counting down (the owner's pick, 2026-11-04)
       const E23 = "a:series:tt0000002:2:3", e23 = (await vers("tt0000002:2:3")).find((v) => /FHD/.test(v.name));
-      await tvp.goto(BASE + `/#/play/${encodeURIComponent(E23)}?v=${e23.v}`);
+      await tvp.goto(BASE + `/classic/#/play/${encodeURIComponent(E23)}?v=${e23.v}`);
       await tvp.waitForFunction((id) => window.__fake.P.id === id && Player.current?.id === id, E23, { timeout: 20000 });
       await tvp.evaluate(() => { const P = window.__fake.P; P.hold = true; P.dur = 1400; P.pos = 600; P.playing = true; window.__fake.log.length = 0; });
       await at(1380);
@@ -9713,7 +9701,7 @@ try {
       // own: what a page has played is what Up next leaves out; Hide watched off, as every video here was watched)
       {
         const fp = await cctx.newPage();
-        await fp.goto(BASE + "/#/watch/vvvvvvvvvv1");
+        await fp.goto(BASE + "/classic/#/watch/vvvvvvvvvv1");
         await fp.waitForFunction(() => window.__fake?.P.id === "vvvvvvvvvv1" && Player.current?.id === "vvvvvvvvvv1", null, { timeout: 20000 });
         await fp.evaluate(() => { Player.setHideWatched(false); store.set(ukey("autoplay"), true); });
         await fp.waitForFunction(() => !!Player.upNext()?.id, null, { timeout: 15000 });
@@ -9807,7 +9795,7 @@ try {
     ok(await tvp.evaluate(() => !Sleep.on), "sleep timer: a press during the fade keeps you watching (the timer goes off)");
     await tvp.evaluate(() => { delete window.EncoreTVAndroid.idleMs; window.__fake.P.hold = false; });
     // Account → Match the TV's frame rate (the app on a TV): everything by default; movies & shows only
-    await tvp.goto(BASE + "/#/account");
+    await tvp.goto(BASE + "/classic/#/account");
     await tvp.waitForSelector("#acc-fps", { state: "attached" });
     ok(await tvp.inputValue("#acc-fps") === "all", "Account: Match the TV's frame rate, for everything by default (the app)");
     await tvp.evaluate(() => { const el = document.querySelector("#acc-fps"); el.value = "movies"; el.dispatchEvent(new Event("change")); });   // (a TV: inside its card)
@@ -9834,12 +9822,12 @@ try {
   // --- layouts picked by hand (per device): 10-foot on a big screen scales up; App on a wide one
   const lctx = await browser.newContext({ viewport: { width: 1920, height: 1080 }, storageState: await ctx.storageState() });
   const l = await lctx.newPage();
-  await l.goto(BASE + "/#/account");
+  await l.goto(BASE + "/classic/#/account");
   await l.waitForSelector("#acc-layout");
   ok(await l.inputValue("#acc-layout") === "auto" && /now: Desktop/.test(await l.textContent("#acc-layout")), "layout: Automatic (Desktop here)");
   await l.selectOption("#acc-layout", "tv");
   ok(await l.evaluate(() => document.body.dataset.layout === "tv" && document.documentElement.style.zoom === "2"), "10-foot on a 1080p screen: drawn for 540 lines, zoomed 2×");
-  await l.goto(BASE + "/#/");
+  await l.goto(BASE + "/classic/#/");
   await l.waitForSelector(".grid .vcard");
   await shot(l, "tv-1080p");
   await l.evaluate(() => { document.querySelector("#view").scrollTop = 600; });
@@ -9847,7 +9835,7 @@ try {
   ok(await l.evaluate(() => { const r = document.querySelector(".topbar").getBoundingClientRect(), a = document.querySelector("#avatar").getBoundingClientRect();
     return scrollY === 0 && document.querySelector("#view").scrollTop > 0 && r.top === 0 && a.bottom <= innerHeight; }),
     "10-foot zoomed: only the content scrolls, the side menu stays put (a zoomed page would drag it down)");
-  await l.goto(BASE + "/#/account");
+  await l.goto(BASE + "/classic/#/account");
   await l.waitForSelector('.tvc-card[data-ctl="acc-layout"]');   // (on the 10-foot layout: a card)
   await l.focus('.tvc-card[data-ctl="acc-layout"]'); await l.keyboard.press("Enter");
   await l.waitForSelector("#menu:not([hidden]) .menu-item");
@@ -9859,8 +9847,8 @@ try {
   ok(await l.inputValue("#acc-layout") === "app", "the choice is remembered on this device");
   // the other four: Compact list, Theater, Rows, Text only
   const useLayout = async (name) => {
-    await l.goto(BASE + "/#/account"); await l.waitForSelector("#acc-layout"); await l.selectOption("#acc-layout", name);
-    await l.goto(BASE + "/#/"); await l.waitForSelector("#home-more .grid .vcard");
+    await l.goto(BASE + "/classic/#/account"); await l.waitForSelector("#acc-layout"); await l.selectOption("#acc-layout", name);
+    await l.goto(BASE + "/classic/#/"); await l.waitForSelector("#home-more .grid .vcard");
   };
   await useLayout("compact");
   ok(await l.$eval("#home-more .grid .vcard", (c) => getComputedStyle(c).gridTemplateColumns.startsWith("136px")), "Compact list: small thumbnail rows");
@@ -9872,8 +9860,8 @@ try {
   await useLayout("text");
   const imgs = [];   // (counted from here: the Rows page before may still be loading its own)
   l.on("request", (r) => { if (r.url().includes("/api/img") || r.url().includes("/api/tv/storyboard")) imgs.push(r.url()); });
-  await l.goto(BASE + "/#/search?s=yt&q=cats"); await l.waitForSelector("#results .vcard");
-  await l.goto(BASE + "/#/channel/UCfakechannel00000000001"); await l.waitForSelector("#ch-items .vcard");
+  await l.goto(BASE + "/classic/#/search?s=yt&q=cats"); await l.waitForSelector("#results .vcard");
+  await l.goto(BASE + "/classic/#/channel/UCfakechannel00000000001"); await l.waitForSelector("#ch-items .vcard");
   ok(imgs.length === 0 && await l.$$eval("img", (i) => i.filter((x) => x.offsetWidth > 0).length) === 0, "Text only: no pictures at all, none fetched " + JSON.stringify(imgs.slice(0, 3)));
   await shot(l, "layout-text");
   await lctx.close();
@@ -9921,7 +9909,7 @@ try {
     ok(r.wrong.length === 0, `remote: on ${h} Up and Down always go the way they say` + (r.wrong.length ? ": " + r.wrong.join("; ") : ""));
     ok(r.inView > 0 && r.lost.length === 0, `remote: every control on ${h} can be reached with the arrows (${r.inView} in the page${r.lost.length ? ", not: " + r.lost.join(", ") : ""})`);
   }
-  await auditPg.goto(BASE + "/#/admin/stats");
+  await auditPg.goto(BASE + "/classic/#/admin/stats");
   await auditPg.waitForSelector("#view .tvc-card");
   await auditPg.focus("#view .tvc-card");
   await auditPg.keyboard.press("ArrowLeft");
@@ -9963,7 +9951,7 @@ try {
     };
     const KEY_A = "c".repeat(32), KEY_B = "d".repeat(32);
     const [dc, dp] = await box(KEY_A, { controls_style: "big", controls_dim: "normal", frame_rate: "movies", pause_tv_off: false, audio_delay_ms: 80 });
-    await dp.goto(BASE + "/#/");
+    await dp.goto(BASE + "/classic/#/");
     await dp.waitForSelector("#topbar:not([hidden])");
     await waitFor(dp, () => store.get("tv.device", "") === "c".repeat(32));
     await dp.evaluate(async () => {
@@ -9979,7 +9967,7 @@ try {
     await dc.close();
     // a reinstall: the page's storage and the app's settings are gone; the device's key stays
     const [rc, rp] = await box(KEY_A, DEFAULTS);
-    await rp.goto(BASE + "/#/");
+    await rp.goto(BASE + "/classic/#/");
     await rp.waitForFunction(() => /This TV's settings are back/.test(document.querySelector("#toast")?.textContent || ""), null, { timeout: 20000 });
     const back = await rp.evaluate(() => ({ cards: store.get("tv.cards"), autoplay: store.get(ukey("autoplay")), ver: store.get(ukey("ver:series:tt0000002")), set: window.__devSet }));
     ok(back.cards === "backdrops" && back.autoplay === false && back.ver === "a:2" && back.set.length === 1
@@ -9993,7 +9981,7 @@ try {
     await rc.close();
     // a new box: the profile's other TV's, all but its audio delay
     const [ec, ep] = await box(KEY_B, DEFAULTS);
-    await ep.goto(BASE + "/#/");
+    await ep.goto(BASE + "/classic/#/");
     await ep.waitForFunction(() => /Settings from your other TV are on this one/.test(document.querySelector("#toast")?.textContent || ""), null, { timeout: 20000 });
     const nb = await ep.evaluate(() => ({ cards: store.get("tv.cards"), set: window.__devSet }));
     ok(nb.cards === "backdrops" && nb.set.length === 1 && nb.set[0].controls_style === "big" && !("audio_delay_ms" in nb.set[0]),
@@ -10006,9 +9994,9 @@ try {
     const kp = await kc.newPage();
     kp.on("pageerror", (e) => console.log("PAGEERROR (kids)", e.message));
     const post = (path, body) => kp.evaluate(([p, b]) => fetch(p, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) }).then((r) => r.status), [path, body]);
-    await kp.goto(BASE + "/");
+    await kp.goto(BASE + "/classic/");
     await post("/api/auth/login", { username: "viewer", password: "long enough pw" });
-    await kp.goto(BASE + "/#/");
+    await kp.goto(BASE + "/classic/#/");
     await kp.reload();   // (signed in; the PIN comes after: a browser's page locks as it's left, once there's a PIN)
     await kp.waitForSelector("#topbar:not([hidden])");
     await post("/api/lock/pin", { pin: "2468" });
@@ -10095,7 +10083,7 @@ try {
     for (const k of ["2", "4", "6", "8", "ok"]) await kp.click(`[data-ui="pin-pad"][data-name="kids-ask"] [data-k="${k}"]`);
     await kp.waitForFunction(() => /Allowed for today/.test(document.body.innerText), null, { timeout: 15000 });
     ok(true, "Ask to watch: its grown-up's PIN here allows it for today");
-    await kp.goto(BASE + "/#/");
+    await kp.goto(BASE + "/classic/#/");
     await kp.waitForFunction(() => /Hi, Kiddo/.test(document.querySelector("#view h1")?.textContent || ""), null, { timeout: 20000 });
     await kp.evaluate(() => { location.hash = "#/watch/vvvvvvvvvv1"; });
     await kp.waitForFunction(() => /It's bedtime/.test(document.querySelector(".kid-bed h1")?.textContent || ""), null, { timeout: 15000 });
@@ -10104,7 +10092,7 @@ try {
     await kp.waitForFunction(() => /30 more minutes/.test(document.querySelector("#toast")?.textContent || "") && !document.querySelector("#kid-bed"), null, { timeout: 15000 });
     ok(true, "bedtime: its adult's PIN on the TV gives 30 more minutes");
     // Leave the kids profile: today's Account has its PIN pad; the new look's Account too (0.2.273)
-    await kp.goto(BASE + "/#/account");
+    await kp.goto(BASE + "/classic/#/account");
     await kp.waitForSelector("#kid-leave .kid-pad", { timeout: 20000 });
     ok(true, "today's Account on a kids profile: Leave, with its PIN pad");
     await kp.goto(BASE + "/next/#/settings?tab=account");
@@ -10173,7 +10161,7 @@ try {
       for (const k of ["2", "4", "6", "8", "ok"]) await ap.click(`#pinlock [data-k="${k}"]`);
       await ap.waitForFunction(() => !document.querySelector("#pinlock"), null, { timeout: 15000 });
     };
-    await ap.goto(BASE + "/");
+    await ap.goto(BASE + "/classic/");
     await post("/api/auth/login", { username: "viewer", password: "long enough pw" });
     await post("/api/lock/pin", { pin: "2468" });
     await post("/api/kids", { name: "Timer", level: "kids" });
@@ -10212,7 +10200,7 @@ try {
     const refused = await ap.evaluate(() => fetch("/api/tv/play/vvvvvvvvvv1").then(async (r) => [r.status, (await r.json()).error]));
     ok(refused[0] === 403 && refused[1] === "That's today's screen time used up (30 min)", "(0.2.444) used up: a video doesn't start, in plain words (" + refused[1] + ")");
     await ap.goto("about:blank");
-    await ap.goto(BASE + "/#/watch/vvvvvvvvvv1");
+    await ap.goto(BASE + "/classic/#/watch/vvvvvvvvvv1");
     await ap.waitForFunction(() => /That's today's screen time used up \(30 min\)/.test(document.body.innerText), null, { timeout: 20000 });
     ok(true, "(0.2.444) today's page says the same when a kid starts a video");
     await ap.goto("about:blank");
@@ -10255,13 +10243,13 @@ try {
     const opened = async () => {   // (the app starting: a new page, so a new run)
       const p = await wc.newPage();
       p.on("pageerror", (e) => console.log("PAGEERROR (who)", e.message));
-      await p.goto(BASE + "/#/");
+      await p.goto(BASE + "/classic/#/");
       return p;
     };
     const post = (p, path, body) => p.evaluate(([u, b]) => fetch(u, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) }).then((r) => r.status), [path, body]);
     await page.evaluate(() => fetch("/api/admin/users", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username: "robin", password: "password99" }) }));
     let wp = await wc.newPage();
-    await wp.goto(BASE + "/");
+    await wp.goto(BASE + "/classic/");
     await post(wp, "/api/auth/login", { username: "viewer", password: "long enough pw" });
     await post(wp, "/api/auth/logout", { switch: true });   // (Add a profile)
     await post(wp, "/api/auth/login", { username: "robin", password: "password99" });
@@ -10335,7 +10323,7 @@ try {
   await kctx.addInitScript(FAKE);
   await kctx.addInitScript(() => { window.EncoreTVAndroid.isTV = () => true; });
   const kb = await kctx.newPage();
-  await kb.goto(BASE + "/");
+  await kb.goto(BASE + "/classic/");
   await kb.waitForFunction(() => /^[A-Z2-9]{4}-[A-Z2-9]{4}$/.test(document.querySelector("#gate-code-n")?.textContent || ""));
   const code = await kb.textContent("#gate-code-n");
   ok(await kb.isVisible("#gate-code"), "TV sign-in: shows a code to enter on a phone");
@@ -10347,14 +10335,14 @@ try {
     const off = await kctx.newPage();
     await off.addInitScript(() => { const real = window.fetch;
       window.fetch = (u, o) => (/\/api\/auth\/state/.test(String(u)) ? Promise.reject(new TypeError("Failed to fetch")) : real(u, o)); });
-    await off.goto(BASE + "/");
+    await off.goto(BASE + "/classic/");
     await off.waitForSelector("#gate-retry", { timeout: 15000 });
     const onRetry = await off.evaluate(() => document.activeElement?.id || document.activeElement?.tagName);
     ok(onRetry === "gate-retry", `TV: Can't reach your server has Try again in focus (the audit's change 33; on ${onRetry})`);
     await off.close();
   }
   await shot(kb, "tv-sign-in-code");
-  await page.goto(BASE + "/#/account");
+  await page.goto(BASE + "/classic/#/account");
   await page.waitForSelector("#link-code");
   await page.fill("#link-code", code.toLowerCase());
   await page.click("#link-form button[type=submit]");
@@ -10373,7 +10361,7 @@ try {
     const codeFirst = await nt.evaluate(() => { const c = document.querySelector("[data-ui=tv-code]"), u = document.querySelector("input[name=username]");
       return !!c && !!u && !!(c.compareDocumentPosition(u) & Node.DOCUMENT_POSITION_FOLLOWING); });
     ok(codeRe.test(nCode) && codeFirst, `(0.2.451) the new look signed out on a TV: a code to enter on a phone, before the name and password (${nCode})`);
-    await page.goto(BASE + "/#/account");
+    await page.goto(BASE + "/classic/#/account");
     await page.waitForSelector("#link-code");
     await page.fill("#link-code", String(nCode).toLowerCase());
     await page.click("#link-form button[type=submit]");
@@ -10417,7 +10405,7 @@ try {
     });
     const r = await rc.newPage();
     r.on("pageerror", (e) => console.log("PAGEERROR (comeback tv)", e.message));
-    await r.goto(BASE + "/#/");
+    await r.goto(BASE + "/classic/#/");
     await r.waitForFunction(() => window.__esRefused === 1, null, { timeout: 10000 });
     await r.waitForFunction(() => Screen.listening, null, { timeout: 10000 });
     await waitFor(page, () => fetch("/api/tv/screens").then((x) => x.json()).then((d) => d.screens.some((x) => x.id === "comebacktv0001")));
@@ -10432,7 +10420,7 @@ try {
       window.__isTV = true; const b = window.EncoreTVAndroid; b.isTV = () => true; b.deviceName = () => "Study TV"; });
     const t = await tc.newPage();
     t.on("pageerror", (e) => console.log("PAGEERROR (pair tv)", e.message));
-    await t.goto(BASE + "/#/account");
+    await t.goto(BASE + "/classic/#/account");
     await waitFor(page, () => fetch("/api/tv/screens").then((r) => r.json()).then((d) => d.screens.some((x) => x.id === "pairstudytv01")));
     await t.waitForSelector('.tvc-card[data-ctl="pair-show"]', { timeout: 15000 });
     // (the page draws its button again under the card, as its refresh can: OK still reaches the one there now)
@@ -10447,7 +10435,7 @@ try {
     const fc = await browser.newContext({ viewport: { width: 400, height: 800 }, isMobile: true, hasTouch: true });
     const f = await fc.newPage();
     f.on("pageerror", (e) => console.log("PAGEERROR (pair phone)", e.message));
-    await f.goto(BASE + "/");
+    await f.goto(BASE + "/classic/");
     await f.evaluate(() => fetch("/api/auth/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username: "pal", password: "password99" }) }));
     await f.goto(BASE + "/?fresh=1#/");   // (signed in now: the page as it loads)
     await f.waitForSelector("#topbar:not([hidden])", { timeout: 15000 });
@@ -10460,7 +10448,7 @@ try {
     await f.click("#pair-go");
     await f.waitForFunction(() => /isn't right/.test(document.querySelector("#pair-msg")?.textContent || ""), null, { timeout: 10000 });
     ok(true, "pairing: a wrong code says so");
-    await f.goto(BASE + `/#/pair/${code}`);   // (what the TV's QR opens)
+    await f.goto(BASE + `/classic/#/pair/${code}`);   // (what the TV's QR opens)
     await f.waitForFunction(() => location.hash.startsWith("#/remote/pairstudytv01"), null, { timeout: 15000 });
     await f.waitForFunction(() => /Study TV/.test(document.querySelector(".remote")?.textContent || ""), null, { timeout: 10000 });
     ok(true, "pairing: the QR's link pairs that phone, and it's the TV's remote");
@@ -10494,7 +10482,7 @@ try {
       // the TV's QR (today's page's link), on a device with the new look on: the new look pairs, and it's the TV's remote
       await f.evaluate(() => localStorage.setItem("encore.newLook", "1"));
       await f.goto("about:blank");
-      await f.goto(BASE + `/#/pair/${code}`);
+      await f.goto(BASE + `/classic/#/pair/${code}`);
       const paired = await remoteSays();
       ok(paired && new URL(f.url()).pathname === "/next/", `(0.2.421) the new look: the TV's pairing QR opens the new look, which pairs at once and opens the TV's remote (${paired}, ${f.url().replace(BASE, "")})`);
       await f.locator("[data-ui=screen-remote] [data-name=remote-leave]").click({ timeout: 10000 }).catch(() => {});
@@ -10533,17 +10521,16 @@ try {
     const nlErrs = [];
     nl.on("pageerror", (e) => nlErrs.push(e.message));
     const keys = () => nl.evaluate(() => [localStorage.getItem("encore.newLook"), localStorage.getItem("encore.next.appPlayer")].join());
-    await nl.goto(BASE + "/#/account");
-    const nlBtn = nl.locator(".upd-panel #upd-next-app");
+    // (since the switch, docs/new-look-switch-plan.md §B: no switch per device; today's Account says where it is)
+    await nl.goto(BASE + "/classic/#/account");
+    const nlBtn = nl.locator(".upd-panel #upd-next");
     await nlBtn.waitFor({ timeout: 15000 });
-    ok((await nlBtn.innerText()).trim() === "Try it" && !(await nl.$(".upd-panel #upd-next")) && await keys() === ",",
-      "the new look in the app: Account → App & updates offers it for this device (off until then)");
-    await Promise.all([nl.waitForURL((u) => u.pathname === "/next/", { timeout: 15000 }), nlBtn.click()]);
-    ok(await keys() === "1,1", "the new look in the app: Try it turns it on for this device, with the app's player, and opens it");
+    ok((await nlBtn.innerText()).trim() === "Open it" && !(await nl.$(".upd-panel #upd-next-app")) && await keys() === ",",
+      "the new look in the app: today's Account → App & updates says it's the site's page, with Open it (no switch)");
     await nl.goto(BASE + "/");   // (as the app opens: its server's address)
-    await nl.waitForURL((u) => u.pathname === "/next/", { timeout: 15000 });
-    ok(await waitFor(nl, () => localStorage.getItem("encore.newLook.tries") === null),
-      "the new look in the app: on this device the app opens at it, in place of today's Home (its pages up: no try counted)");
+    await nl.waitForSelector("[data-ui=home-rows]", { timeout: 20000 });
+    ok(await nl.evaluate(() => location.pathname) === "/",
+      "the new look in the app: the app opens at it, at its server's address");
     // (0.2.294) the app's Back follows the new look's pages: its Home is "home", every other page goes back through its
     // history (a "tab" left from today's page sent Back to Home, and leaving the player stopped the video)
     ok(await waitFor(nl, () => window.__fake.log.filter((l) => l[0] === "setBack").at(-1)?.[1] === "home"),
@@ -10551,25 +10538,26 @@ try {
     await nl.goto(BASE + "/next/#/live");
     ok(await waitFor(nl, () => window.__fake.log.filter((l) => l[0] === "setBack").at(-1)?.[1] === ""),
       "the new look in the app: on another page it tells the app Back goes back (not a tab's way home)");
-    await nl.goto(BASE + "/#/library");
+    await nl.goto(BASE + "/classic/#/library");
     await nl.waitForSelector("#topbar:not([hidden])", { timeout: 15000 });
     await nl.waitForTimeout(1500);
-    ok(await nl.evaluate(() => location.pathname + location.hash) === "/#/library", "the new look in the app: today's other pages (a link, the player, a remote) still open there");
+    ok(await nl.evaluate(() => location.pathname + location.hash) === "/classic/#/library", "the new look in the app: today's other pages (a link, the player, a remote) still open there");
     {   // (0.2.413, the audit's likely bugs, b1) a phone in the app
       // a notification's tap (the app opens its link at today's page, Alerts.kt) goes on to the new look's own page
-      await nl.goto(BASE + "/next/#/");   // (from another page: a goto that changes only the hash keeps today's page as it is)
+      // (since the switch at /: from another page, a fresh start; then while it's up, only a new hash)
+      await nl.goto(BASE + "/classic/#/");
       await nl.goto(BASE + "/#/alerts");
-      const noteAt = await nl.waitForURL((u) => u.pathname === "/next/" && u.hash === "#/alerts", { timeout: 15000 }).then(() => true, () => false);
+      const noteAt = await nl.waitForURL((u) => u.pathname === "/" && u.hash === "#/alerts", { timeout: 15000 }).then(() => true, () => false);
       ok(noteAt, "(0.2.413) the new look in the app (a phone): a notification's tap opens the new look's New for you, not today's (" + nl.url() + ")");
       await nl.goto(BASE + "/#/title/series/tt0000002");
-      const showAt = await nl.waitForURL((u) => u.pathname === "/next/" && /item(\/|%2F)series(:|%3A)tt0000002/.test(u.hash), { timeout: 15000 }).then(() => true, () => false);
+      const showAt = await nl.waitForURL((u) => u.pathname === "/" && /item(\/|%2F)series(:|%3A)tt0000002/.test(u.hash), { timeout: 15000 }).then(() => true, () => false);
       ok(showAt, "(0.2.413) the new look in the app (a phone): a notification for a show opens its page in the new look (" + nl.url() + ")");
       // (what the new look itself sends to today's page, the player among them, stays there)
       await nl.goto(BASE + "/next/#/settings?tab=account");
       await nl.locator("[data-ui=settings-card][data-name=encore-more] button").first().click({ timeout: 15000 });   // (Your other settings: Open)
       await nl.waitForSelector("#topbar:not([hidden])", { timeout: 15000 }).catch(() => {});
       await nl.waitForTimeout(1500);
-      ok(await nl.evaluate(() => location.pathname + location.hash) === "/#/account",
+      ok(await nl.evaluate(() => location.pathname + location.hash) === "/classic/#/account",
         "(0.2.413) the new look in the app: what the new look itself opens on today's page (Your other settings) stays on today's page (" + nl.url() + ")");
       // Back with a menu open (a phone): the app is told, and its Back closes the menu (it went back a page, and left the
       // app from Home)
@@ -10587,7 +10575,7 @@ try {
         `(0.2.413) the new look in the app (a phone): an open menu asks the app for Back, and Back closes it, staying on the page (${hMenu}, ${!!hAsked}, ${hShut}, ${!!hFreed}, ${nl.url()})`);
       // (back on today's page, as before these checks: what follows opens the new look afresh at its page; a goto that
       // changes only the hash would add an entry the new look's router never made, and its Back from the player stops)
-      await nl.goto(BASE + "/#/library");
+      await nl.goto(BASE + "/classic/#/library");
       await nl.waitForSelector("#topbar:not([hidden])", { timeout: 15000 });
     }
     // their player hands a movie to the app's player (the bridge, lib/encore/app-engine.ts): no <video> of its own
@@ -10853,22 +10841,11 @@ try {
     const nlCard = nl.locator("[data-ui=settings-card][data-name=encore-new-look]");
     await nlCard.waitFor({ timeout: 15000 });
     await nlCard.getByRole("switch").click();
-    ok(await keys() === "1,", "the new look in the app: Settings → Account, Play in the app's player turns off (today's player plays)");
+    // (since the switch, §B4: on unless turned off, so off is kept as "0"; no Switch back, Today's page is in its menu)
+    ok(await keys() === ",0", "the new look in the app: Settings → Account, Play in the app's player turns off (today's player plays)");
     await nlCard.getByRole("switch").click();
-    ok(await keys() === "1,1", "the new look in the app: and on again");
-    await Promise.all([nl.waitForURL((u) => u.pathname === "/", { timeout: 15000 }), nlCard.locator("[data-name=leave-new-look]").click()]);
-    await nl.waitForSelector("#topbar:not([hidden])", { timeout: 15000 });
-    await nl.waitForTimeout(1500);
-    ok(await keys() === "," && await nl.evaluate(() => location.pathname) === "/", "the new look in the app: Switch back turns it off on this device, and today's Home stays");
-    await nl.goto(BASE + "/#/account");
-    await nlBtn.waitFor({ timeout: 15000 });
-    ok((await nlBtn.innerText()).trim() === "Try it", "the new look in the app: Account offers it again");
-    // two starts that never reached its pages (a WebView too old for it, say): back on today's page by itself, and it says so
-    await nl.evaluate(() => { localStorage.setItem("encore.newLook", "1"); localStorage.setItem("encore.next.appPlayer", "1"); localStorage.setItem("encore.newLook.tries", "2"); });
-    await nl.goto(BASE + "/");
-    await nl.waitForFunction(() => /didn't open on this device/.test(document.querySelector("#toast")?.textContent || ""), null, { timeout: 15000 });
-    ok(await nl.evaluate(() => location.pathname) === "/" && await keys() === "," && await nl.evaluate(() => localStorage.getItem("encore.newLook.tries")) === null,
-      "the new look in the app: after two starts that didn't open it, the app is back on today's page, and says so");
+    ok(await keys() === ",1", "the new look in the app: and on again");
+    ok(await nlCard.locator("[data-name=leave-new-look]").count() === 0, "the new look in the app: no Switch back since the switch");
     ok(!nlErrs.length, "the new look in the app: no page errors (" + nlErrs.slice(0, 3).join(" | ") + ")");
     await nlc.close();
   }
@@ -11077,7 +11054,7 @@ try {
     const who = (p) => p.evaluate(async () => (await (await fetch("/api/auth/state")).json()).user?.username);
     await page.evaluate(() => fetch("/api/admin/users", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username: "robin", password: "password99" }) }));
     let wp = await wc.newPage();
-    await wp.goto(BASE + "/");
+    await wp.goto(BASE + "/classic/");
     await post(wp, "/api/auth/login", { username: "viewer", password: "long enough pw" });
     await post(wp, "/api/auth/logout", { switch: true });   // (Add a profile)
     await post(wp, "/api/auth/login", { username: "robin", password: "password99" });
@@ -11085,7 +11062,7 @@ try {
     await wp.close();
     wp = await wc.newPage();   // (the app starting: a new page, so a new run)
     wp.on("pageerror", (e) => errs.push(e.message));
-    await wp.goto(BASE + "/#/");
+    await wp.goto(BASE + "/classic/#/");
     await wp.waitForURL((u) => u.pathname === "/next/", { timeout: 15000 });
     const cover = wp.locator("[data-ui=whos-watching]");
     await cover.waitFor({ timeout: 15000 });
@@ -11178,7 +11155,7 @@ try {
       window.__isTV = true; const b = window.EncoreTVAndroid; b.isTV = () => true; b.deviceName = () => "Remote test TV";
       b.volume = () => 30; b.setVolume = (l) => window.__fake.log.push(["volume", l]); });
     const tv = await tc.newPage();
-    await tv.goto(BASE + "/#/watch/vvvvvvvvvv1");
+    await tv.goto(BASE + "/classic/#/watch/vvvvvvvvvv1");
     await tv.waitForFunction(() => window.__fake.log.some((l) => l[0] === "play" && l[1].id === "vvvvvvvvvv1"), null, { timeout: 15000 });
     await tv.evaluate(() => { window.__fake.P.hold = true; window.__rk = []; window.EncoreTVAndroid.remoteKey = (k) => window.__rk.push(k); });
     const rc = await browser.newContext({ viewport: { width: 1280, height: 800 }, storageState: await ctx.storageState() });
@@ -11328,7 +11305,7 @@ try {
       await desk.evaluate(() => window.__es.close()); await desk.close();
     }
     const tv = await tc.newPage();
-    await tv.goto(BASE + "/#/");
+    await tv.goto(BASE + "/classic/#/");
     await rp.goto(BASE + "/next/#/");
     const tvIs = (idle) => waitFor(rp, (idle) => fetch("/api/tv/screens").then((r) => r.json()).then((d) => { const s = d.screens.find((x) => x.id === "idletesttv000001");
       return !!s && (!(s.now?.video || s.state?.video)) === idle; }), idle, { timeout: 20000 }).then(() => true, () => false);
@@ -11364,7 +11341,7 @@ try {
     ok(busy && !whilePlaying && await rp.locator("[data-page=player]").count() === 1, `(0.2.445) the new look: not offered while the TV is playing something (${busy}, ${whilePlaying})`);
     // the TV stopped, idle again, but the switch off in Settings → Account: nothing offered
     await rp.evaluate(() => fetch("/api/tv/screens/idletesttv000001/command", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ cmd: "stop" }) }));
-    await tv.goto(BASE + "/#/");
+    await tv.goto(BASE + "/classic/#/");
     const idleAgain = await tvIs(true);
     await rp.goto(BASE + "/next/#/settings?tab=account");
     const sw = rp.locator("[data-name=encore-offer-tv] [role=switch]").first();
@@ -11957,7 +11934,7 @@ try {
     await tvs.addInitScript(FAKE);
     await tvs.addInitScript(() => {
       window.EncoreTVAndroid.isTV = () => true;
-      try { localStorage.setItem("encore.newLook", "1"); localStorage.removeItem("encore.next.appPlayer"); } catch { /* none */ }
+      try { localStorage.setItem("encore.newLook", "1"); localStorage.setItem("encore.next.appPlayer", "0"); } catch { /* none */ }
     });
     const sp = await tvs.newPage();
     await sp.goto(BASE + "/next/#/");
@@ -11986,7 +11963,7 @@ try {
     await tvn.addInitScript(FAKE);
     await tvn.addInitScript(() => {
       window.EncoreTVAndroid.isTV = () => true;
-      try { localStorage.setItem("encore.newLook", "1"); localStorage.removeItem("encore.next.appPlayer"); } catch { /* none */ }
+      try { localStorage.setItem("encore.newLook", "1"); localStorage.setItem("encore.next.appPlayer", "0"); } catch { /* none */ }
     });
     const tp = await tvn.newPage();
     const errs = []; tp.on("pageerror", (e) => errs.push(String(e)));
@@ -12133,20 +12110,20 @@ try {
   if (process.env.SIDE_BY_SIDE) {
     const dir = process.env.SIDE_BY_SIDE;
     const PAIRS = [
-      ["home", "/#/", "/next/#/"],
-      ["search-youtube", "/#/search?q=Test", "/next/#/search?in=youtube&q=Test"],
-      ["video", "/#/watch/vvvvvvvvvv1", "/next/#/item/video:vvvvvvvvvv1"],
-      ["youtube-library", "/#/library", "/next/#/discover/view:yt:all"],
-      ["subscriptions", "/#/subscriptions", "/next/#/subscriptions"],
-      ["movies", "/#/movies", "/next/#/discover"],
-      ["movie", "/#/title/movie/tt0000001", "/next/#/item/movie:tt0000001"],
-      ["show", "/#/title/series/tt0000002", "/next/#/item/series:tt0000002"],
-      ["anime", "/#/anime", "/next/#/discover/view:anime:all"],
-      ["live-tv", "/#/live", "/next/#/live"],
-      ["history", "/#/history", "/next/#/history"],
+      ["home", "/classic/#/", "/next/#/"],
+      ["search-youtube", "/classic/#/search?q=Test", "/next/#/search?in=youtube&q=Test"],
+      ["video", "/classic/#/watch/vvvvvvvvvv1", "/next/#/item/video:vvvvvvvvvv1"],
+      ["youtube-library", "/classic/#/library", "/next/#/discover/view:yt:all"],
+      ["subscriptions", "/classic/#/subscriptions", "/next/#/subscriptions"],
+      ["movies", "/classic/#/movies", "/next/#/discover"],
+      ["movie", "/classic/#/title/movie/tt0000001", "/next/#/item/movie:tt0000001"],
+      ["show", "/classic/#/title/series/tt0000002", "/next/#/item/series:tt0000002"],
+      ["anime", "/classic/#/anime", "/next/#/discover/view:anime:all"],
+      ["live-tv", "/classic/#/live", "/next/#/live"],
+      ["history", "/classic/#/history", "/next/#/history"],
       // (0.2.324) a YouTube channel's page and a playlist's
-      ["channel", "/#/channel/UCfakechannel00000000001", "/next/#/item/ytchannel:UCfakechannel00000000001"],
-      ["playlist", "/#/playlist/PLfakeplaylist01", "/next/#/item/ytlist:PLfakeplaylist01"],
+      ["channel", "/classic/#/channel/UCfakechannel00000000001", "/next/#/item/ytchannel:UCfakechannel00000000001"],
+      ["playlist", "/classic/#/playlist/PLfakeplaylist01", "/next/#/item/ytlist:PLfakeplaylist01"],
     ];
     // (the owner's n4, 13:58: TV-size pictures too) a computer's size, then a TV's (the app's 960x540, isTV)
     const SIZES = [{ w: 1280, h: 800, tv: false, end: "" }, { w: 960, h: 540, tv: true, end: "-tv" }];
