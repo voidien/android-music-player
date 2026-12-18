@@ -6355,7 +6355,8 @@ try {
           await tp.keyboard.press("Escape").catch(() => {});
           if (i) await tp.waitForTimeout(1000);
           await more().click({ timeout: 10000 }).catch(() => {});
-          if (await menu("remind").waitFor({ timeout: 5000 }).then(async () => !!(await menu("remind").getAttribute("data-active")) === on, () => false)) return;
+          // (the menu can close as the page reads the title again: then it's looked at again, not waited on)
+          if (await menu("remind").waitFor({ timeout: 5000 }).then(async () => !!(await menu("remind").getAttribute("data-active", { timeout: 2000 })) === on, () => false).catch(() => false)) return;
         }
       };
       await remindShows(false);
@@ -6567,8 +6568,15 @@ try {
         const lockOn = await waitFor(pp, () => localStorage.getItem("encore.siteLock") === "1", null, { timeout: 15000 }).then(() => true, () => false);
         await pp.reload();
         const covered = await pp.locator("[data-ui=site-lock]").waitFor({ timeout: 20000 }).then(() => true, () => false);
+        // (0.2.453) while locked, the page behind can't be reached: the lock beside the app's root, the root inert, and
+        // Tab stays on the lock
+        for (let i = 0; i < 4; i++) await pp.keyboard.press("Tab");
+        const sealed = await pp.evaluate(() => { const l = document.querySelector("[data-ui=site-lock]"), r = document.getElementById("root");
+          return l?.parentElement === document.body && !!r?.inert && !r.contains(document.activeElement); });
+        ok(sealed, `(0.2.453) the new look's site lock: nothing behind it takes the focus or a key while it's locked (${sealed})`);
         await pp.locator("[data-ui=site-lock] [data-name=site-unlock]").click({ timeout: 10000 }).catch(() => {});
-        const unlocked = await pp.locator("[data-ui=site-lock]").waitFor({ state: "detached", timeout: 15000 }).then(() => true, () => false);
+        const unlocked = await pp.locator("[data-ui=site-lock]").waitFor({ state: "detached", timeout: 15000 }).then(() => true, () => false)
+          && await waitFor(pp, () => !document.getElementById("root").inert, null, { timeout: 5000 }).then(() => true, () => false);
         await pk.getByRole("switch").click({ timeout: 10000 }).catch(() => {});
         const lockOff = await waitFor(pp, () => localStorage.getItem("encore.siteLock") === null, null, { timeout: 10000 }).then(() => true, () => false);
         await pp.reload();
@@ -7855,7 +7863,8 @@ try {
   await page.goto(BASE + "/#/live/guide");
   await page.waitForSelector(".guide .g-prog");
   await page.click(".guide .g-row:not(.g-head) a.g-ch >> nth=0");
-  await page.waitForFunction(() => /Test News/.test(document.querySelector("#w-info .w-title")?.textContent || "") && /Morning News/.test(document.querySelector("#w-info").textContent), null, { timeout: 40000 });
+  // (what's on now: Morning News, or Weather once the fake guide has moved on at the half hour, as in 0.2.452's first run)
+  await page.waitForFunction(() => /Test News/.test(document.querySelector("#w-info .w-title")?.textContent || "") && /Morning News|Weather/.test(document.querySelector("#w-info").textContent), null, { timeout: 40000 });
   await page.waitForFunction(() => { const v = [...document.querySelectorAll("video")].find((x) => x.currentTime > 0); return v && v.currentTime > 1.5 && !v.paused; }, null, { timeout: 40000 });
   ok(true, "a channel plays, through the server's tuner (its page: what's on now and next)");
   await page.click("#l-fav");
@@ -11007,6 +11016,20 @@ try {
       "Who's watching? in the new look: the app starting on a TV with two profiles opens the new look with it (not today's) " + JSON.stringify(names));
     ok(await wp.evaluate(() => document.activeElement?.getAttribute("data-current") === "true" && /Now/.test(document.activeElement.textContent)),
       "Who's watching? in the new look: the remote starts on who's in now, marked Now");
+    {   // (0.2.452, the onn box: the remote moved Home behind the card, as it loaded, and OK played its first card)
+      // the card is an open dialog beside the app's root (lib/input keeps keys in it), and takes the focus back
+      const where = () => wp.evaluate(() => !!document.querySelector("[data-ui=whos-watching]")?.contains(document.activeElement));
+      const asDialog = await wp.evaluate(() => { const c = document.querySelector("[data-ui=whos-watching]"); return c?.parentElement === document.body && c.dataset.state === "open"; });
+      await wp.evaluate(() => [...document.querySelectorAll("#root a[href], #root button")].find((e) => e.getClientRects().length)?.focus());
+      await wp.waitForTimeout(300);
+      const back = await where();
+      await wp.evaluate(() => document.activeElement?.blur());
+      await wp.keyboard.press("ArrowRight");
+      await wp.waitForTimeout(300);
+      const arrow = await wp.evaluate(() => document.activeElement?.getAttribute("data-who"));
+      await wp.evaluate(() => document.activeElement?.blur());
+      ok(asDialog && back && arrow === "add", `(0.2.452) Who's watching? in the new look keeps the remote: an open dialog (${asDialog}), the focus taken back from the page behind (${back}), and an arrow with nothing focused moves in it (${arrow})`);
+    }
     await wp.keyboard.press("Escape");
     await cover.waitFor({ state: "detached", timeout: 10000 });
     ok(await who(wp) === "robin", "Who's watching? in the new look: Back is Not now (who's in stays in)");
