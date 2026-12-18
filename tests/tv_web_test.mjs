@@ -3155,14 +3155,56 @@ try {
       ok(await filt("all"), "the new look: YouTube's search, All again");
       await page.goto("about:blank");   // (a new hash alone keeps the words in the box)
       await page.goto(BASE + "/next/#/search?in=youtube&q=many");
-      const ytVids = () => page.evaluate(() => new Set([...document.querySelectorAll("[data-row='search:youtube'] a[href*='video:']")].map((a) => a.getAttribute("href"))).size);
-      await page.locator("[data-ui=youtube-more] [data-name=yt-more]").waitFor({ timeout: 20000 });
+      // (0.2.418, the audit's y6: the results are a grid, as today's, and its second page comes as its end nears; a
+      // grid draws only the cards near the screen, so its cells are counted)
+      const ytVids = () => page.evaluate(() => document.querySelectorAll("[data-row='search:youtube'] [data-ui=card-grid] > *").length);
+      await page.locator("[data-row='search:youtube'] [data-ui=card-grid] a[href*='video:']").first().waitFor({ timeout: 20000 });
       const first = await ytVids();
-      await page.click("[data-ui=youtube-more] [data-name=yt-more]");
+      await page.evaluate(() => document.querySelector("[data-ui=youtube-more]")?.scrollIntoView());
       await page.waitForFunction(() => !document.querySelector("[data-name=yt-more]")
-        && new Set([...document.querySelectorAll("[data-row='search:youtube'] a[href*='video:']")].map((a) => a.getAttribute("href"))).size === 40, null, { timeout: 15000 }).catch(() => {});
+        && document.querySelectorAll("[data-row='search:youtube'] [data-ui=card-grid] > *").length === 40, null, { timeout: 15000 }).catch(() => {});
       const after = await ytVids();
-      ok(first === 20 && after === 40, `the new look: YouTube's search, More results adds YouTube's second page (${first} then ${after})`);
+      ok(first === 20 && after === 40, `(0.2.418) the new look: YouTube's search is a grid, and YouTube's second page comes as you reach its end (${first} then ${after})`);
+      {   // (0.2.418, the audit's y6) recent searches kept on every search; Home's box suggests; Subscriptions from the library; drag in a playlist
+        await page.waitForTimeout(2600);   // (a search is kept once its words have stood a moment)
+        await page.goto("about:blank");
+        await page.goto(BASE + "/next/#/");
+        const y6Recent = await page.locator("[data-ui=home-recent] [data-name=home-recent-search]", { hasText: /^many$/ }).first().waitFor({ timeout: 20000 }).then(() => true, () => false);
+        ok(y6Recent, "(0.2.418) the new look: a search is kept in Recent searches without a result being clicked");
+        await page.fill("[data-ui=home-search] [data-name=home-search]", "cat");
+        const y6Hints = await page.waitForFunction(() => { const h = [...document.querySelectorAll("[data-ui=home-suggestions] [data-name=home-suggestion]")].map((b) => b.innerText.trim()); return h.length ? h.join() : null; }, null, { timeout: 10000 }).then((h) => h.jsonValue(), () => "");
+        await page.locator("[data-ui=home-suggestions] [data-name=home-suggestion]").first().click({ timeout: 5000 }).catch(() => {});
+        const y6Went = await page.waitForFunction(() => /#\/search\?/.test(location.hash) && /cat(%20|\+| )one/.test(decodeURIComponent(location.hash)) && /in=youtube/.test(location.hash), null, { timeout: 10000 }).then(() => true, () => false);
+        ok(y6Hints === "cat one,cat two" && y6Went, `(0.2.418) the new look: Home's search box suggests as you type, and a suggestion searches YouTube for it (${y6Hints}, ${page.url()})`);
+        await page.goto("about:blank");
+        await page.goto(BASE + "/next/#/discover/view:yt:all");
+        await page.locator("[data-ui=youtube-subscriptions][data-name=subscriptions]").click({ timeout: 20000 }).catch(() => {});
+        ok(await page.waitForFunction(() => location.hash.startsWith("#/subscriptions"), null, { timeout: 10000 }).then(() => true, () => false),
+          "(0.2.418) the new look: the YouTube library has a Subscriptions button (" + page.url() + ")");
+        // a playlist's videos: dragged by the grip to another's place, on the server; each has its length
+        const V = (id, title) => ({ type: "video", id, title, channel: { name: "Fake Channel", id: "UCfakechannel00000000001" }, duration: 65 });
+        const y6List = await page.evaluate((videos) => fetch("/api/tv/playlists", { method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name: "Roadie y6", videos }) }).then((r) => r.json()).then((d) => d.id), [V("vvvvvvvvvv1", "First Video"), V("vvvvvvvvvv2", "Second Video"), V("mmmmmmmmmm1", "Old Muxed Video")]);
+        await page.goto("about:blank");
+        await page.goto(BASE + "/next/#/playlists/" + y6List);
+        const y6Order = () => page.evaluate((id) => fetch(`/api/tv/playlists/${id}`).then((r) => r.json()).then((d) => (d.items || []).map((v) => v.id).join()), y6List);
+        const grip = page.locator("[data-ui=playlist-video][data-id=mmmmmmmmmm1] [data-name=playlist-drag]");
+        await grip.waitFor({ timeout: 20000 }).catch(() => {});
+        const y6Was = await y6Order();
+        const y6Len = await page.locator("[data-ui=playlist-video][data-id=vvvvvvvvvv1] [data-ui=video-corner]").innerText().catch(() => "");
+        const gb = await grip.boundingBox(), tb = await page.locator("[data-ui=playlist-video][data-id=vvvvvvvvvv1]").boundingBox();
+        if (gb && tb) {
+          await page.mouse.move(gb.x + gb.width / 2, gb.y + gb.height / 2);
+          await page.mouse.down();
+          await page.mouse.move(gb.x + gb.width / 2, tb.y + tb.height / 2 + 20, { steps: 6 });
+          await page.mouse.move(gb.x + gb.width / 2, tb.y + tb.height / 2, { steps: 4 });
+          await page.mouse.up();
+        }
+        let y6Now = ""; for (let i = 0; i < 30 && (y6Now = await y6Order()) === y6Was; i++) await page.waitForTimeout(300);
+        ok(y6Was === "vvvvvvvvvv1,vvvvvvvvvv2,mmmmmmmmmm1" && y6Now === "mmmmmmmmmm1,vvvvvvvvvv1,vvvvvvvvvv2" && y6Len === "1:05",
+          `(0.2.418) the new look's playlist: a video dragged by its grip takes the place it's dropped on, on the server, and each video shows its length (${y6Was} → ${y6Now}, "${y6Len}")`);
+        await page.evaluate((id) => fetch(`/api/tv/playlists/${id}`, { method: "DELETE" }), y6List);
+      }
       // (0.2.311) a playlist's Play all, as today's playlist page: its first video plays, Up next follows the playlist
       await page.goto("about:blank");
       await page.goto(BASE + "/next/#/item/ytlist:PLfakeplaylist01");
@@ -8552,6 +8594,86 @@ try {
       await card.waitFor({ timeout: 20000 }).catch(() => {});
       ok(/^#\/play\/video:vvvvvvvvvv\d\?/.test(await card.getAttribute("href").catch(() => "") || ""),
         "(0.2.409) the new look in the app: a YouTube video's card plays it, not its page with Play (" + await card.getAttribute("href").catch(() => "") + ")");
+      {   // (0.2.414, the audit's y1) a video tapped in a list plays on through that list, as today's fromList
+        const tapped = (/video:([\w-]{11})/.exec(await card.getAttribute("href").catch(() => "") || "") || [])[1];
+        await nl.evaluate(() => { window.__fake.log.length = 0; });
+        await card.click({ timeout: 10000 }).catch(() => {});
+        await waitFor(nl, () => window.__fake.log.some((l) => l[0] === "play") && (window.__fake.P.hold = true), null, { timeout: 20000 }).catch(() => false);
+        const kept = await nl.evaluate(() => ({ ids: JSON.parse(sessionStorage.getItem("encore.ytQueue") || "[]").map((v) => v.id), feed: sessionStorage.getItem("encore.ytQueueFeed") }));
+        ok(!!tapped && kept.ids[0] === tapped && kept.ids.length > 1 && kept.feed === "1",
+          `(0.2.414) the new look in the app: a search result tapped makes the results after it what plays next, without the ones you've watched (${tapped}: ${kept.ids.join()}, ${kept.feed})`);
+        // a list you chose (your own playlist) plays whole and in order, watched or not: Next is its next video, not a suggestion
+        const V = (id, title) => ({ type: "video", id, title, channel: { name: "Fake Channel", id: "UCfakechannel00000000001" }, duration: 60 });
+        const y1 = await nl.evaluate((videos) => fetch("/api/tv/playlists", { method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name: "Roadie y1", videos }) }).then((r) => r.json()).then((d) => d.id), [V("vvvvvvvvvv2", "Second Video"), V("mmmmmmmmmm1", "Old Muxed Video"), V("vvvvvvvvvv1", "First Video")]);
+        await nl.goto(BASE + "/next/#/playlists/" + y1);
+        await nl.reload();   // (a fresh page: its copy of your queue and of the playlists)
+        const inList = nl.locator("[data-ui=playlist-video][data-id=vvvvvvvvvv2] [data-name=playlist-open]");
+        await inList.waitFor({ timeout: 20000 }).catch(() => {});
+        await inList.click({ timeout: 10000 }).catch(() => {});
+        await waitFor(nl, () => window.__fake.log.some((l) => l[0] === "play" && l[1].id === "video:vvvvvvvvvv2") && (window.__fake.P.hold = true), null, { timeout: 20000 }).catch(() => false);
+        const whole = await nl.evaluate(() => ({ ids: JSON.parse(sessionStorage.getItem("encore.ytQueue") || "[]").map((v) => v.id).join(), feed: sessionStorage.getItem("encore.ytQueueFeed") }));
+        await nl.evaluate(() => { window.__fake.log.length = 0; });
+        await nl.waitForTimeout(3000);   // (its Up next asked)
+        await nl.evaluate(() => window.__encoreTVNative(JSON.stringify({ type: "command", name: "next" })));
+        await waitFor(nl, () => window.__fake.log.some((l) => l[0] === "play"), null, { timeout: 20000 }).catch(() => false);
+        const y1Next = await nl.evaluate(() => window.__fake.log.filter((l) => l[0] === "play").map((l) => l[1].id).join(" → "));
+        ok(whole.ids === "vvvvvvvvvv2,mmmmmmmmmm1,vvvvvvvvvv1" && whole.feed === null && y1Next === "video:mmmmmmmmmm1",
+          `(0.2.414) the new look in the app: a video tapped in your playlist plays on through it in order, watched or not (${whole.ids}, ${whole.feed}, Next → ${y1Next})`);
+        await nl.evaluate((id) => { sessionStorage.removeItem("encore.ytQueue"); return fetch(`/api/tv/playlists/${id}`, { method: "DELETE" }); }, y1);
+        await nl.goto(BASE + "/next/#/search?q=cats&in=youtube");
+        await card.waitFor({ timeout: 20000 }).catch(() => {});
+      }
+      {   // (0.2.415, the audit's y2) the phone's page under a playing YouTube video: More, Play on your TV, the queue
+        await nlQueue({ op: "clear" });
+        await nlQueue({ op: "add", video: { type: "video", id: "vvvvvvvvvv2", title: "Second Video" } });
+        await nlQueue({ op: "add", video: { type: "video", id: "mmmmmmmmmm1", title: "Queued" } });
+        await nl.evaluate(() => { window.__fake.log.length = 0; location.hash = "#/play/video:vvvvvvvvvv1?source=yt"; });
+        await nl.reload();   // (a fresh page: its copy of your queue)
+        await waitFor(nl, () => window.__fake.log.some((l) => l[0] === "play") && (window.__fake.P.hold = true), null, { timeout: 20000 }).catch(() => false);
+        const y2 = nl.locator("[data-ui=app-watch]");
+        await y2.locator("[data-name=app-watch-more]").click({ timeout: 15000 }).catch(() => {});
+        const y2Names = await waitFor(nl, () => { const n = [...document.querySelectorAll("[role=menu] [data-name]")].map((x) => x.dataset.name); return n.includes("not-interested") ? n.join() : null; }, null, { timeout: 10000 }).catch(() => "");
+        ok(/play-next/.test(y2Names) && /add-to-queue/.test(y2Names) && /not-interested/.test(y2Names),
+          "(0.2.415) the new look in the app (a phone): More under the playing video opens its menu: Play next, Add to queue, Not interested (" + y2Names + ")");
+        await nl.keyboard.press("Escape");
+        await nl.locator("[role=menu]").waitFor({ state: "detached", timeout: 5000 }).catch(() => {});
+        // the queue on the page: Move up swaps a video with the one above it, on the server
+        await y2.locator("[data-ui=youtube-queue-video][data-id=mmmmmmmmmm1] [data-name=queue-up]").click({ timeout: 15000 }).catch(() => {});
+        const y2Order = await waitFor(nl, () => fetch("/api/tv/queue").then((r) => r.json()).then((d) => { const o = (d.items || []).map((v) => v.id).join(); return o.startsWith("mmmmmmmmmm1") ? o : null; }), null, { timeout: 10000 }).catch(() => "");
+        ok(y2Order === "mmmmmmmmmm1,vvvvvvvvvv2", "(0.2.415) the new look in the app (a phone): Move up in your queue moves a video up one, on the server (" + y2Order + ")");
+        // the app's Queue button shows your queue (it only said a related video plays next)
+        await nl.evaluate(() => { document.querySelector("[data-ui=app-watch]").scrollTop = 0; window.__y2Top = document.querySelector("[data-ui=app-watch] [data-ui=youtube-queue]")?.getBoundingClientRect().top; });
+        await nl.evaluate(() => window.__encoreTVNative(JSON.stringify({ type: "command", name: "action", what: "queue" })));
+        const y2Moved = await waitFor(nl, () => { const q = document.querySelector("[data-ui=app-watch] [data-ui=youtube-queue]"); return !!q && (document.querySelector("[data-ui=app-watch]").scrollTop > 0 || q.getBoundingClientRect().top < innerHeight) && !/plays a related video/.test(document.body.innerText); }, null, { timeout: 8000 }).catch(() => false);
+        ok(y2Moved, "(0.2.415) the new look in the app (a phone): the app's Queue button goes to your queue on the page");
+        // Play on your TV: the screens to pick from, for the playing video
+        await y2.locator("[data-name=app-watch-cast]").click({ timeout: 15000 }).catch(() => {});
+        const y2Cast = await nl.locator("[data-ui=dialog][data-name=screens]").waitFor({ timeout: 10000 }).then(() => true, () => false);
+        ok(y2Cast, "(0.2.415) the new look in the app (a phone): Play on your TV under the playing video opens the screens to play it on");
+        await nl.keyboard.press("Escape");
+        await nl.locator("[data-ui=dialog][data-name=screens]").waitFor({ state: "detached", timeout: 5000 }).catch(() => {});
+        await nlQueue({ op: "clear" });
+        await nl.goto(BASE + "/next/#/search?q=cats&in=youtube");
+        await card.waitFor({ timeout: 20000 }).catch(() => {});
+      }
+      {   // (0.2.417, the audit's y5) a video card's menu: Share…, Go to channel, and Not interested takes the card off at once
+        const y5Id = (/video:([\w-]{11})/.exec(await card.getAttribute("href").catch(() => "") || "") || [])[1];
+        const y5Menu = async () => { await card.click({ button: "right", timeout: 10000 }).catch(() => {}); return waitFor(nl, () => { const n = [...document.querySelectorAll("[data-ui=item-menu] [data-name]")].map((x) => x.dataset.name); return n.includes("not-interested") ? n.join() : null; }, null, { timeout: 10000 }).catch(() => ""); };
+        const y5Names = await y5Menu();
+        await nl.locator("[data-ui=item-menu] [data-name=share]").click({ timeout: 10000 }).catch(() => {});
+        const y5Share = await nl.locator("[data-ui=dialog][data-name=youtube-share] [data-name=share-youtube]").waitFor({ timeout: 10000 }).then(() => true, () => false);
+        ok(/share/.test(y5Names) && /go-to-channel/.test(y5Names) && y5Share, "(0.2.417) the new look: a YouTube card's menu has Share… (its window opens) and Go to channel (" + y5Names + ")");
+        await nl.keyboard.press("Escape");
+        await nl.locator("[data-ui=dialog][data-name=youtube-share]").waitFor({ state: "detached", timeout: 5000 }).catch(() => {});
+        await y5Menu();
+        await nl.locator("[data-ui=item-menu] [data-name=not-interested]").click({ timeout: 10000 }).catch(() => {});
+        const y5Gone = await waitFor(nl, (id) => { const a = document.querySelector(`[data-card-of="video:${id}"]`); return !!a && a.getClientRects().length === 0 && a.parentElement.getClientRects().length === 0; }, y5Id, { timeout: 8000 }).catch(() => false);
+        await nl.locator("[data-sonner-toast] [data-button]", { hasText: "Undo" }).first().click({ timeout: 8000 }).catch(() => {});
+        const y5Back = await waitFor(nl, (id) => (document.querySelector(`[data-card-of="video:${id}"]`)?.getClientRects().length || 0) > 0, y5Id, { timeout: 8000 }).catch(() => false);
+        const y5Clear = await waitFor(nl, (id) => fetch("/api/tv/hidden").then((r) => r.json()).then((d) => !JSON.stringify(d).includes(id)), y5Id, { timeout: 8000 }).catch(() => false);
+        ok(y5Gone && y5Back && y5Clear, `(0.2.417) the new look: Not interested takes the video's card off the screen at once, and Undo brings it back (${y5Id}: ${y5Gone}, ${y5Back}, ${y5Clear})`);
+      }
       // (0.2.410, the owner: "In the related for a YouTube video in the new look, I'd like to be able to hold down on a
       // video and get the context menu. Such as casting it, adding to the watch later, get to the channels profile")
       await nl.goto(BASE + "/next/#/play/video:vvvvvvvvvv1?source=yt");
@@ -8586,6 +8708,9 @@ try {
       await nl.keyboard.press("Escape");
       // a finger held on it (the phone), not only a right click: the menu, on top of the player's page, and nothing played
       await nl.locator("[data-ui=dialog][data-name=save-to-playlist]").waitFor({ state: "hidden", timeout: 10000 }).catch(() => {});
+      // (the closing window gives the page its touches back a moment after it's hidden: a hold before that opened no menu)
+      await waitFor(nl, () => getComputedStyle(document.body).pointerEvents !== "none" && !document.querySelector("[data-ui=dialog][data-name=save-to-playlist]"), null, { timeout: 5000 }).catch(() => {});
+      await nl.waitForTimeout(400);
       const touch = await nlc.newCDPSession(nl);
       await touch.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
       const rb = await relRow.boundingBox();
@@ -8661,6 +8786,8 @@ try {
       window.EncoreTVAndroid.isTV = () => true;
       try { localStorage.setItem("encore.newLook", "1"); localStorage.setItem("encore.next.appPlayer", "1"); } catch { /* none */ }
     });
+    // (0.2.416: the panel's Up next leaves watched videos out, as today's; these checks look at all of them)
+    await yc.addInitScript(() => { try { if (!sessionStorage.getItem("y3")) { sessionStorage.setItem("y3", "1"); localStorage.setItem("encore.ytShowWatched", "1"); } } catch { /* none */ } });
     const yp = await yc.newPage();
     const errs = []; yp.on("pageerror", (e) => errs.push(String(e)));
     const send = (m) => yp.evaluate((m) => window.__encoreTVNative(JSON.stringify(m)), m);
@@ -8679,6 +8806,21 @@ try {
     await yp.locator("[data-ui=tv-panel]").waitFor({ timeout: 10000 });
     ok(await waitFor(yp, () => document.querySelectorAll("[data-ui=tv-panel-video]").length > 0), "the new look's panel over the TV app's video: Up next lists related videos");
     ok(await yp.evaluate(() => !!document.activeElement?.closest("[data-ui=tv-panel]")), "the new look's panel over the TV app's video: the remote's focus is in it");
+    {   // (0.2.416, the audit's y3) Up next lists what will really play: Hide watched leaves the watched ones out, and says how many
+      const rel = await yp.evaluate(() => fetch("/api/tv/related/vvvvvvvvvv1").then((r) => r.json()).then((d) => (d.items || []).filter((v) => (v.type || "video") === "video" && v.id !== "vvvvvvvvvv1" && /^[\w-]{11}$/.test(v.id))));
+      const all = Math.min(30, rel.length), unwatched = Math.min(30, rel.filter((v) => v.live || !v.watched).length), watched = rel.filter((v) => !v.live && v.watched).length;
+      const rows = () => yp.evaluate(() => document.querySelectorAll("[data-ui=tv-panel-video]").length);
+      const chips = await yp.evaluate(() => ["upnext-shuffle", "upnext-hide-watched"].map((n) => document.querySelector(`[data-ui=tv-panel-chips] [data-name=${n}]`)?.getAttribute("aria-pressed")).join());
+      const shown = await rows();
+      await yp.locator("[data-ui=tv-panel-chips] [data-name=upnext-hide-watched]").click();
+      await waitFor(yp, () => document.querySelector("[data-name=upnext-hide-watched]")?.getAttribute("aria-pressed") === "true" && !/Loading…/.test(document.querySelector("[data-ui=tv-panel-body]")?.innerText || ""), null, { timeout: 10000 }).catch(() => {});
+      await yp.waitForTimeout(500);
+      const hid = await rows(), note = await yp.evaluate(() => document.querySelector("[data-ui=tv-panel-hidden]")?.innerText || "");
+      ok(chips === "false,false" && shown === all && hid === unwatched && (watched ? note.startsWith(watched + " watched") : !note),
+        `(0.2.416) the new look's panel: Up next has Shuffle and Hide watched; Hide watched leaves the watched ones out and says how many (${chips}; ${shown}/${all}, ${hid}/${unwatched}, "${note}")`);
+      await yp.locator("[data-ui=tv-panel-chips] [data-name=upnext-hide-watched]").click();
+      await waitFor(yp, () => document.querySelector("[data-name=upnext-hide-watched]")?.getAttribute("aria-pressed") === "false", null, { timeout: 10000 }).catch(() => {});
+    }
     ok(await yp.evaluate(() => getComputedStyle(document.body).backgroundColor === "rgba(0, 0, 0, 0)" && document.documentElement.hasAttribute("data-tv-panel")),
       "the new look's panel over the TV app's video: the page see-through around it (the video shows)");
     await send({ type: "command", name: "action", what: "comments" });
@@ -8688,6 +8830,9 @@ try {
       && document.querySelector("[data-ui=tv-panel] [data-name=video-like]")?.getAttribute("aria-pressed") === "true"
       && !!document.querySelector("[data-ui=tv-panel] [data-name=save-to-playlist]")),
       "the new look's panel: the app's About shows the video, Liked, and Save to playlist");
+    ok(await waitFor(yp, () => /Fake Channel/.test(document.querySelector("[data-ui=tv-panel] [data-ui=tv-panel-line]")?.innerText || "")
+      && !!document.querySelector("[data-ui=tv-panel] [data-ui=youtube-video-actions] [data-name=subscribe]"), null, { timeout: 10000 }).catch(() => false),
+      "(0.2.416) the new look's panel: About has the video's line (its channel, views) and Subscribe (" + await yp.evaluate(() => document.querySelector("[data-ui=tv-panel-line]")?.innerText || "") + ")");
     await send({ type: "command", name: "back" });
     ok(await waitFor(yp, () => !document.querySelector("[data-ui=tv-panel]") && window.__fake.log.at(-1)?.[0] === "closeOverlay" && /#\/play\//.test(location.hash)
       && !document.documentElement.hasAttribute("data-tv-panel")),

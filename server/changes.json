@@ -1,5 +1,26 @@
 [
  {
+  "version": "0.2.418",
+  "date": "2026-12-17",
+  "title": "In the new look, YouTube plays on through the list you tapped in, with a fuller page under the video, card menus, search grid and TV panel",
+  "notes": [
+   "Tap a video in your subscriptions, a channel, search results, Watch later, Liked or a playlist, and the rest of that list plays after it, as on today's page. A playlist, Watch later and Liked play in order; a feed skips what you've already watched",
+   "Under a playing YouTube video: a More button (Play next, Add to queue, Not interested, Don't recommend the channel) and Play on your TV, which sends it from where you are and stops it on the phone",
+   "Share offers links at the current time, the app's Queue button opens your queue, and a video in it can be moved up",
+   "A note says so when YouTube can't be reached and the copy on your server is playing",
+   "The panel over a YouTube video (Down on the remote) lists your queue, then the list you're in, then suggestions without the ones you've watched: the same order Up next plays",
+   "Shuffle and Hide watched chips on Up next, and a video you've already played in this sitting doesn't come back",
+   "About has Subscribe, the views and likes line, and the full description with times you can jump to",
+   "Not interested removes the video's card from the screen straight away, with Undo",
+   "A video card's menu has Share…, Go to channel on every card, Remove from Continue watching, and for admins Remove from the server",
+   "Shorts say Short in their corner, and Live now cards and the videos in your playlists have the hold menu too",
+   "YouTube search results are a grid that loads more as you scroll, and every search is kept in Recent searches",
+   "Home's search box suggests as you type and has the microphone in the phone app",
+   "The YouTube library has a Subscriptions button, Watch later includes your YouTube Watch later list, and a channel you follow only on YouTube says Subscribed on YouTube",
+   "In a playlist each video shows its length and how far you got, and you can drag videos to reorder them"
+  ]
+ },
+ {
   "version": "0.2.413",
   "date": "2026-12-17",
   "title": "In the new look, a phone's Back closes an open menu first, and notifications open in the new look",
@@ -371,17 +392,6 @@
    "The year's recap in the new look, with Home's banner until it's watched",
    "New for you opens episodes, channels, videos, shows, anime and Your week in the new look",
    "Server stats → Bandwidth: Tailscale, direct or relayed"
-  ]
- },
- {
-  "version": "0.2.335",
-  "date": "2026-12-15",
-  "title": "The new look has an anime's seasons, Pair with a TV and its Remote, the server's Downloads and Your Real-Debrid",
-  "notes": [
-   "The new look's anime page: Seasons and more, each opening in the new look",
-   "Pair with a TV by its code, and a TV's Remote, in the new look's Settings → Account",
-   "The server's Downloads in the new look, for admins",
-   "Your Real-Debrid in the new look"
   ]
  }
 ]

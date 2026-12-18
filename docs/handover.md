@@ -736,6 +736,57 @@
   (`appDeviceName`; no browser check). Checks: tv_web_test "(0.2.413" (the app block and the remote block). A test's
   `goto` that changes only the hash adds a history entry the new look's router never made: its Back from the player
   then stops the video, so those checks end back on today's page.
+- **The owner, 2026-12-17 22:35 CST, during solo 7: "Stack your builds and releases. Just make sure things get
+  released before the solo is over."** So after 0.2.413 (already in Checks alone) the audit's steps are built one
+  candidate each (worktrees `../encore-wt-4NN`, each off the one before) and go out as batches; the last batch goes
+  into GitHub's Checks with well over an hour of the stretch left (it ends about 06:45 CST, 12:45 UTC 18 Dec).
+- **0.2.414 candidate (the audit's y1; fork `encore-tv-ui-414`):** a YouTube video tapped in a list plays on through
+  that list, as today's `regList`/`fromList`. `lib/encore/video-lists.ts`: `useVideoList(items)` gives a row or grid
+  its `data-yt-list` (MediaRow's and CardGrid's `videos` prop: ItemsRow, MixedGrid, search's ResultRow, Home's video
+  rows, a collection's row; the playlists page's own list), and the router's one click handler calls
+  `videoLinkClicked` on a link to `#/play/video:…` or `#/item/video:…`, which stores the list from the tapped video
+  on (`setYoutubeQueueFrom`, sessionStorage `encore.ytQueue`, each entry with its `card`). A list you chose
+  (`wholeItem`'s `yt-whole` tag: a YouTube playlist, your own playlists, Watch later, Liked) plays whole and in
+  order; a feed (`encore.ytQueueFeed` = 1) skips what `/api/tv/seen` and the positions (85%) say you've watched
+  (`seenVideos`), live ones kept. Continue watching, Live now and History carry no list (one video, then
+  suggestions). Checks: tv_web_test "(0.2.414" in the app block.
+- **0.2.415 candidate (the audit's y2; fork `encore-tv-ui-415`):** the phone's page under a playing YouTube video
+  (`features/player/app-watch-page.tsx`): More (the video's card menu, opened by `useOpenItemMenu` through a small
+  `MenuOpener` inside the page's own `ItemMenuHost`), Play on your TV (`chooseScreenFor(item, the app's playhead,
+  sent)`: once it plays there, `stopPlayback` stops the phone's; `sent` is new in `features/screens/screens.tsx`),
+  Share's links at the current time from 5 s in (`YoutubeShare`'s `now`), the app's Queue button scrolls to Your
+  queue (a toast when it's empty), Move up in the queue (`queue-up`, op `up`), and the note when the watch answer
+  says `offline` (`useVideoOffline`). Play on your TV is on a YouTube video's page only: a movie's is c2. Checks:
+  tv_web_test "(0.2.415" in the app block (not the stop after sending, nor the timed links: no screen and a held
+  clock there).
+- **0.2.416 candidate (the audit's y3; fork `encore-tv-ui-416`):** `youtubeAhead(vid)` in `lib/encore/youtube.ts` is
+  the one answer to "what plays after this video": your queue, the list you're in, then the suggestions; `upNextOf`
+  plays its first and the TV panel's Up next (`TvPanel` in `features/player/app-actions.tsx`) lists all of it, under
+  Shuffle and Hide watched chips (Hide watched: `encore.ytShowWatched` in localStorage when off, per device, not per
+  profile as today's; a shuffled order is made once per video, `shuffleKept`). A video played in this sitting
+  (`played`, noted in `leaveOwnQueue` as it starts) isn't suggested again. About: the video's line
+  (`useVideoLine`), Subscribe, the full description with its times (`YoutubeText`). The panel's test block sets
+  `encore.ytShowWatched` so its older checks see every related video. Checks: tv_web_test "(0.2.416".
+- **0.2.417 candidate (the audit's y5; fork `encore-tv-ui-417`):** YouTube cards and their menus. Every card's menu
+  wrapper (`ItemMenu`) names a video (`data-card-of`), and `lib/encore/hidden-cards.ts` hides the cards of a video
+  marked Not interested with one style sheet (and the cell holding each, by `:has`), Undo bringing them back.
+  `YoutubeMenuEntries` gains Share… (`openShare`, a `ShareHost` in the layout), Go to channel on every card (looked
+  up from the watch answer when the card has no channel id), Remove from Continue watching (a card with a place:
+  `DELETE /api/tv/positions/<id>`), and for admins Remove from the server when a copy is kept (`SERVER_IDS`). A
+  Short says "Short" in its corner (`yt-short` tag). Live now's cards on Subscriptions and a playlist's videos are
+  wrapped in `ItemMenu`. Checks: tv_web_test "(0.2.417" in the app block (Share and Not interested; the rest has
+  no browser check). The older "(0.2.410" hold check failed once here and passed on a rerun: it now waits for the
+  Save to playlist window to be gone before the touch.
+- **0.2.418 candidate (the audit's y6; fork `encore-tv-ui-418`):** YouTube search and library. Search's YouTube
+  results are a grid (`MixedGrid` in a `data-row="search:youtube"` section) whose second page is asked as the More
+  results button nears the screen (an IntersectionObserver on `youtube-more`; the button stays). A search is kept
+  as a recent one after its words stand 2.5 s. Home's box (`features/home/home-top.tsx`) lists YouTube's
+  suggestions and has the Search page's microphone (`useVoice`, now exported). The Subscribe button says
+  "Subscribed on YouTube" for a channel followed only there. The YouTube library has a Subscriptions button.
+  Watch later picked in the library asks `/api/tv/later` whole and lists YouTube's own after Encore's, each noted
+  "On YouTube". A playlist's videos show their length and progress and can be dragged by a grip (pointer events on
+  `playlist-drag`; Up, Down and Top stay for a remote). Checks: tv_web_test "(0.2.418" (not the microphone,
+  Subscribed on YouTube or YouTube's Watch later: no signed-in YouTube in the fake).
 - **The briefing (memory `briefing-2026-12-13-solo5`):** first one batch, n5 (the new look built in GitHub's Checks,
   the Omen runs only git) + n4 (TV-size side-by-side pictures) + release.sh's batched-line fix; s1 (SSH to iota, this
   stretch only, read-only: Live now's log); then the gaps between today's page and the new look, YouTube first, found
@@ -1544,6 +1595,11 @@
 - **0.2.412:** (built as 0.2.411) in the Encore TV app's new look and on a TV, a video opened from another video takes its place, so Back goes back to browsing (the owner: Back went to the last video, not back to browse).
 - **0.2.412:** (built as 0.2.412) in the Encore TV app's new look, the channel's name under a YouTube video's title opens its channel (the owner: tap the channel whose video you're watching).
 - **0.2.413:** the audit's likely bugs (b1) in the new look: a phone's Back closes an open menu or window first (it left the app from Home); a notification's tap opens the new look's page for it (today's page sends it on); no Wrong episode? for kids; Reconnect says whether the screen answered; a locked TV sends its name; two help texts brought up to date.
+- **0.2.418:** (built as 0.2.414) the new look: a YouTube video tapped in a list plays on through that list (the audit's y1; `lib/encore/video-lists.ts`, `setYoutubeQueueFrom`; a chosen list whole, a feed without watched ones).
+- **0.2.418:** (built as 0.2.415) the new look, a phone's page under a YouTube video (the audit's y2): More, Play on your TV (stops the phone once sent), links at the current time, the app's Queue button opens your queue, Move up, the server's-copy note.
+- **0.2.418:** (built as 0.2.416) the new look, the TV panel over a YouTube video (the audit's y3): Up next lists what really plays (`youtubeAhead`: queue, list, suggestions without watched), Shuffle and Hide watched chips, Subscribe and the full description in About, nothing played this sitting again.
+- **0.2.418:** (built as 0.2.417) the new look, YouTube cards and menus (the audit's y5): Not interested hides the card at once (`hidden-cards.ts`), Share…, Go to channel on every card, Remove from Continue watching, admins' Remove from the server, a Short badge, the hold menu on Live now and playlist videos.
+- **0.2.418:** the new look, YouTube search and library (the audit's y6): results as a grid that asks for more near its end, recents kept on every search, Home's box suggests with the microphone, Subscribed on YouTube, Subscriptions in the library, YouTube's own Watch later, a playlist's videos with length, progress and drag to reorder.
 - **Where it stands (20:05, the end of the stretch):** released 0.2.161 – 0.2.174 (apps 1.0.187 – 1.0.189), each after a
   full local cycle (0.2.174: pytest 174, every suite, 711 page checks). Held: Xtream movies and series (main checkout,
   `roadie/still-watching-and-more`, until the owner has tried the new guide). Not tried on the box: the remote's arrows
