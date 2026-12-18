@@ -1,5 +1,23 @@
 [
  {
+  "version": "0.2.450",
+  "date": "2026-12-18",
+  "title": "In the new look, two light themes, a TV's settings as big cards, the Compact list, one More button on a title's page and a passkey lock; and on the TV app's player, CH+ and CH− on a channel, Record, the phone's volume keys and mic, and Sleep at the end of a chapter",
+  "notes": [
+   "On the TV app's player, CH+ and CH− change channel on a Live TV channel, and a card then shows the channels around it with what's on each; pick one there to switch to it",
+   "A channel's More on the TV app's player has What's on nearby and Record what's on now (it goes to Recordings, kept 30 days, and says Recording… after that)",
+   "In the Encore TV phone app, while a TV's remote is open, the phone's volume keys turn the TV's volume, 5 a press; closed, they're the phone's again",
+   "The remote's Type box has a mic: say it, and it's typed on the TV",
+   "The Sleep timer has At the end of this chapter, on the TV app's player and from the phone remote",
+   "The TV and phone apps need their next update for the channel keys, the nearby card, the volume keys and the mic",
+   "Daylight and Paper Mint, the two light themes in Settings → Theme (today's page has them too), now make the whole page light, with dark text. The player, the yearly recap and anything over a picture stay dark",
+   "On a TV, each setting in Settings is a big card, side by side, and the card the remote is on lights up",
+   "Settings → Interface → Layout has Compact list (this device): a grid of videos (search, a channel's or playlist's videos, Discover, Favourites) becomes rows, a small picture with the title and the rest beside it. Home's rows stay as they are",
+   "On a TV or a computer, a title's page has one More button for Your list, Follow and Remind me, in place of three buttons",
+   "Settings → Account → Passkeys has Lock this site on this device: in a browser, the page asks for your passkey when it opens and when you come back after 5 minutes away. It's the same lock as today's page's, so turning it on in one turns it on in both"
+  ]
+ },
+ {
   "version": "0.2.448",
   "date": "2026-12-18",
   "title": "Your decisions-page answers and five ideas: kids' next episode waits at bedtime, only real TVs offered, anime Play follows your list, Sign out everywhere else, and Up next names its list",
@@ -484,14 +502,6 @@
   "title": "The new look's Discover has a Live tab, as today's Watch → Live",
   "notes": [
    "The new look: Live is a tab in Discover, beside Movies, Shows and Anime"
-  ]
- },
- {
-  "version": "0.2.343",
-  "date": "2026-12-15",
-  "title": "The new look shows a movie's collection under its page, as today's",
-  "notes": [
-   "The new look: a movie's collection under its page, in release or story order"
   ]
  }
 ]

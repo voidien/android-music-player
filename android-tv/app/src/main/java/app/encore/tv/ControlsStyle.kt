@@ -222,6 +222,10 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
     }
     private var shuffled = false
     private var live = false
+    /** A Live TV channel: More's "Record what's on now" (its words from the page: "Recording…" once it records), and
+     *  "What's on nearby" (the page sends the channels: NearbyCard). The owner's n1, 2026-12-18. */
+    private var record = ""
+    private var nearby = false
 
     private val main = Handler(Looper.getMainLooper())
     private val tick = object : Runnable {
@@ -293,6 +297,8 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
         wrongEp = o.optBoolean("wrongep")
         shuffled = o.optBoolean("shuffle")
         live = o.optBoolean("live")
+        record = o.optString("record")
+        nearby = o.optBoolean("nearby")
         view.setShowSubtitleButton(!addon)   // (a movie or an episode has its own Subtitles button)
         drawButtons()
     }
@@ -307,6 +313,9 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
         val looping = activity.player.controller?.repeatMode == androidx.media3.common.Player.REPEAT_MODE_ONE
         val sound = activity.player.audioOnlyChosen
         val items = if (addon) listOfNotNull(   // a movie or an episode: nothing of YouTube's
+            // (a Live TV channel, the owner's n1: Record what's on now, and the channels either side with now and next)
+            if (live && record.isNotEmpty()) record to "record" else null,
+            if (live && nearby) "What's on nearby" to "nearby" else null,
             "Audio" to "audio",
             "Subtitles" to "subs",
             "Picture size: " + (PictureSize.NAMES[activity.pictureMode] ?: "Fit") to "picture",
