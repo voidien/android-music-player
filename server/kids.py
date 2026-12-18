@@ -68,7 +68,7 @@ ALLOW = [
     _A("GET", r"^/api/tv/addon/(catalog|meta|streams|play|sub|credits|where|similar|collection)/"), _A("GET|HEAD", r"^/api/tv/addon/media/"),
     _A("POST", r"^/api/tv/addon/prefetch$"), _A("POST", r"^/api/tv/addon/pickup/hide$"),
     # anime (titles checked)
-    _A("GET", r"^/api/tv/anime/(home|season|search|list|\d{1,8})$"), _A("GET", r"^/api/tv/anime/skips/"), _A("POST", r"^/api/tv/anime/list$"),
+    _A("GET", r"^/api/tv/anime/(home|season|search|list|\d{1,8}|\d{1,8}/people)$"), _A("GET", r"^/api/tv/anime/skips/"), _A("POST", r"^/api/tv/anime/list$"),
     _A("GET", r"^/api/tv/shows/skips/series/"), _A("POST", r"^/api/tv/shows/skips/learn$"),
     # Live TV (livetv.py checks the groups an admin allows kids, and each programme's rating)
     _A("GET", r"^/api/tv/livetv(/guide|/discover)?$"), _A("POST", r"^/api/tv/livetv/guide$"), _A("GET", r"^/api/tv/livetv/(play|hls|logo)/"), _A("POST", r"^/api/tv/livetv/fav$"),
@@ -79,7 +79,7 @@ ALLOW = [
 STARTS = re.compile(r"^/api/tv/(play/([^/]+)|addon/(?:play|streams)/[a-z]{1,12}/([A-Za-z0-9._:-]{1,170})|livetv/play/(lt:[0-9a-f:]{1,30}))$")
 _PLAYING, _PLAYING_LOCK = {}, threading.Lock()   # kid -> (what it started last, when): the one playing at bedtime goes on
 TITLE_ROUTE = re.compile(r"^/api/tv/addon/(?:meta|streams|play|media|sub|credits|where)/([a-z]{1,12})/([A-Za-z0-9._:-]{1,170})")
-ANIME_ROUTE = re.compile(r"^/api/tv/anime/(\d{1,8})$")
+ANIME_ROUTE = re.compile(r"^/api/tv/anime/(\d{1,8})(?:/people)?$")
 SEARCHES = ("/api/tv/search", "/api/tv/addon/search", "/api/tv/anime/search")
 SCRUBBED = ("/api/tv/addon/", "/api/tv/anime/", "/api/kids/home")
 LOCKED_IN = ("/api/tv/addon/search", "/api/tv/anime/search")   # (there, what it may not see shows as a name to ask about)
@@ -106,11 +106,14 @@ def gate(h, path, method):
     if m:
         what = m.group(2) or m.group(4) or show_id(m.group(3) or "")
         bed = bedtime(h.kid)
+        used = allowance(h.kid)
         with _PLAYING_LOCK:
             last = _PLAYING.get(h.uid)
             going = bool(last and last[0] == what and time.time() - last[1] < 4 * 3600)
             if bed["now"] and not going:
                 raise app.HTTPError(403, f"It's bedtime ({bed['at']})")
+            if used["now"] and not going:   # (today's screen time: the same rule, after bedtime's)
+                raise app.HTTPError(403, f"{USED_UP} ({hm(used['minutes'])})")
             if not going:
                 _PLAYING[h.uid] = (what, time.time())
     if path in SEARCHES:   # (its adult sees what it searched)
@@ -301,6 +304,31 @@ def bedtime(k, now=None):
     return {"now": start <= now < end and now >= extra, "at": label, "until": extra if extra > now else 0}
 
 
+# ----------------------------------------------------------------- a day's screen time (0.2.444, the owner's i2)
+ALLOWANCE_MAX = 12 * 60   # minutes a day, at most (none: no limit)
+USED_UP = "That's today's screen time used up"   # (what a refused start says; the new look's cover knows these words)
+
+
+def hm(minutes):
+    h, m = divmod(int(minutes), 60)
+    return (f"{h} h {m} min" if m else f"{h} h") if h else f"{m} min"
+
+
+def allowance(k, now=None):
+    """{"minutes": a day's allowance (None: no limit), "used": seconds watched today (the server's day, what `beat`
+    counts), "now": it's used up, so nothing new starts (what plays finishes, as at bedtime), "until": more time given
+    until}. More time (an ask its adult said yes to, or their PIN on the TV: bedtime's `extra_until`) lifts it too."""
+    s = k["settings"]
+    now = now or time.time()
+    mins = s.get("allowance")
+    extra = s.get("extra_until") or 0
+    if not mins:
+        return {"minutes": None, "used": 0, "now": False, "until": extra if extra > now else 0}
+    day = time.strftime("%Y-%m-%d", time.localtime(now))
+    used = app.store.kids_time(k["id"], [day]).get(day, 0)
+    return {"minutes": mins, "used": round(used), "now": used >= mins * 60 and now >= extra, "until": extra if extra > now else 0}
+
+
 # ----------------------------------------------------------------- asking its adult (more time, a title it can't see)
 def grant(k, ask):
     """What a yes does: more time from now, or the title allowed (once: a day; always: on the list)."""
@@ -397,6 +425,11 @@ def clean_settings(old, change):
             if v not in (None, "") and not (isinstance(v, str) and TIME_RE.match(v)):
                 raise ValueError("bedtime is a time like 20:00, or nothing")
             s[key] = v or None
+    if "allowance" in change:   # a day's screen time in minutes, or None for no limit
+        v = change["allowance"]
+        if v not in (None, "", 0) and not (isinstance(v, int) and not isinstance(v, bool) and 1 <= v <= ALLOWANCE_MAX):
+            raise ValueError(f"a day's screen time is minutes, 1 to {ALLOWANCE_MAX}, or nothing")
+        s["allowance"] = v or None
     al = change.get("allow")
     if isinstance(al, dict):
         key = al.get("key")
@@ -417,6 +450,7 @@ def public(k, here=None):
     today = app.store.kids_time(k["id"], days(1)).get(days(1)[0], 0)
     return {"id": k["id"], "name": k["name"], "level": s.get("level"), "level_name": LEVELS.get(s.get("level"), LEVELS["little"])[0],
             "bed_school": s.get("bed_school"), "bed_weekend": s.get("bed_weekend"), "bedtime": bedtime(k),
+            "allowance": s.get("allowance"), "screen_time": allowance(k),
             "channels": s.get("channels") or [], "allowed": [{"key": x, "name": (s.get("names") or {}).get(x) or x} for x in s.get("allowed") or []],
             "today": round(today), "locked": [{"id": d["id"], "name": d["name"], "here": d["id"] == here} for d in app.store.devices_locked_to(k["id"])]}
 
@@ -451,11 +485,13 @@ class KidsRoutes:
         if len(app.store.kids_of(self.uid)) >= 10:
             raise ValueError("up to 10 kids profiles")
         uid = app.store.create_kid(self.uid, name, clean_settings(None, {"level": b.get("level", "little")}))
+        with _PLAYING_LOCK:   # (a new profile can get a removed one's number: not what that one was playing, too)
+            _PLAYING.pop(uid, None)
         app.log(f"{self.user['username']} made a kids profile ({name})")
         self.send_json({"kid": public(app.store.kid(uid))})
 
     def api_kids_set(self, qs, kid_id):
-        """{level?, channel?: {id, name, thumb, on}, allow?: {key, on}}."""
+        """{level?, channel?: {id, name, thumb, on}, allow?: {key, on}, bed_school?, bed_weekend?, allowance?: minutes a day}."""
         self.adult_only()
         k = self.kid_of_mine(kid_id)
         b = self.read_body()
@@ -472,6 +508,8 @@ class KidsRoutes:
         self.adult_only()
         k = self.kid_of_mine(kid_id)
         app.store.delete_user(k["id"])
+        with _PLAYING_LOCK:
+            _PLAYING.pop(k["id"], None)
         app.log(f"{self.user['username']} removed a kids profile ({k['name']})")
         self.send_json({"ok": True})
 
@@ -493,9 +531,9 @@ class KidsRoutes:
         k = self.kid_of_mine(kid_id)
         if self.uid not in pinlock.pins():
             raise PermissionError("set a PIN first (Account → PIN lock): it's what lets you out of the kids profile")
-        _, extra = devices.ensure(self, self.uid)
+        d, extra = devices.ensure(self, self.uid)
         app.log(f"{self.user['username']} put a TV in the kids profile ({k['name']})")
-        self.send_json({"ok": True}, extra={"Set-Cookie": self.switch_to(k["id"], extra)})
+        self.send_json({"ok": True}, extra={"Set-Cookie": self.switch_to(k["id"], extra, d)})
 
     def api_kids_lock(self, qs, kid_id):
         """{on: true, name?: this TV's}: lock this TV to the kids profile (it always starts in it), and go into it now.
@@ -511,7 +549,7 @@ class KidsRoutes:
                 raise LookupError("only on Encore TV")
             app.store.device_lock(d["id"], k["id"])
             app.log(f"{self.user['username']} locked a TV ({d['name']}) to the kids profile ({k['name']})")
-            return self.send_json({"ok": True}, extra={"Set-Cookie": self.switch_to(k["id"], extra)})
+            return self.send_json({"ok": True}, extra={"Set-Cookie": self.switch_to(k["id"], extra, d)})
         did = b.get("device")
         d = app.store.device_by_id(did) if isinstance(did, int) and not isinstance(did, bool) else devices.current(self)
         if not d or d.get("locked_kid") != k["id"]:
@@ -543,7 +581,7 @@ class KidsRoutes:
         d, extra = devices.ensure(self, parent["id"])   # (its adult was here: on this TV's Who's watching?)
         locked = bool(d and d.get("locked_kid") == k["id"])
         app.log(f"{parent['username']} took a TV out of the kids profile ({k['name']}){' for now (locked to it)' if locked else ''}")
-        self.send_json({"ok": True, "locked": locked}, extra={"Set-Cookie": self.switch_to(parent["id"], extra)})
+        self.send_json({"ok": True, "locked": locked}, extra={"Set-Cookie": self.switch_to(parent["id"], extra, d)})
 
     def api_kids_home(self, qs):
         """The kids profile's Home: its approved channels' newest videos, then movies and shows at or under its level."""
@@ -563,11 +601,11 @@ class KidsRoutes:
         self.send_json({"rows": rows, "channels": k["settings"].get("channels") or [], "level": level})
 
     def api_kids_status(self, qs):
-        """The kids profile's: bedtime now, and its asks of the last day (waiting, yes or no)."""
+        """The kids profile's: bedtime now, today's screen time, and its asks of the last day (waiting, yes or no)."""
         k = getattr(self, "kid", None)
         if not k:
             raise PermissionError("this isn't a kids profile")
-        self.send_json({"bedtime": bedtime(k), "asks": [{"id": a["id"], "kind": a["kind"], "status": a["status"], "detail": a["detail"]}
+        self.send_json({"bedtime": bedtime(k), "allowance": allowance(k), "asks": [{"id": a["id"], "kind": a["kind"], "status": a["status"], "detail": a["detail"]}
                                                         for a in app.store.kids_asks([k["id"]], since=time.time() - 86400)]})
 
     def api_kids_ask(self, qs):

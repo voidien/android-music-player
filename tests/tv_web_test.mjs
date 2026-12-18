@@ -3450,8 +3450,15 @@ try {
         await page.goto("about:blank");
         await page.goto(BASE + "/next/#/play/video:vvvvvvvvvv2?source=");
         // (paused the moment it's seen: at 1.5× the six-second clip ends in four, and the player would move on to the next)
-        const p1Rate = await page.waitForFunction(() => { const v = document.querySelector("video[data-ui=video]");
-          if (!/vvvvvvvvvv2/.test(location.hash) || !v || v.currentTime <= 0.3 || v.playbackRate !== 1.5) return false; v.pause(); return true; }, null, { timeout: 45000, polling: 50 }).then(() => true, () => false);
+        // (asked from here every 50 ms, not by a timer in the page: on 18 Dec a wait inside the page missed all four
+        // seconds, on GitHub and here, while the same question asked from outside saw 1.5× from the first frame)
+        const p1Rate = await (async () => {
+          for (const end = Date.now() + 45000; Date.now() < end; await sleep(50)) {
+            if (await page.evaluate(() => { const v = document.querySelector("video[data-ui=video]");
+              if (!/vvvvvvvvvv2/.test(location.hash) || !v || v.currentTime <= 0.3 || v.playbackRate !== 1.5) return false; v.pause(); return true; }).catch(() => false)) return true;
+          }
+          return false;
+        })();
         const p1RateWas = p1Rate ? "" : await page.evaluate(() => { const v = document.querySelector("video[data-ui=video]"); return ` (${location.hash}, t=${v?.currentTime}, rate=${v?.playbackRate})`; }).catch(() => "");
         ok(p1Kept === "1.5" && p1Rate, `(0.2.434) the new look's player: the speed picked is kept (${p1Kept}), and the next video plays at it${p1RateWas}`);
         await page.evaluate(() => document.querySelector("video[data-ui=video]").pause());
@@ -3533,6 +3540,38 @@ try {
         await p1Api("/api/tv/likes", { video: { id: "vvvvvvvvvv1" }, liked: false });
         await p1Api("/api/tv/later", { video: { id: "vvvvvvvvvv1" }, on: false });
         for (const v of ["vvvvvvvvvv1", "vvvvvvvvvv2"]) await p1Api("/api/tv/positions/" + v, null, "DELETE");
+      }
+      {   // (0.2.440, the owner's idea i2) the sleep timer's "At the end of this chapter": the fake video's first chapter
+        // ends at 3 s; picked in it, the video fades, pauses there and the screen goes black until a press
+        await page.evaluate(() => fetch("/api/tv/positions/vvvvvvvvvv1", { method: "DELETE" }).then((r) => r.status));
+        await page.goto("about:blank");
+        // (the clips the test makes go up to AV1 720p: a computer that decodes 1080p60 would be given VP9 1080p60, which has none)
+        const capsRoute = (r) => r.continue({ url: r.request().url().replace(/([?&])caps=[^&]*/, "$1caps=av1%3A720p30%2Copus") }).catch(() => {});
+        await page.route("**/api/tv/play/*", capsRoute);
+        // (started from its card, as a person would)
+        await page.goto(BASE + "/next/#/search?in=youtube&q=Test");
+        await page.locator("[data-row='search:youtube'] a[href*='video:vvvvvvvvvv1']").first().click({ timeout: 20000 }).catch(() => {});
+        const v0 = await page.waitForFunction(() => { const v = document.querySelector("video[data-ui=video]"); return !!v && !v.paused && v.currentTime > 0.2; }, null, { timeout: 45000 }).then(() => true, () => false);
+        // (held at the start of the first chapter while the menu is opened)
+        await page.evaluate(() => { const v = document.querySelector("video[data-ui=video]"); v.pause(); v.currentTime = 0.4; });
+        let opened = false;
+        for (let i = 0; i < 5 && !opened; i++) {
+          await page.mouse.move(400, 300); await page.mouse.move(430, 330);
+          await page.locator("button[data-name=sleep]").click({ timeout: 10000 }).catch(() => {});
+          opened = await page.waitForFunction(() => document.querySelector("button[data-name=sleep]")?.getAttribute("aria-expanded") === "true", null, { timeout: 2000 }).then(() => true, () => false);
+        }
+        const names = await page.locator("[role=menu][data-state=open] [data-ui=player-menu-item]").evaluateAll((r) => r.map((x) => x.textContent.trim()));
+        await page.locator("[role=menu][data-state=open] [data-ui=player-menu-item]", { hasText: "At the end of this chapter" }).click({ timeout: 10000 }).catch(() => {});
+        await page.evaluate(() => { void document.querySelector("video[data-ui=video]")?.play().catch(() => {}); });
+        const dark = await page.waitForSelector("[data-ui=sleep-dark]", { timeout: 15000 }).then(() => true, () => false);
+        const at = await page.evaluate(() => { const v = document.querySelector("video[data-ui=video]"); return { paused: v.paused, t: Math.round(v.currentTime * 10) / 10, volume: v.volume }; });
+        ok(v0 && opened && names.indexOf("At the end of this chapter") === 2 && dark && at.paused && at.t >= 2 && at.t <= 5,
+          `(0.2.440) the new look's player: Sleep timer has At the end of this chapter, and the video pauses there with the screen black (${v0}, ${names.join()}, ${dark}, ${JSON.stringify(at)})`);
+        await page.keyboard.press("ArrowDown");
+        const lit = await page.waitForFunction(() => !document.querySelector("[data-ui=sleep-dark]"), null, { timeout: 5000 }).then(() => true, () => false);
+        ok(lit && await page.evaluate(() => document.querySelector("video[data-ui=video]").paused), "(0.2.440) the new look's player: …a press brings the screen back, still paused");
+        await page.unroute("**/api/tv/play/*", capsRoute);
+        await page.evaluate(() => fetch("/api/tv/positions/vvvvvvvvvv1", { method: "DELETE" }).then((r) => r.status));
       }
       // (0.2.311) a playlist's Play all, as today's playlist page: its first video plays, Up next follows the playlist
       await page.goto("about:blank");
@@ -4372,7 +4411,7 @@ try {
       await sp.goto("about:blank");
       await sp.goto(BASE + "/next/#/settings?tab=account");
       await sp.getByText(/Signed in to YouTube as|Not signed in to YouTube/).first().waitFor({ timeout: 15000 });
-      const yt = await sp.evaluate(() => /YouTube sign-in and your password are changed in Encore's music app/.test(document.body.innerText) && !document.querySelector('[data-name="open-music-account"]'));
+      const yt = await sp.evaluate(() => /YouTube sign-in is changed in Encore's music app/.test(document.body.innerText) && !document.querySelector('[data-name="open-music-account"]'));
       const wp = await ctx.newPage();
       await wp.goto(BASE + "/next/#/settings?tab=account");
       await wp.getByText(/Signed in to YouTube as|Not signed in to YouTube/).first().waitFor({ timeout: 15000 });
@@ -4384,7 +4423,7 @@ try {
       await sleep(500);
       const webHdr = await wp.locator('[data-name="encore-hdr"]').count();
       await wp.close();
-      ok(yt && ytWeb === 1, `(0.2.435) the new look's Account says who YouTube is signed in as and where that and the password are changed, with Open it there in a browser (${yt}, ${ytWeb})`);
+      ok(yt && ytWeb === 1, `(0.2.435) the new look's Account says who YouTube is signed in as and where that is changed (the password: in Account itself since 0.2.442), with Open it there in a browser (${yt}, ${ytWeb})`);
       // HDR
       await sp.goto("about:blank");
       await sp.goto(BASE + "/next/#/settings?tab=playback");
@@ -4413,6 +4452,92 @@ try {
       const rd = (await sp.locator('[data-name="your-debrid"]').innerText()).replace(/\s+/g, " ");
       ok(/3 of 3 downloading at once · full: Get it ready waits for room/.test(rd) && /rd-me · premium 40 days/.test(rd), `(0.2.435) the new look's Server stats: your Real-Debrid, how many it's downloading of how many (${rd})`);
       await sctx.close();
+    }
+    {   // (0.2.442, the audit's i2) the new look's Account: Change password (the music app's route) and Signed-in devices
+      // with Sign out for each other one. Its own profile ("acct442": never the shared viewer's password), a laptop
+      // and a phone in their own browser contexts; removed at the end, with its kids profile.
+      const J = { "Content-Type": "application/json" };
+      await page.evaluate((h) => fetch("/api/admin/users", { method: "POST", headers: h, body: JSON.stringify({ username: "acct442", password: "first pw 442" }) }), J);
+      const lctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+      const pctx = await browser.newContext({ viewport: { width: 412, height: 900 },
+        userAgent: "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36" });
+      const lp = await lctx.newPage(), pp = await pctx.newPage();
+      const signIn = (p, pw) => p.evaluate(([h, pw]) => fetch("/api/auth/login", { method: "POST", headers: h, body: JSON.stringify({ username: "acct442", password: pw }) }).then((r) => r.status), [J, pw]);
+      const me = (p) => p.evaluate(() => fetch("/api/me").then((r) => r.status));
+      await lp.goto(BASE + "/"); await pp.goto(BASE + "/");
+      const in1 = await signIn(lp, "first pw 442"), in2 = await signIn(pp, "first pw 442");
+      await lp.goto(BASE + "/next/#/settings?tab=account");
+      const card = lp.locator('[data-ui=settings-card][data-name="encore-devices"]');
+      await card.locator('[data-name="sign-out-device"]').first().waitFor({ timeout: 20000 });
+      const items = card.locator("[data-ui=settings-card-item]:not(:empty)");
+      const first = (await items.nth(0).innerText()).replace(/\s+/g, " "), second = (await items.nth(1).innerText()).replace(/\s+/g, " ");
+      const raw = await lp.evaluate(() => fetch("/api/me/sessions").then((r) => r.text()));
+      const tokens = [...await lctx.cookies(), ...await pctx.cookies()].filter((c) => !/device/.test(c.name) && c.value.length > 30).map((c) => c.value);
+      ok(in1 === 200 && in2 === 200 && await items.count() === 2 && /This device · signed in/.test(first) && await items.nth(0).locator('[data-name="this-device"]').count() === 1
+        && await items.nth(0).locator("button").count() === 0 && /Chrome on Android/.test(second) && /Signed in .+ · last used/.test(second)
+        && await items.nth(1).locator('[data-name="sign-out-device"]').count() === 1,
+        `(0.2.442) the new look's Account lists where the profile is signed in: this device first, with no Sign out, then the phone with one (${first} | ${second})`);
+      ok(tokens.length >= 2 && tokens.every((v) => !raw.includes(v)) && JSON.parse(raw).sessions.every((s) => /^[0-9a-f]{16}$/.test(s.id)),
+        `(0.2.442) the list never carries a session's token, only the server's own short id (${tokens.length} cookies looked for)`);
+      // another profile (the viewer) can't see it or end it
+      const phoneId = JSON.parse(raw).sessions.find((s) => !s.current).id;
+      const others = await page.evaluate((id) => Promise.all([fetch("/api/me/sessions").then((r) => r.json()).then((d) => d.sessions.some((s) => s.id === id)),
+        fetch("/api/me/sessions/" + id, { method: "DELETE" }).then((r) => r.status)]), phoneId);
+      ok(others[0] === false && others[1] === 404 && await me(pp) === 200, `(0.2.442) another profile, an admin too, doesn't see that device and can't sign it out (${others})`);
+      // Sign out asks first; Cancel leaves it; then yes: the phone is signed out, and off its Who's watching?
+      await items.nth(1).locator('[data-name="sign-out-device"]').click();
+      const ask = lp.locator('[data-ui=dialog][data-name="sign-out-device"]');
+      await ask.waitFor({ timeout: 10000 });
+      const asked = (await ask.innerText()).replace(/\s+/g, " ");
+      await lp.keyboard.press("Escape");
+      await ask.waitFor({ state: "detached", timeout: 10000 });
+      const stillIn = await me(pp);
+      await items.nth(1).locator('[data-name="sign-out-device"]').click();
+      await ask.getByRole("button", { name: "Sign out" }).click();
+      await waitFor(pp, () => fetch("/api/me").then((r) => r.status === 401));
+      await lp.waitForFunction(() => document.querySelectorAll('[data-name="encore-devices"] [data-name="sign-out-device"]').length === 0, null, { timeout: 15000 });
+      const who = await pp.evaluate(() => fetch("/api/tv/profiles").then((r) => r.json()).then((d) => d.profiles.length));
+      ok(/Sign out that device\?/.test(asked) && /Chrome on Android will need your password/.test(asked) && stillIn === 200 && await me(lp) === 200 && who === 0,
+        `(0.2.442) Sign out asks first (closing it leaves the phone signed in), then signs that device out and takes the profile off its Who's watching?; this one stays (${asked}; ${stillIn}, ${who})`);
+      // Change password: the server's own rules and words, then the other devices are signed out and the new one works
+      const back = await signIn(pp, "first pw 442");
+      await lp.locator('[data-name="encore-password"] [data-name="change-password"]').click();
+      const dlg = lp.locator('[data-ui=dialog][data-name="change-password"]');
+      await dlg.waitFor({ timeout: 10000 });
+      const tryPw = async (cur, a, b) => {
+        await dlg.locator("input[name=current-password]").fill(cur);
+        await dlg.locator("input[name=new-password]").fill(a);
+        await dlg.locator("input[name=new-password-again]").fill(b);
+        await dlg.locator('[data-name="save-password"]').click();
+      };
+      await tryPw("first pw 442", "second pw 442", "second pw 443");
+      await dlg.getByText("The two new passwords aren't the same.").waitFor({ timeout: 10000 });
+      await tryPw("first pw 442", "short", "short");
+      await dlg.getByText("passwords need at least 8 characters").waitFor({ timeout: 10000 });
+      await tryPw("not my password", "second pw 442", "second pw 442");
+      await dlg.getByText("current password is wrong").waitFor({ timeout: 10000 });
+      const before = [await me(pp), await signIn(await pctx.newPage().then(async (x) => { await x.goto(BASE + "/"); return x; }), "second pw 442")];
+      await tryPw("first pw 442", "second pw 442", "second pw 442");
+      await dlg.waitFor({ state: "detached", timeout: 10000 });
+      await lp.getByText("Password changed. Your other devices were signed out.").first().waitFor({ timeout: 10000 });
+      await waitFor(pp, () => fetch("/api/me").then((r) => r.status === 401));
+      const after = [await me(lp), await signIn(pp, "first pw 442"), await signIn(pp, "second pw 442")];
+      ok(back === 200 && before[0] === 200 && before[1] === 401 && after[0] === 200 && after[1] === 401 && after[2] === 200,
+        `(0.2.442) Change password in the new look's Account: the two new ones must match, the server's own rules and words, then the other devices are signed out, this one stays, and only the new password signs in (${before}; ${after})`);
+      // a kids profile gets neither card, and the server refuses it both
+      await lp.evaluate((h) => fetch("/api/lock/pin", { method: "POST", headers: h, body: JSON.stringify({ pin: "2468" }) }), J);
+      const kid = await lp.evaluate((h) => fetch("/api/kids", { method: "POST", headers: h, body: JSON.stringify({ name: "Kid442", level: "kids" }) }).then((r) => r.json()).then((d) => d.kid), J);
+      const entered = await pp.evaluate(([h, id]) => fetch(`/api/kids/${id}/enter`, { method: "POST", headers: h, body: "{}" }).then((r) => r.status), [J, kid.id]);
+      await pp.goto(BASE + "/next/#/settings?tab=account");
+      await pp.locator("[data-ui=settings-card]").first().waitFor({ timeout: 20000 });
+      await sleep(800);
+      const kidCards = await pp.locator('[data-name="encore-password"], [data-name="encore-devices"]').count();
+      const kidSays = await pp.evaluate((h) => Promise.all([fetch("/api/me/sessions").then((r) => r.status),
+        fetch("/api/me/password", { method: "POST", headers: h, body: JSON.stringify({ current: "second pw 442", new: "third pw 442" }) }).then((r) => r.status)]), J);
+      ok(entered === 200 && kidCards === 0 && kidSays[0] === 403 && kidSays[1] === 403,
+        `(0.2.442) a kids profile's Account has no Change password and no Signed-in devices, and the server refuses it both (${entered}, ${kidCards}, ${kidSays})`);
+      await lctx.close(); await pctx.close();
+      await page.evaluate(() => fetch("/api/admin/users").then((r) => r.json()).then((d) => fetch(`/api/admin/users/${d.users.find((u) => u.username === "acct442").id}`, { method: "DELETE" })));
     }
     {   // (0.2.374, the owner's a4 on the gaps page) the sleep timer through the TV app's own player: the app's Sleep timer
       // list sets it, the page tells the app what's set, and near the end the app fades, pauses and goes black itself
@@ -7210,6 +7335,52 @@ try {
       await page.evaluate(() => { for (const v of document.querySelectorAll("video")) v.pause(); });
       await page.goto("about:blank");
     }
+    {   // (0.2.443, the owner's idea i2) A now and next strip for nearby channels while you change channel: for a few
+      // seconds after CH+ or CH−, the channels either side with what's on now and next; a tap plays one
+      await page.goto(BASE + "/next/");
+      const d = await page.evaluate(() => fetch("/api/tv/livetv").then((r) => r.json()));
+      const start = d.channels.find((c) => c.name === "Kids Fun")?.id;
+      const playing = () => page.waitForFunction(() => [...document.querySelectorAll("video")].some((v) => !v.paused && v.currentTime > 0.5), null, { timeout: 45000 }).then(() => true, () => false);
+      const at = () => page.evaluate(() => (decodeURIComponent(location.hash).match(/channel:([^/?&]+)/) || [])[1] || "");
+      const strip = () => page.evaluate(() => [...document.querySelectorAll("[data-ui=live-nearby] [data-ui=live-nearby-row]")].map((r) => ({
+        name: r.querySelector("[data-name=channel]")?.innerText.trim() || "", here: r.hasAttribute("data-here"),
+        now: r.querySelector("[data-name=now]")?.innerText.trim() || "", next: r.querySelector("[data-name=next]")?.innerText.trim() || "" })));
+      await page.goto("about:blank");
+      await page.goto(BASE + "/next/#/play/" + encodeURIComponent("channel:" + start));
+      const played = await playing();
+      const quiet = !(await strip()).length;
+      await page.keyboard.press("PageUp");
+      await page.waitForFunction((was) => { const m = decodeURIComponent(location.hash).match(/channel:([^/?&]+)/); return m && m[1] !== was; }, start, { timeout: 15000 }).catch(() => {});
+      const landed = await at();
+      const landedName = d.channels.find((c) => c.id === landed)?.name || "";
+      await page.waitForFunction(() => [...document.querySelectorAll("[data-ui=live-nearby] [data-name=now]")].some((e) => e.innerText.trim()), null, { timeout: 7000 }).catch(() => {});
+      await page.waitForFunction(() => [...document.querySelectorAll("[data-ui=live-nearby] [data-name=next]")].some((e) => /^Next/.test(e.innerText.trim())), null, { timeout: 5000 }).catch(() => {});
+      const rows = await strip();
+      const here = rows.filter((r) => r.here);
+      const startName = d.channels.find((c) => c.id === start)?.name;
+      ok(played && quiet && landed && landed !== start && rows.length >= 3 && here.length === 1 && here[0].name === landedName
+        && rows.some((r) => r.name === startName && !r.here) && rows.some((r) => r.now) && rows.some((r) => /^Next/.test(r.next)) && new Set(rows.map((r) => r.name)).size === rows.length,
+        `(0.2.443) the new look: after CH+ a strip shows the channels either side of the one you landed on, each with what's on now and next, and none shows when a channel is opened by itself (${played}, ${quiet}, "${landedName}", ${JSON.stringify(rows)})`);
+      // (a tap on a neighbour plays it; the strip is for CH+ and CH−, so it doesn't come back for a tap, and it goes by itself)
+      const other = rows.find((r) => !r.here && r.name !== startName) || rows.find((r) => !r.here);
+      const otherId = d.channels.find((c) => c.name === other?.name)?.id;
+      await page.evaluate((n) => [...document.querySelectorAll("[data-ui=live-nearby-row]")].find((r) => r.querySelector("[data-name=channel]")?.innerText.trim() === n)?.click(), other?.name);
+      const went = await page.waitForFunction((want) => decodeURIComponent(location.hash).includes("channel:" + want), otherId, { timeout: 15000 }).then(() => true, () => false);
+      const gone = await page.waitForFunction(() => !document.querySelector("[data-ui=live-nearby]"), null, { timeout: 12000 }).then(() => true, () => false);
+      await playing();
+      // (CH+ from the first channel: CH− would land on the list's broken one)
+      // (pressed again if the first came while the tapped channel was still starting)
+      for (let i = 0; i < 2; i++) {
+        await page.keyboard.press(other?.name === "Test News" ? "PageUp" : "PageDown");
+        if (await page.waitForFunction((was) => !decodeURIComponent(location.hash).includes("channel:" + was), otherId, { timeout: 6000 }).then(() => true, () => false)) break;
+        await playing();
+      }
+      const again = await page.waitForSelector("[data-ui=live-nearby]", { state: "attached", timeout: 15000 }).then(() => true, () => false);
+      const leaves = again && await page.waitForFunction(() => !document.querySelector("[data-ui=live-nearby]"), null, { timeout: 14000 }).then(() => true, () => false);
+      ok(!!otherId && went && gone && again && leaves, `(0.2.443) the new look: a tap on a channel in the strip plays it, and the strip goes away by itself after a few seconds ("${other?.name}", ${went}, ${gone}, ${again}, ${leaves})`);
+      await page.evaluate(() => { for (const v of document.querySelectorAll("video")) v.pause(); });
+      await page.goto("about:blank");
+    }
     await page.goto(BASE + "/#/");
     page.off("pageerror", onErr);
     ok(!errs.length, "the new look's Live TV: nothing went wrong on its pages" + (errs.length ? `: ${errs[0]}` : ""));
@@ -9471,6 +9642,83 @@ try {
     await kc.close();
   }
 
+  {   // (0.2.444, the owner's i2) a day's screen time for a kids profile: its grown-up sets it in the new look's Settings →
+    // Account and sees what's used today; used up, nothing new starts for the kid (the bedtime cover, saying so), and
+    // its grown-up's PIN there gives more time. Its own kids profile, removed at the end with the PIN.
+    const ac = await browser.newContext({ viewport: { width: 1280, height: 860 } });   // (its own sign-in: entering the kids profile ends that session)
+    const ap = await ac.newPage();
+    ap.on("pageerror", (e) => console.log("PAGEERROR (screen time)", e.message));
+    const post = (path, body) => ap.evaluate(([p, b]) => fetch(p, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) }).then((r) => r.status), [path, body]);
+    const kidNow = () => ap.evaluate(async () => (await (await fetch("/api/kids")).json()).kids.find((k) => k.name === "Timer"));
+    const unlockPad = async () => {   // (a profile with a PIN: a page left locks, 0.2.360)
+      if (!(await ap.waitForSelector("#pinlock .pl-pad", { timeout: 8000 }).then(() => true, () => false))) return;
+      for (const k of ["2", "4", "6", "8", "ok"]) await ap.click(`#pinlock [data-k="${k}"]`);
+      await ap.waitForFunction(() => !document.querySelector("#pinlock"), null, { timeout: 15000 });
+    };
+    await ap.goto(BASE + "/");
+    await post("/api/auth/login", { username: "viewer", password: "long enough pw" });
+    await post("/api/lock/pin", { pin: "2468" });
+    await post("/api/kids", { name: "Timer", level: "kids" });
+    const kidId = (await kidNow()).id;
+    const account = async () => {
+      await ap.goto("about:blank");
+      await ap.goto(BASE + "/next/#/settings?tab=account");
+      await unlockPad();
+      await ap.waitForSelector(tcard, { timeout: 30000 });
+    };
+    const tcard = '[data-ui="kids-profiles"] [data-kid][data-name="Timer"]';
+    const pick = async (name) => {
+      await ap.locator(`${tcard} [data-ui="kid-allowance"]`).getByRole("combobox").click();
+      await ap.getByRole("option", { name, exact: true }).click();
+    };
+    await account();
+    ok(!(await ap.$(`${tcard} [data-ui="kid-used"]`)) && /No limit/.test(await ap.locator(`${tcard} [data-ui="kid-allowance"]`).innerText()),
+      "(0.2.444) Kids profiles in the new look: Screen time a day, beside bedtime; no limit to start with");
+    await pick("1 h");
+    await waitFor(ap, () => fetch("/api/kids").then((r) => r.json()).then((d) => d.kids.find((k) => k.name === "Timer")?.allowance === 60));
+    await ap.waitForFunction((sel) => /Used today: 0 min of 1 h/.test(document.querySelector(`${sel} [data-ui="kid-used"]`)?.textContent || ""), tcard, { timeout: 15000 });
+    ok(true, "(0.2.444) Screen time a day: 1 h is kept by the server, and the card says Used today: 0 min of 1 h");
+    // 45 minutes watched today, written where the player's heartbeat counts it (waiting them out would take 45 minutes)
+    execFileSync("python3", ["-c", "import sqlite3, sys, time\nc = sqlite3.connect(sys.argv[1], timeout=15)\n"
+      + "c.execute('INSERT OR REPLACE INTO tv_kids_time (user_id, day, seconds) VALUES (?,?,?)', (int(sys.argv[2]), time.strftime('%Y-%m-%d'), 2700))\nc.commit()",
+      path.join(env.DATA_DIR, "encore.db"), String(kidId)]);
+    await account();
+    await ap.waitForFunction((sel) => /Used today: 45 min of 1 h$/.test(document.querySelector(`${sel} [data-ui="kid-used"]`)?.textContent || ""), tcard, { timeout: 15000 });
+    ok(true, "(0.2.444) Screen time a day: Used today: 45 min of 1 h");
+    await pick("30 min");
+    await ap.waitForFunction((sel) => /Used today: 45 min of 30 min · used up/.test(document.querySelector(`${sel} [data-ui="kid-used"]`)?.textContent || ""), tcard, { timeout: 15000 });
+    ok((await kidNow()).screen_time.now === true, "(0.2.444) Screen time a day: a smaller allowance than what's watched says used up");
+    ok(await post(`/api/kids/${kidId}/enter`, {}) === 200, "(0.2.444) this browser goes into the kids profile");
+    ok(await post(`/api/kids/${kidId}`, { allowance: null }) === 403 && await ap.evaluate(() => fetch("/api/kids/status").then((r) => r.json()).then((d) => d.allowance.now === true && d.allowance.minutes === 30)),
+      "(0.2.444) the kid can't lift its screen time: the server refuses, and its status says it's used up");
+    const refused = await ap.evaluate(() => fetch("/api/tv/play/vvvvvvvvvv1").then(async (r) => [r.status, (await r.json()).error]));
+    ok(refused[0] === 403 && refused[1] === "That's today's screen time used up (30 min)", "(0.2.444) used up: a video doesn't start, in plain words (" + refused[1] + ")");
+    await ap.goto("about:blank");
+    await ap.goto(BASE + "/#/watch/vvvvvvvvvv1");
+    await ap.waitForFunction(() => /That's today's screen time used up \(30 min\)/.test(document.body.innerText), null, { timeout: 20000 });
+    ok(true, "(0.2.444) today's page says the same when a kid starts a video");
+    await ap.goto("about:blank");
+    await ap.goto(BASE + "/next/#/item/video:vvvvvvvvvv1");
+    await ap.getByRole("button", { name: /^(Play|Resume)/ }).first().click({ timeout: 20000 });
+    const cover = '[data-ui="dialog"][data-name="kids-bedtime"]';
+    await ap.waitForSelector(`${cover} [data-ui="kids-cover"][data-why="screen-time"] [data-more]`, { timeout: 15000 });
+    ok(/That's today's screen time used up \(30 min\)/.test(await ap.locator(cover).innerText()) && await ap.$$eval(`${cover} [data-more]`, (b) => b.length) === 3,
+      "(0.2.444) the new look on a kids profile: screen time used up, nothing new starts; ask for more minutes, or the grown-up's PIN");
+    for (const k of ["2", "4", "6", "8", "ok"]) await ap.click(`[data-ui="pin-pad"][data-name="kids-bedtime"] [data-k="${k}"]`);
+    await ap.waitForFunction((sel) => !document.querySelector(sel), cover, { timeout: 15000 });
+    ok(await ap.evaluate(() => fetch("/api/kids/status").then((r) => r.json()).then((d) => d.allowance.now === false && d.allowance.until > Date.now() / 1000 + 1500))
+      && await ap.evaluate(() => fetch("/api/tv/play/vvvvvvvvvv1").then((r) => r.status)) === 200,
+      "(0.2.444) its grown-up's PIN on the cover: 30 more minutes, and the video starts");
+    // as found: back to the grown-up, the kids profile and the PIN gone
+    ok(await post("/api/kids/leave", { pin: "2468" }) === 200, "(0.2.444) and back to the grown-up with their PIN");
+    await ap.evaluate(async (id) => {
+      await fetch(`/api/kids/${id}`, { method: "DELETE" });
+      await fetch("/api/lock/pin/remove", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ current: "2468" }) });
+    }, kidId);
+    ok(await ap.evaluate(() => fetch("/api/kids").then((r) => r.json()).then((d) => !d.kids.length && !d.pin)), "(0.2.444) left as found: no kids profile, no PIN");
+    await ac.close();
+  }
+
   {   // --- Who's watching? on a TV box (server/devices.py): the profiles signed in on it, and a TV locked to a kids profile
     const wc = await browser.newContext({ viewport: { width: 960, height: 540 }, userAgent: "Mozilla/5.0 (Linux; Android 12) EncoreTVAndroid/1.0.999" });
     await wc.addInitScript(FAKE);
@@ -10848,6 +11096,95 @@ try {
     ok(moved, "(0.2.433) the new look: an anime's own page moves on to its show once Encore knows its Kitsu id (" + await np.evaluate(() => location.hash) + ")");
     ok(!errs.length, "(0.2.433) the new look's anime pages: no page errors " + JSON.stringify(errs.slice(0, 3)));
     await np.close();
+  }
+  // (0.2.441, the audit's i2) Two ideas neither look had, in the new look: an anime's Characters (picture, name, who
+  // voices it) and Staff (name and job) from AniList through the server (the fake AniList's 1001 has them, the others none),
+  // and "Where to watch" on every movie's and show's page: links in a new tab, names only on a TV, no line when
+  // nothing is known
+  {
+    // (its own browser context: in the full order the anime block before has asked for these pictures, which the
+    // fakes don't serve, and the browser then answers them itself without asking again)
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 }, storageState: await page.context().storageState() });
+    const np = await ctx.newPage();
+    const errs = [];
+    np.on("pageerror", (e) => errs.push(e.message));
+    const open = async (p, hash) => { await p.goto("about:blank"); await p.goto(BASE + "/next/#" + hash); };
+    const answered = (rx) => ctx.waitForEvent("response", { predicate: (r) => rx.test(new URL(r.url()).pathname), timeout: 30000 }).then((r) => r.status(), () => 0);
+    const cards = (row) => np.$$eval(`[data-row="${row}"] [data-ui=anime-person]`, (c) => c.map((x) =>
+      `${x.querySelector("[data-ui=anime-person-name]").textContent}|${x.querySelector("[data-ui=anime-person-detail]")?.textContent ?? ""}|${x.querySelector("img") ? "pic" : x.querySelector("span")?.textContent ?? ""}`));
+    // (the fakes serve no pictures: a one-pixel one for the people's, so a card with a picture keeps it)
+    const dot = '<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"><rect width="4" height="4" fill="#888"/></svg>';
+    const PICS = /\/api\/img\?.*alp\d+\.jpg/;   // (on the context: the page's service worker asks for them)
+    await ctx.route(PICS, (r) => r.fulfill({ body: dot, contentType: "image/svg+xml" }).catch(() => {}));
+    await np.goto(BASE + "/next/#/");
+    const before = await np.evaluate(() => fetch("/api/me").then((r) => r.json()).then((d) => d.settings?.tv_services || []));
+    await np.evaluate(() => fetch("/api/me/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tv_services: [430] }) }));
+    await open(np, "/item/series:kitsu:1");
+    await np.waitForSelector('[data-row="anime-characters"] [data-ui=anime-person]', { timeout: 30000 }).catch(() => {});
+    const chars = await cards("anime-characters");
+    ok(chars.length === 11 && chars[0] === "Hero Test|Voice One|pic" && chars[1] === "Rival Test||pic" && chars[2] === "Friend Test|Voice Three|FT",
+      "(0.2.441) the new look: an anime's Characters, each with its picture, its name and who voices it (initials without a picture) " + JSON.stringify(chars.slice(0, 4)) + " " + chars.length);
+    const staff = await cards("anime-staff");
+    ok(staff.length >= 3 && staff.length <= 8 && staff[0] === "Director Test|Director, Series Composition|pic" && staff[1] === "Creator Test|Original Creator|pic" && staff[2] === "Composer Test|Music|CT",
+      "(0.2.441) the new look: an anime's Staff, the main ones with their jobs " + JSON.stringify(staff.slice(0, 4)) + " " + staff.length);
+    await ctx.unroute(PICS);
+    const titles = await np.$$eval('[data-row="anime-characters"] [data-ui=media-row-title], [data-row="anime-staff"] [data-ui=media-row-title]', (h) => h.map((x) => x.textContent.trim()));
+    ok(titles.join("|") === "Characters|Staff", "(0.2.441) the new look: the rows are named Characters and Staff " + JSON.stringify(titles));
+    // where to watch, an anime: AniList's own pages for it, yours (HIDIVE) first
+    await np.waitForSelector("[data-ui=where-to-watch] [data-name=where-link]", { timeout: 30000 }).catch(() => {});
+    const links = () => np.$$eval("[data-ui=where-to-watch] [data-name=where-link]", (a) => a.map((x) => `${x.textContent.trim()}|${x.href}|${x.target}|${x.dataset.mine ?? ""}`));
+    let got = await links();
+    ok(got.length === 2 && got[0] === "HIDIVE|https://www.hidive.com/tv/test-anime|_blank|true" && got[1] === "Crunchyroll|https://www.crunchyroll.com/series/test-anime|_blank|",
+      "(0.2.441) the new look: Where to watch on an anime's page, AniList's pages for it, yours first " + JSON.stringify(got));
+    ok((await np.textContent("[data-ui=where-to-watch]")).startsWith("Where to watch"), "(0.2.441) the new look: the line says Where to watch");
+    // an anime AniList lists nobody for: no rows
+    let done = answered(/^\/api\/tv\/anime\/1100\/people$/);
+    await open(np, "/item/series:kitsu:100");
+    const st = await done;
+    await np.waitForSelector("[data-ui=item-title]", { timeout: 30000 }).catch(() => {});
+    await sleep(500);
+    ok(st === 200 && !(await np.$('[data-row="anime-characters"]')) && !(await np.$('[data-row="anime-staff"]')),
+      "(0.2.441) the new look: an anime AniList has no characters or staff for shows neither row (" + st + ")");
+    // a movie: the services TMDB says have it, on its page without opening Versions; each opens outside in a new tab
+    await ctx.route(/^https:\/\/(www\.)?(netflix|hidive|themoviedb)\.[a-z]+\//, (r) => r.fulfill({ body: "<p>outside</p>", contentType: "text/html" }).catch(() => {}));
+    await open(np, "/item/movie:tt0000001");
+    await np.waitForSelector("[data-ui=where-to-watch] [data-name=where-link]", { timeout: 30000 }).catch(() => {});
+    got = await links();
+    const names = got.map((x) => x.split("|")[0]);
+    ok(names[0] === "HIDIVE" && got[0].endsWith("|_blank|true") && names[1] === "Netflix" && names.length === 3 && got.every((x) => /\|https:\/\/[^|]+\|_blank\|/.test(x)),
+      "(0.2.441) the new look: Where to watch on a movie's page, yours first, each a link for a new tab " + JSON.stringify(got));
+    ok(!(await np.$("[data-ui=where-else]")), "(0.2.441) the new look: on the page itself, not only when nothing is found");
+    const [pop] = await Promise.all([ctx.waitForEvent("page", { timeout: 10000 }).catch(() => null),
+      np.click('[data-ui=where-to-watch] [data-name=where-link]:has-text("Netflix")')]);
+    ok(pop && /netflix\.com\//.test(pop.url()) && /item\/movie/.test(decodeURIComponent(await np.evaluate(() => location.hash))),
+      `(0.2.441) the new look: a service opens in a new tab, Encore's page stays (${pop?.url()})`);
+    await pop?.close();
+    await ctx.unroute(/^https:\/\/(www\.)?(netflix|hidive|themoviedb)\.[a-z]+\//);
+    // a show no service is known for: no line
+    done = answered(/^\/api\/tv\/addon\/where\/series\/tt0000002$/);
+    await open(np, "/item/series:tt0000002");
+    const ws = await done;
+    await np.waitForSelector("[data-ui=item-title]", { timeout: 30000 }).catch(() => {});
+    await sleep(500);
+    ok(ws === 200 && !(await np.$("[data-ui=where-to-watch]")) && !(await np.$('[data-row="anime-characters"]')),
+      "(0.2.441) the new look: a show no service is known for has no Where to watch line (and no Characters: not an anime) (" + ws + ")");
+    await np.evaluate((b) => fetch("/api/me/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tv_services: b }) }), before);
+    ok(!errs.length, "(0.2.441) the new look's Characters, Staff and Where to watch: no page errors " + JSON.stringify(errs.slice(0, 3)));
+    await np.close();
+    // on a TV: the services' names only, nothing to open
+    const tctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, storageState: await ctx.storageState() });
+    await tctx.addInitScript(FAKE);
+    await tctx.addInitScript(() => { window.EncoreTVAndroid.isTV = () => true; localStorage.setItem("encore.newLook", "1"); });
+    const tp = await tctx.newPage();
+    await tp.goto(BASE + "/next/#/item/movie:tt0000001");
+    await tp.waitForSelector("[data-ui=where-to-watch] [data-name=where-name]", { timeout: 30000 }).catch(() => {});
+    const tv = await tp.evaluate(() => ({ tv: document.documentElement.hasAttribute("data-tv"),
+      names: [...document.querySelectorAll("[data-ui=where-to-watch] [data-name=where-name]")].map((x) => x.textContent.trim()),
+      links: document.querySelectorAll("[data-ui=where-to-watch] a, [data-ui=where-to-watch] button, [data-ui=where-to-watch] [tabindex]").length }));
+    ok(tv.tv && tv.names.includes("Netflix") && tv.names.includes("HIDIVE") && tv.links === 0,
+      "(0.2.441) the new look on a TV: Where to watch is the services' names only, nothing to open " + JSON.stringify(tv));
+    await tctx.close();
+    await ctx.close();
   }
   // Edit Home's second list, your addon's rows (0.2.286, the owner's c1): Up, Down, Shown / Hidden, saved as tv_rows;
   // Home follows it, and Back to the usual rows clears it
