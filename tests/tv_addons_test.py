@@ -1383,6 +1383,17 @@ def main():
         check("yes: 30 more minutes, and it plays", tvbox.req("/api/tv/play/vvvvvvvvvv1")[0] == 200 and not tvbox.j("/api/kids/status")["bedtime"]["now"]
               and tvbox.j("/api/kids/status")["asks"][0]["status"] == "yes")
         a.j(f"/api/kids/{kid['id']}", method="POST", body={"bed_school": None, "bed_weekend": None})
+        # (0.2.444) a day's screen time: its adult's to set, in minutes; the rule itself is tests/test_kids_allowance.py's
+        set_ = a.j(f"/api/kids/{kid['id']}", method="POST", body={"allowance": 90})["kid"]
+        check("a day's screen time: its adult sets it, and sees what's used today",
+              set_["allowance"] == 90 and set_["screen_time"]["minutes"] == 90 and set_["screen_time"]["used"] >= 1 and not set_["screen_time"]["now"]
+              and tvbox.j("/api/kids/status")["allowance"]["minutes"] == 90)
+        check("a day's screen time is minutes", a.req(f"/api/kids/{kid['id']}", "POST", {"allowance": "lots"})[0] == 400)
+        check("the kid can't change or lift it, nor another adult",
+              tvbox.req(f"/api/kids/{kid['id']}", "POST", {"allowance": None})[0] == 403 and b.req(f"/api/kids/{kid['id']}", "POST", {"allowance": None})[0] == 404
+              and a.j("/api/kids")["kids"][0]["allowance"] == 90)
+        a.j(f"/api/kids/{kid['id']}", method="POST", body={"allowance": None})
+        check("none: no limit", a.j("/api/kids")["kids"][0]["screen_time"] == {"minutes": None, "used": 0, "now": False, "until": a.j("/api/kids")["kids"][0]["screen_time"]["until"]})
         want = {"kind": "watch", "title": {"kind": "movie", "id": "tmdb:102", "name": "Recommended Film"}}
         check("ask to watch, with a wrong PIN: no", tvbox.req("/api/kids/ask", "POST", {**want, "pin": "1111"})[0] == 403
               and tvbox.req("/api/tv/addon/meta/movie/tmdb:102")[0] == 403)

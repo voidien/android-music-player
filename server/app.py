@@ -61,7 +61,7 @@ import settings  # noqa: E402
 import tmdb  # noqa: E402
 import trakt  # noqa: E402
 
-APP_VERSION = "0.2.439"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
+APP_VERSION = "0.2.444"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
 
 # ---------------------------------------------------------------- config
 DATA_DIR = os.path.abspath(os.environ.get("DATA_DIR", "./data"))
@@ -1508,6 +1508,7 @@ class Handler(tv.TVRoutes, pinlock.PinRoutes, kids.KidsRoutes, devices.DeviceRou
                 if not self.user:
                     raise HTTPError(401, "sign in first")
                 self.uid = self.user["id"]
+                devices.note_session(self)   # (a session from before 0.2.442: which device it's on, for Signed-in devices)
                 pinlock.gate(self, path, method)   # (a profile with a PIN: a locked session reaches only unlocking)
                 kids.gate(self, path, method)   # (a kids profile: only what a kid needs, and only titles under its level)
                 if path.startswith("/api/tv/"):
@@ -1687,7 +1688,7 @@ class Handler(tv.TVRoutes, pinlock.PinRoutes, kids.KidsRoutes, devices.DeviceRou
     def _start_session(self, uid, status_obj):
         token = store.new_session(uid, self.headers.get("User-Agent", ""))
         # (Encore TV: this device, and the profile on its Who's watching?)
-        self.send_json(status_obj, extra={"Set-Cookie": [self.session_cookie(token, store.SESSION_DAYS * 86400), *devices.signed_in(self, uid)]})
+        self.send_json(status_obj, extra={"Set-Cookie": [self.session_cookie(token, store.SESSION_DAYS * 86400), *devices.signed_in(self, uid, token)]})
 
     def api_auth_setup(self, qs):
         if LOGINS.is_locked(self.client_ip()):
@@ -2050,6 +2051,29 @@ class Handler(tv.TVRoutes, pinlock.PinRoutes, kids.KidsRoutes, devices.DeviceRou
         store.set_password(self.uid, check_new_password(body.get("new")))
         d = devices.current(self) if self.site == "tv" else None
         store.end_user_sessions(self.uid, keep_token=self.token(), keep_device=d and d["id"])
+        self.send_json({"ok": True})
+
+    def api_me_sessions(self, qs):
+        """Account → Signed-in devices (0.2.442, the audit's i2): this profile's own sessions, this one first. Each is
+        {"id": an opaque one (never its token), "device": a short name, "signed_in", "last_seen": written about hourly,
+        "current"}. A kids profile has no such list (kids.gate refuses it first; said here too)."""
+        if store.kid_parent(self.uid):
+            raise PermissionError("Not in the kids profile")
+        rows = store.user_sessions(self.uid, self.token())
+        rows.sort(key=lambda r: not r["current"])
+        self.send_json({"sessions": [{"id": r["id"], "device": r["device"] or tv.device_of(r["agent"]), "signed_in": int(r["created"]),
+                                      "last_seen": int(r["last_seen"]), "current": r["current"]} for r in rows]})
+
+    def api_me_session_end(self, qs, sid):
+        """Sign out that device: one of this profile's OWN sessions, by the id the list gave (an admin gets nothing
+        more here). Not this one: that's Sign out."""
+        if store.kid_parent(self.uid):
+            raise PermissionError("Not in the kids profile")
+        if any(r["current"] and r["id"] == sid for r in store.user_sessions(self.uid, self.token())):
+            raise ValueError("this is the device you're on: use Sign out")
+        if not store.end_user_session(self.uid, sid, keep_token=self.token()):
+            raise LookupError("that device is already signed out")
+        log(f"{self.user['username']} signed out one of their other devices")
         self.send_json({"ok": True})
 
     def api_youtube_connect(self, qs):
@@ -2976,6 +3000,8 @@ ROUTES = [(m, re.compile(p), fn, admin) for m, p, fn, admin in [
     ("POST", r"^/api/admin/speed/clear$", Handler.api_admin_speed_clear, True),
     ("POST", r"^/api/me/settings$", Handler.api_me_settings, False),
     ("POST", r"^/api/me/password$", Handler.api_me_password, False),
+    ("GET", r"^/api/me/sessions$", Handler.api_me_sessions, False),
+    ("DELETE", r"^/api/me/sessions/([0-9a-f]{16})$", Handler.api_me_session_end, False),
     ("POST", r"^/api/me/youtube$", Handler.api_youtube_connect, False),
     ("DELETE", r"^/api/me/youtube$", Handler.api_youtube_disconnect, False),
     ("GET", r"^/api/home$", Handler.api_home, False),

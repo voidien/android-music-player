@@ -87,9 +87,25 @@ def ensure(h, uid=None, name=None):
     return d, out
 
 
-def signed_in(h, uid):
-    """A new sign-in on Encore TV's site: the Set-Cookie headers that go with it (this device, and the profile on it)."""
-    return ensure(h, uid)[1]
+def signed_in(h, uid, token=None):
+    """A new sign-in on Encore TV's site: the Set-Cookie headers that go with it (this device, and the profile on it).
+    token: the new session's, to keep which device it's on (Account → Signed-in devices)."""
+    d, out = ensure(h, uid)
+    if d and token:
+        app.store.session_device_set(token, d["id"])
+    return out
+
+
+def note_session(h):
+    """A signed-in request on Encore TV's site whose session has no device kept yet (one from before 0.2.442): keep
+    this device's, once. Never the request's trouble."""
+    try:
+        if h.site == "tv" and h.user["s_device"] is None and _cookie_value(h):
+            d = current(h)
+            if d:
+                app.store.session_device_set(h.token(), d["id"])
+    except Exception as e:
+        app.log("a session's device:", str(e)[:120])
 
 
 def signed_out(h, uid, keep=False):
@@ -178,11 +194,14 @@ class DeviceRoutes:
     def device_me(self):
         return app.store.session_user(self.token())
 
-    def switch_to(self, uid, extra=()):
-        """End this session here, start uid's: the response's Set-Cookie headers."""
+    def switch_to(self, uid, extra=(), d=None):
+        """End this session here, start uid's: the response's Set-Cookie headers. d: this device (the new session is
+        on it: Account → Signed-in devices)."""
         if self.token():
             app.store.end_session(self.token())
         token = app.store.new_session(uid, self.headers.get("User-Agent", ""))
+        if d:
+            app.store.session_device_set(token, d["id"])
         return [self.session_cookie(token, app.store.SESSION_DAYS * 86400), *extra]
 
     def api_tv_profiles(self, qs):
@@ -207,7 +226,7 @@ class DeviceRoutes:
         if lock and (not me or me["id"] != lock["id"]):
             app.log(f"a TV went back into {lock['name']}'s profile (locked to it)")
             return self.send_json({"switched": True, "profiles": len(profiles(d, None)), "locked": {"id": lock["id"], "name": lock["name"]}},
-                                  extra={"Set-Cookie": self.switch_to(lock["id"], extra)})
+                                  extra={"Set-Cookie": self.switch_to(lock["id"], extra, d)})
         self.send_json({"switched": False, "profiles": len(profiles(d, me)), "locked": {"id": lock["id"], "name": lock["name"]} if lock else None},
                        extra={"Set-Cookie": extra} if extra else None)
 
@@ -234,7 +253,7 @@ class DeviceRoutes:
         if not app.store.kid_parent(target):
             app.store.device_user_add(d["id"], target)
         app.log(f"a TV switched to {row['username']} (Who's watching?)")
-        self.send_json({"ok": True}, extra={"Set-Cookie": self.switch_to(target)})
+        self.send_json({"ok": True}, extra={"Set-Cookie": self.switch_to(target, d=d)})
 
 
 ROUTES = [

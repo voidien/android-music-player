@@ -1,5 +1,30 @@
 [
  {
+  "version": "0.2.444",
+  "date": "2026-12-18",
+  "title": "In the new look, a day's screen time for kids, change your password and sign devices out, where to watch on every title, an anime's characters and staff, what's on nearby when you change channel, and sleep at the end of a chapter",
+  "notes": [
+   "In a browser's player, Sleep timer has At the end of this chapter for videos that have chapters: the sound fades, the video pauses there and the screen goes black until you press something",
+   "An anime's page has a Characters row: each one's picture, name, and who voices it in Japanese",
+   "And a Staff row: the director and the other main people, each with their job",
+   "Both come from AniList, and neither shows when AniList has none for that anime",
+   "Every movie's and show's page has a small \"Where to watch\" line under the title: the streaming services that have it, yours first",
+   "On a phone or computer each service opens in a new tab; on a TV they are just the names",
+   "For an anime, the line is the pages AniList lists for it (Crunchyroll, HIDIVE and the like)",
+   "When no service is known, there is no line",
+   "Settings → Account has Password: Change password asks for your current one and the new one twice. As before, changing it signs your other devices out and this one stays signed in",
+   "Settings → Account has Signed-in devices: every device this profile is signed in on, in Encore TV and Encore's music app, with when it signed in and when it was last used. This device is first",
+   "Each other device has Sign out, which asks first. That device then needs your password again, and you're taken off its Who's watching?",
+   "Only your own devices are listed, for an admin too, and a kids profile has neither card",
+   "In a browser's player, CH+ or CH− shows a strip for a few seconds: the two channels before and after the one you landed on, each with what's on now and what's next. A tap on one plays it",
+   "Settings → Account → Kids profiles has Screen time a day, under the bedtimes: no limit, or 30 minutes to 4 hours",
+   "Under it: how much is used today, like \"Used today: 45 min of 1 h\"",
+   "When the day's time is used up, what's playing finishes and nothing new starts until tomorrow: videos, movies, episodes and Live TV",
+   "The kid sees \"That's today's screen time used up\", and can ask for 15, 30 or 60 more minutes, or you type your PIN there for 30 more",
+   "Only the kid's own grown-up can set or lift it"
+  ]
+ },
+ {
   "version": "0.2.439",
   "date": "2026-12-18",
   "title": "In the new look, a fuller player in a browser, Encore's themes, Text only, and for YouTube: Shuffle, Mark as watched, Hide Shorts and Pause history",
@@ -441,14 +466,6 @@
   "notes": [
    "Live TV: what each ad break did, in the server's log, to find the repeating seconds",
    "The new look on a TV: Today's page's name fits at a smaller Size"
-  ]
- },
- {
-  "version": "0.2.340",
-  "date": "2026-12-15",
-  "title": "The new look has For you for movies and shows",
-  "notes": [
-   "For you for movies and shows in the new look, with Refresh and why each was picked"
   ]
  }
 ]
