@@ -1,3 +1,3 @@
-commit 93408d705b
-branch encore-tv-ui-stack
+commit 8e8708be86
+branch encore-tv-ui-chain
 base v2.39.2
