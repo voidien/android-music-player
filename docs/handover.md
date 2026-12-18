@@ -693,6 +693,21 @@
   lifting (`pressOpened`; key clicks, detail 0, never): a test's touch hold played the video under the menu. Real
   Android may not send that click after a long press, but nothing stopped it. Check: tv_web_test "(0.2.410" (a right
   click, Watch later on and off, Save to playlist's dialog, a CDP touch hold with the menu on top).
+- **0.2.411 (the owner, 2026-12-17, the phone app's new look: "In a YouTube video I cannot go back to browse. Back
+  goes to the last video. I want to be able to go back to browse"):** fork `encore-tv-ui-411`. Next and Up next already
+  moved on in place (`playOn`, replace), but a tapped link (Related, your queue, a description's video link) went
+  through the router's own click handler (`router.tsx`, plain anchors) as a new entry, so Back walked through every
+  video. Now that handler asks `opensInPlace(href)` (new `lib/encore/watch-history.ts`): a `#/play/video:` link clicked
+  on a `#/play/video:` page, on a TV or in the app, replaces; as today's page's `replaceWatch`/`toWatch`. A browser
+  keeps the usual history (as today's). A description's timestamp on the player replaces too (`youtube-text.tsx`).
+  Mechanics: a document click listener of one's own never sees these clicks: the router's, added first, has already
+  called preventDefault. Check: tv_web_test "(0.2.411" (Home, a video, a Related tap, Back lands on Home).
+- **0.2.412 (the owner, 2026-12-17, with a picture of the phone app's watch page: "On this screen I'd like to be able
+  to click on the profile whose video I'm watching"):** fork `encore-tv-ui-412`. The channel's name under the title
+  (`app-watch-line`) is a link to its channel (`app-watch-channel`, `#/item/ytchannel:<id>`), as today's `.w-channel`;
+  the rest of the line (subscribers, views, age, likes) after it. New `useVideoChannel(item)` (youtube-related.tsx: the
+  watch answer's channel, else the lists' studio), `useVideoLine(item, { channel: false })`. No id known: the plain
+  line, as before. Check: tv_web_test "(0.2.412".
 - **The briefing (memory `briefing-2026-12-13-solo5`):** first one batch, n5 (the new look built in GitHub's Checks,
   the Omen runs only git) + n4 (TV-size side-by-side pictures) + release.sh's batched-line fix; s1 (SSH to iota, this
   stretch only, read-only: Live now's log); then the gaps between today's page and the new look, YouTube first, found
@@ -1498,6 +1513,8 @@
 - **0.2.409:** (built as 0.2.408) the new look's Settings → Encore TV app (in the Encore TV app): its version, a newer build with what's new, Update and Check for updates (the owner couldn't find app updates in the new look).
 - **0.2.409:** (built as 0.2.409) in the Encore TV app's new look, a YouTube video's card plays it, the player's Next works more than once, and comments sit under the description (phone) and open at once in the TV's panel (the owner: no comments, a click opening a page with Play, Next not working).
 - **0.2.410:** in the Encore TV app's new look, holding a video in Related opens its menu (Play on another device, Watch later, Save to playlist, Go to channel), and every YouTube video's menu has Watch later and Save to playlist (the owner: hold a related video for its menu).
+- **0.2.412:** (built as 0.2.411) in the Encore TV app's new look and on a TV, a video opened from another video takes its place, so Back goes back to browsing (the owner: Back went to the last video, not back to browse).
+- **0.2.412:** (built as 0.2.412) in the Encore TV app's new look, the channel's name under a YouTube video's title opens its channel (the owner: tap the channel whose video you're watching).
 - **Where it stands (20:05, the end of the stretch):** released 0.2.161 – 0.2.174 (apps 1.0.187 – 1.0.189), each after a
   full local cycle (0.2.174: pytest 174, every suite, 711 page checks). Held: Xtream movies and series (main checkout,
   `roadie/still-watching-and-more`, until the owner has tried the new guide). Not tried on the box: the remote's arrows

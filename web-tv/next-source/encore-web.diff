@@ -9570,10 +9570,10 @@ index 000000000..cf9aa4780
 +}
 diff --git a/packages/web/src/app/item/_components/youtube-related.tsx b/packages/web/src/app/item/_components/youtube-related.tsx
 new file mode 100644
-index 000000000..9b05b9467
+index 000000000..02f071cdf
 --- /dev/null
 +++ b/packages/web/src/app/item/_components/youtube-related.tsx
-@@ -0,0 +1,163 @@
+@@ -0,0 +1,186 @@
 +import { t } from '@lingui/core/macro';
 +import { useQuery } from '@tanstack/react-query';
 +import type { BaseItemDto } from '@/lib/jellyfin/types';
@@ -9621,9 +9621,32 @@ index 000000000..9b05b9467
 +  return said ? said.slice(0, 5000) : undefined;
 +}
 +
++/** A YouTube video's channel: its name, and its id when it's known (from the watch page answer, else the lists'). */
++export function useVideoChannel(item: BaseItemDto): {
++  name?: string;
++  id?: string;
++} {
++  const vid = vidOf(item);
++  const about = useQuery({
++    queryKey: ['encore-yt-about', vid],
++    queryFn: () => watchAnswer(vid!),
++    enabled: !!vid,
++    staleTime: 600_000,
++  });
++  const studio = item.Studios?.[0];
++  const id = about.data?.channel?.id ?? studio?.Id?.replace(/^ytchannel:/, '');
++  return {
++    name: about.data?.channel?.name ?? studio?.Name ?? undefined,
++    id: id && /^UC[\w-]{22}$/.test(id) ? id : undefined,
++  };
++}
++
 +/** Under a YouTube video's name, as today's watch page: its channel and its subscribers, views, when it came out and
-+ * its likes. */
-+export function useVideoLine(item: BaseItemDto): string {
++ * its likes. `channel: false` leaves the channel out (the watch page draws it as a link of its own). */
++export function useVideoLine(
++  item: BaseItemDto,
++  { channel = true }: { channel?: boolean } = {}
++): string {
 +  const vid = vidOf(item);
 +  const about = useQuery({
 +    queryKey: ['encore-yt-about', vid],
@@ -9638,7 +9661,7 @@ index 000000000..9b05b9467
 +      ? Date.parse(item.PremiereDate)
 +      : 0;
 +  return [
-+    d?.channel?.name ?? item.Studios?.[0]?.Name,
++    channel ? (d?.channel?.name ?? item.Studios?.[0]?.Name) : null,
 +    d?.subscribers != null ? subscribersText(d.subscribers) : null,
 +    d?.views ? viewsText(d.views) : null,
 +    published ? videoAge(published) : null,
@@ -10045,10 +10068,10 @@ index 000000000..e81736f47
 +}
 diff --git a/packages/web/src/app/item/_components/youtube-text.tsx b/packages/web/src/app/item/_components/youtube-text.tsx
 new file mode 100644
-index 000000000..93bb7d0df
+index 000000000..1aed9cff1
 --- /dev/null
 +++ b/packages/web/src/app/item/_components/youtube-text.tsx
-@@ -0,0 +1,87 @@
+@@ -0,0 +1,90 @@
 +import React from 'react';
 +import { t } from '@lingui/core/macro';
 +import { navigate, to } from '@/lib/paths';
@@ -10125,7 +10148,10 @@ index 000000000..93bb7d0df
 +          className="rounded text-brand-300 underline-offset-2 hover:underline focus-visible:underline"
 +          onClick={(e) => {
 +            e.stopPropagation();
-+            navigate(to.play(videoId, '', secs * 1000));
++            // (0.2.411: on the player, the same video from a time takes its place: Back still browses)
++            navigate(to.play(videoId, '', secs * 1000), {
++              replace: location.hash.startsWith('#/play/'),
++            });
 +          }}
 +        >
 +          {time}
@@ -20150,10 +20176,10 @@ index 000000000..e7cf70623
 +}
 diff --git a/packages/web/src/features/player/app-watch-page.tsx b/packages/web/src/features/player/app-watch-page.tsx
 new file mode 100644
-index 000000000..d0fa5c3a2
+index 000000000..8da73d0de
 --- /dev/null
 +++ b/packages/web/src/features/player/app-watch-page.tsx
-@@ -0,0 +1,147 @@
+@@ -0,0 +1,165 @@
 +/*
 + * Encore TV: what plays in the Encore TV app on a phone or a tablet (0.2.287, the owner's note on 0.2.284: "two play
 + * buttons and two bars, no comments or description"). The app draws the video and its own controls above the page (or
@@ -20172,6 +20198,7 @@ index 000000000..d0fa5c3a2
 +import { appBackTo, appCorner, appPlayerOn } from '@/lib/encore/app-engine';
 +import { encoreKid } from '@/lib/encore/map';
 +import { currentHost } from '@/lib/hosts';
++import { href, to } from '@/lib/paths';
 +import { YoutubeComments } from '@/app/item/_components/youtube-comments';
 +import { YoutubeSave } from '@/app/item/_components/youtube-save';
 +import { YoutubeDownload } from '@/app/item/_components/youtube-download';
@@ -20183,6 +20210,7 @@ index 000000000..d0fa5c3a2
 +import {
 +  YoutubeRelated,
 +  useVideoDescription,
++  useVideoChannel,
 +  useVideoLine,
 +} from '@/app/item/_components/youtube-related';
 +import { YoutubeText } from '@/app/item/_components/youtube-text';
@@ -20211,6 +20239,9 @@ index 000000000..d0fa5c3a2
 +  const video = !!item.Id?.startsWith('video:');
 +  const overview = useVideoDescription(item);
 +  const videoLine = useVideoLine(item);
++  // (0.2.412, the owner: "click on the profile whose video I'm watching": its channel's name opens its page, as today's)
++  const channel = useVideoChannel(item);
++  const afterChannel = useVideoLine(item, { channel: false });
 +  const season = item.ParentIndexNumber;
 +  const episode = item.IndexNumber;
 +  // (a YouTube video: its channel, views and when it came out, as today's watch page)
@@ -20247,7 +20278,20 @@ index 000000000..d0fa5c3a2
 +            </h1>
 +            {line && (
 +              <p data-ui="app-watch-line" className="text-sm text-[--muted]">
-+                {line}
++                {video && channel.id && channel.name ? (
++                  <>
++                    <a
++                      data-name="app-watch-channel"
++                      href={href(to.item(`ytchannel:${channel.id}`))}
++                      className="font-semibold text-[--foreground] hover:underline focus-visible:underline"
++                    >
++                      {channel.name}
++                    </a>
++                    {afterChannel && ` · ${afterChannel}`}
++                  </>
++                ) : (
++                  line
++                )}
 +              </p>
 +            )}
 +          </div>
@@ -35510,6 +35554,34 @@ index 000000000..c514365f1
 +  };
 +  startTextLock();
 +}
+diff --git a/packages/web/src/lib/encore/watch-history.ts b/packages/web/src/lib/encore/watch-history.ts
+new file mode 100644
+index 000000000..885f2ff29
+--- /dev/null
++++ b/packages/web/src/lib/encore/watch-history.ts
+@@ -0,0 +1,22 @@
++/*
++ * Encore TV: on a TV and in the Encore TV app, a YouTube video opened from another video (Related, your queue, a link
++ * in its description) takes that video's place in the history, so Back goes to where you were browsing, not back
++ * through every video watched; as today's page (`replaceWatch`, `toWatch` in web-tv/app.js). A browser keeps the usual
++ * history: Back, the video before. Next and Up next already move on in place (`playOn` in lib/playback/session.ts).
++ * Asked by the router's own link clicks (router.tsx). (0.2.411, the owner on the phone app: "In a YouTube video I
++ * cannot go back to browse. Back goes to the last video.")
++ */
++import { currentHost } from '@/lib/hosts';
++
++const VIDEO = '#/play/video:';
++
++const inApp = () =>
++  typeof (window as { EncoreTVAndroid?: unknown }).EncoreTVAndroid !==
++  'undefined';
++
++/** Whether a link to `href` (`#/…`), clicked here, takes the page's place in the history. */
++export const opensInPlace = (href: string): boolean =>
++  __ENCORE__ &&
++  href.startsWith(VIDEO) &&
++  location.hash.startsWith(VIDEO) &&
++  (currentHost().tv || inApp());
 diff --git a/packages/web/src/lib/encore/your-list.ts b/packages/web/src/lib/encore/your-list.ts
 new file mode 100644
 index 000000000..ccc4a8e33
@@ -47211,7 +47283,7 @@ index 99f411f12..998072c89 100644
 +msgid "Zilean (optional)"
 +msgstr "Zilean (optional)"
 diff --git a/packages/web/src/router.tsx b/packages/web/src/router.tsx
-index af1de80da..87204d5ca 100644
+index af1de80da..dcdc2b7b9 100644
 --- a/packages/web/src/router.tsx
 +++ b/packages/web/src/router.tsx
 @@ -11,7 +11,7 @@ import {
@@ -47223,7 +47295,7 @@ index af1de80da..87204d5ca 100644
  import { lastCatalog } from './lib/settings';
  import { openStartPage } from './lib/start-page';
  import { HomePage } from './app/home/page';
-@@ -23,10 +23,23 @@ import { SearchPage } from './app/search/page';
+@@ -23,13 +23,27 @@ import { SearchPage } from './app/search/page';
  import { ItemPage } from './app/item/page';
  import { PersonPage } from './app/person/page';
  import { HistoryPage } from './app/history/page';
@@ -47247,7 +47319,11 @@ index af1de80da..87204d5ca 100644
  import { Button } from '@aiostreams/ui/button';
  import { LuffyError } from '@aiostreams/ui/shared/luffy-error';
  import { SettingsPage } from './app/settings/page';
-@@ -58,6 +71,102 @@ const historyRoute = createRoute({
++import { opensInPlace } from './lib/encore/watch-history';
+ 
+ declare module '@tanstack/react-router' {
+   interface StaticDataRouteOption {
+@@ -58,6 +72,102 @@ const historyRoute = createRoute({
    staticData: { page: () => <HistoryPage /> },
  });
  
@@ -47350,7 +47426,7 @@ index af1de80da..87204d5ca 100644
  const downloadsRoute = createRoute({
    getParentRoute: () => shellRoute,
    path: '/downloads',
-@@ -119,9 +228,16 @@ const searchRoute = createRoute({
+@@ -119,9 +229,16 @@ const searchRoute = createRoute({
    path: '/search',
    validateSearch: (search: Record<string, unknown>) => ({
      q: search.q == null ? '' : String(search.q),
@@ -47368,7 +47444,7 @@ index af1de80da..87204d5ca 100644
    },
  });
  
-@@ -167,6 +283,18 @@ function LibraryRedirect({ viewId }: { viewId: string }): null {
+@@ -167,6 +284,18 @@ function LibraryRedirect({ viewId }: { viewId: string }): null {
    return null;
  }
  
@@ -47387,7 +47463,7 @@ index af1de80da..87204d5ca 100644
  const itemRoute = createRoute({
    getParentRoute: () => shellRoute,
    path: '/item/$itemId',
-@@ -262,7 +390,21 @@ const routeTree = rootRoute.addChildren([
+@@ -262,7 +391,21 @@ const routeTree = rootRoute.addChildren([
    shellRoute.addChildren([
      homeRoute,
      historyRoute,
@@ -47409,7 +47485,7 @@ index af1de80da..87204d5ca 100644
      favouritesRoute,
      liveRoute,
      calendarRoute,
-@@ -271,6 +413,7 @@ const routeTree = rootRoute.addChildren([
+@@ -271,6 +414,7 @@ const routeTree = rootRoute.addChildren([
      discoverIndexRoute,
      discoverRoute,
      libraryRoute,
@@ -47417,6 +47493,15 @@ index af1de80da..87204d5ca 100644
      itemRoute,
      personRoute,
      playRoute,
+@@ -357,5 +501,7 @@ document.addEventListener('click', (e) => {
+   const anchor = (e.target as Element | null)?.closest?.('a[href^="#/"]');
+   if (!anchor || anchor.getAttribute('target')) return;
+   e.preventDefault();
+-  navigate(anchor.getAttribute('href')!.slice(1));
++  const to = anchor.getAttribute('href')!;
++  // (Encore TV: a video from a video, on a TV or in the app, takes its place: Back browses. lib/encore/watch-history)
++  navigate(to.slice(1), { replace: opensInPlace(to) });
+ });
 diff --git a/packages/web/src/styles.css b/packages/web/src/styles.css
 index 44d50a362..851b2d2e2 100644
 --- a/packages/web/src/styles.css

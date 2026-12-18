@@ -1,5 +1,15 @@
 [
  {
+  "version": "0.2.412",
+  "date": "2026-12-17",
+  "title": "In the TV app, Back from a YouTube video goes back to browsing, and the channel's name under a video opens its channel",
+  "notes": [
+   "In the Encore TV app's new look (and on a TV), a video opened from another video (Related, your queue, a link in the description) takes its place, so Back goes back to where you were browsing, as today's page does",
+   "A time in a video's description jumps there without adding a step to Back",
+   "The channel's name under a YouTube video's title opens its channel, as today's watch page"
+  ]
+ },
+ {
   "version": "0.2.410",
   "date": "2026-12-17",
   "title": "Hold a YouTube video in Related for its menu, and every video's menu has Watch later and Save to playlist",
@@ -371,16 +381,6 @@
    "The new look's Profiles & server: Live TV and Encore's other addons added from their own forms, with their channels, guide coverage, Read again, Kids' groups and Undo",
    "Today's page in every one of the new look's menus",
    "Open the new look first in a browser (today's Account → App & updates)"
-  ]
- },
- {
-  "version": "0.2.333",
-  "date": "2026-12-15",
-  "title": "The new look has Your stats, and its Settings has your skipping, anime, SponsorBlock, PIN lock and Movies & shows settings",
-  "notes": [
-   "The new look's Settings: Skipping in shows, Anime and SponsorBlock (Playback), the PIN lock (Account), and Movies & shows",
-   "The new look skips by itself what you set to Skip automatically",
-   "Your stats in the new look, and Everyone's for an admin"
   ]
  }
 ]
