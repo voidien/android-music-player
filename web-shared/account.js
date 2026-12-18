@@ -110,18 +110,6 @@ window.AccountKit = (cfg) => {
       api("/api/updates/seen", { method: "POST", body: { version: v } }).catch(() => {});
       notesMenu("What's new on your server", `Encore ${was} → ${v} · again any time: Account → App & updates`, serverNews(was).slice(0, 3));
     }
-    // the new look on this device, in the app (the new look's lib/encore/new-look.ts reads the same keys)
-    const NEW_LOOK = "encore.newLook", APP_PLAYER = "encore.next.appPlayer";
-    function newLookOn() { try { return localStorage.getItem(NEW_LOOK) === "1"; } catch { return false; } }
-    function newLookSet(on) {
-      try {
-        // (a browser, 0.2.334: no app player to hand to, so only the switch)
-        for (const k of B() ? [NEW_LOOK, APP_PLAYER] : [NEW_LOOK]) if (on) localStorage.setItem(k, "1"); else localStorage.removeItem(k);
-        if (!on) localStorage.removeItem(APP_PLAYER);
-        else sessionStorage.removeItem("encore.today");   // (the new look's menu's Today's page kept this tab here: no longer)
-        localStorage.removeItem("encore.newLook.tries");   // (web-tv/app.js NewLook counts the starts that didn't open it)
-      } catch { /* none here */ }
-    }
     function panel() {
       const native = !!B(), list = news(), shown = list.slice(0, 25);
       const appRow = native
@@ -138,15 +126,11 @@ window.AccountKit = (cfg) => {
         ${info?.changes?.length ? `<div class="sb-row"><span><b>What's new on the server</b><br><span class="muted small">Encore ${esc(info.changes[0].version)}: ${esc(info.changes[0].title)}</span></span>
           <button class="btn" id="upd-news">What's new</button></div>` : ""}`;
       const serverAddr = native ? `<div class="sb-row"><span><b>Connected to</b><br><span class="muted small">${esc(location.host)}</span></span><button class="btn" id="upd-change">Change server</button></div>` : "";
-      // Encore TV's new look (/next/, docs/ui-overhaul-research.md section 8): a peek in a browser; in the Encore TV app
-      // (0.2.278, the owner's N48) a switch for this device: the app opens at it (web-tv/app.js NewLook), its own player
-      // plays (the new look's bridge, encore.next.appPlayer), and its Settings bring you back. Encore's source, for
-      // anyone signed in (its licence, the AGPL-3.0: server/app.py source_archive)
-      const newLook = newLookOn();
+      // Encore TV's new look: the site's page at / since the switch (docs/new-look-switch-plan.md §B; before it, a switch
+      // per device here, encore.newLook): this is today's page, at /classic/ until the end of January 2027 (the owner's
+      // w1). Encore's source, for anyone signed in (its licence, the AGPL-3.0: server/app.py source_archive)
       const nextRow = cfg.app !== "tv" ? ""
-        : native ? `<div class="sb-row"><span><b>Encore TV's new look</b><br><span class="muted small">${newLook ? "On for this device: the app opens at it" : "Being built: try it on this device (the app opens at it; its Settings → Account bring you back)"}</span></span><button class="btn" id="upd-next-app" data-on="${newLook ? 1 : 0}">${newLook ? "Turn off" : "Try it"}</button></div>`
-        : `<div class="sb-row"><span><b>Encore TV's new look</b><br><span class="muted small">${newLook ? "Opens first in this browser (its menu's Today's page comes back here)" : "Being built: a peek at what's coming, or open it first in this browser"}</span></span>
-            <span class="link-acts"><a class="btn" href="/next/" id="upd-next">Try it</a><button class="btn" id="upd-next-app" data-on="${newLook ? 1 : 0}">${newLook ? "Turn off" : "Open it first here"}</button></span></div>`;
+        : `<div class="sb-row"><span><b>Encore TV's new look</b><br><span class="muted small">The site's page now. This is today's page, here until the end of January</span></span><a class="btn" href="/" id="upd-next">Open it</a></div>`;
       const sourceRow = `<div class="sb-row"><span><b>Source code</b><br><span class="muted small">${native ? `Encore's code, under the GNU AGPL-3.0: in a browser, ${esc(location.host)}/api/source` : "Encore's code, under the GNU AGPL-3.0: yours to read and change"}</span></span>${native ? "" : '<a class="btn" href="/api/source" download>Download</a>'}</div>`;
       return `<div class="panel upd-panel"><h2 class="panel-h">App &amp; updates${any() ? ' <span class="upd-dot" aria-hidden="true"></span>' : ""}</h2>${appRow}${pageRow}${serverRow}${serverAddr}${nextRow}${sourceRow}</div>`;
     }
@@ -180,10 +164,6 @@ window.AccountKit = (cfg) => {
       $("#upd-coming")?.addEventListener("click", () => notesMenu("What the update brings", `Encore ${info.version} → ${info.server.coming[0].version}`,
         [...info.server.coming].sort((a, b) => cmp(b.version, a.version)).slice(0, 6)));
       $("#upd-change")?.addEventListener("click", () => B().changeServer());
-      $("#upd-next-app")?.addEventListener("click", () => {
-        if (newLookOn()) { newLookSet(false); toast(B() ? "The app opens at today's page again" : "Today's page opens first again here"); redraw(); }
-        else { newLookSet(true); location.assign("/next/"); }
-      });
       $("#upd-server")?.addEventListener("click", async (e) => {
         e.target.disabled = true;
         try { info.server = await api("/api/admin/update-encore", { method: "POST" }); $("#upd-srv-text").textContent = serverText(info.server); follow(redraw); }
