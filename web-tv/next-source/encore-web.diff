@@ -5008,10 +5008,10 @@ index 000000000..cce4c1860
 +}
 diff --git a/packages/web/src/app/anime/page.tsx b/packages/web/src/app/anime/page.tsx
 new file mode 100644
-index 000000000..ffb081607
+index 000000000..6ba2c6c86
 --- /dev/null
 +++ b/packages/web/src/app/anime/page.tsx
-@@ -0,0 +1,135 @@
+@@ -0,0 +1,136 @@
 +/*
 + * Encore TV: an anime the addons can't play yet (Kitsu doesn't know it, so it has no show to open as), on its own
 + * page in the new look (`/anime/<AniList id>`; today's `#/anime/<id>`; the audit's n1, 0.2.433): what AniList says of
@@ -5032,6 +5032,7 @@ index 000000000..ffb081607
 +  useAnimePage,
 +} from '@/app/item/_components/anime';
 +import { AnimePeople } from '@/app/item/_components/anime-people';
++import { encoreKid } from '@/lib/encore/map';
 +
 +export function AnimePage({ id }: { id: string }) {
 +  const aid = /^\d{1,8}$/.test(id) ? Number(id) : 0;
@@ -5140,7 +5141,7 @@ index 000000000..ffb081607
 +        <div data-nav-start className="space-y-10">
 +          <AnimeEntry aid={aid} />
 +          <AnimeSeasons aid={aid} />
-+          <AnimePeople aid={aid} />
++          {!encoreKid() && <AnimePeople aid={aid} />}
 +          <AnimeRecommendations aid={aid} />
 +        </div>
 +      </div>
@@ -5149,10 +5150,10 @@ index 000000000..ffb081607
 +}
 diff --git a/packages/web/src/app/anime/seasons.tsx b/packages/web/src/app/anime/seasons.tsx
 new file mode 100644
-index 000000000..0f0d1a7f7
+index 000000000..d1d45af24
 --- /dev/null
 +++ b/packages/web/src/app/anime/seasons.tsx
-@@ -0,0 +1,239 @@
+@@ -0,0 +1,235 @@
 +/*
 + * Encore TV: the Anime tab's season charts in the new look (today's `renderAnimeSeason`, `#/anime/season`; 0.2.338):
 + * a season's anime from AniList, Previous and Next season, by format, genre and sort, More for the next page. Kept in
@@ -5170,7 +5171,6 @@ index 000000000..0f0d1a7f7
 +import { PageBody, PageHeader } from '@/components/shell/page';
 +import { MixedGrid } from '@/components/media/mixed-grid';
 +import { useSession } from '@/lib/jellyfin/session';
-+import { AnimeOthers } from '@/app/item/_components/anime';
 +import { usePageSearch } from '@/lib/page-shown';
 +import { navigate, to } from '@/lib/paths';
 +import {
@@ -5238,7 +5238,6 @@ index 000000000..0f0d1a7f7
 +      .flatMap((p) => p.items)
 +      .filter((i) => !seen.has(i.Id!) && !!seen.add(i.Id!));
 +  }, [pages.data]);
-+  const others = (pages.data?.pages ?? []).flatMap((p) => p.others);
 +
 +  // a new choice: the season shown so far stays, unless it's the one changing
 +  const go = (patch: AnimeSeasonAsk) => {
@@ -5373,8 +5372,6 @@ index 000000000..0f0d1a7f7
 +            {first && !items.length && !pages.hasNextPage && (
 +              <p className="text-[--muted]">{t`Nothing matches these filters.`}</p>
 +            )}
-+            {/* (the ones the addons can't play yet: each on its own page, app/anime/page.tsx; the audit's n1) */}
-+            <AnimeOthers cards={others} />
 +            {pages.hasNextPage && (
 +              <Button
 +                intent="gray-subtle"
@@ -5655,7 +5652,7 @@ index 000000000..fc5807809
 +  );
 +}
 diff --git a/packages/web/src/app/discover/page.tsx b/packages/web/src/app/discover/page.tsx
-index 92171a117..6f24ab328 100644
+index 92171a117..2f2bb21ad 100644
 --- a/packages/web/src/app/discover/page.tsx
 +++ b/packages/web/src/app/discover/page.tsx
 @@ -13,9 +13,48 @@ import {
@@ -5707,16 +5704,15 @@ index 92171a117..6f24ab328 100644
  import { libraryLabel } from '@/lib/format';
  import { navigate, to } from '@/lib/paths';
  import { lastCatalog, rememberCatalog } from '@/lib/settings';
-@@ -33,6 +72,8 @@ import { MixedGrid } from '@/components/media/mixed-grid';
+@@ -33,6 +72,7 @@ import { MixedGrid } from '@/components/media/mixed-grid';
  import { NoCatalogs } from '@/components/media/no-catalogs';
  import { PageBody, PageHeader, PageMessage } from '@/components/shell/page';
  import type { BaseItemDto } from '@/lib/jellyfin/types';
 +import { TmdbDiscover } from '@/features/discover/tmdb-discover';
-+import { AnimeOthersOf } from '@/app/item/_components/anime';
  
  const FILTERS: { value: ItemFilter | undefined; label: string }[] = [
    {
-@@ -108,10 +149,41 @@ const KINDS: { kind: Kind; label: string; collectionType: string }[] = [
+@@ -108,10 +148,41 @@ const KINDS: { kind: Kind; label: string; collectionType: string }[] = [
  /** Stands for "no filter" in the picker, which has no empty option. */
  const ALL = '\u0000all';
  
@@ -5758,7 +5754,7 @@ index 92171a117..6f24ab328 100644
  /**
   * A catalog's genre extra is whatever filter it offers under that name: genres,
   * but also years, services or languages. A few short options read as pills;
-@@ -181,6 +253,351 @@ function GenreFilter({
+@@ -181,6 +252,351 @@ function GenreFilter({
    );
  }
  
@@ -6110,7 +6106,7 @@ index 92171a117..6f24ab328 100644
  /** Every catalog, whatever its type. */
  function CatalogPicker({
    views,
-@@ -225,15 +642,31 @@ export function DiscoverPage({
+@@ -225,15 +641,31 @@ export function DiscoverPage({
    const { client } = useSession();
    const views = useViews();
    const genres = useGenres(viewId);
@@ -6145,7 +6141,7 @@ index 92171a117..6f24ab328 100644
    const [sortParam] = useSearchParam('sort');
    const kept = { filter: filterParam, sort: sortParam };
  
-@@ -251,11 +684,18 @@ export function DiscoverPage({
+@@ -251,11 +683,18 @@ export function DiscoverPage({
    );
    const offered = KINDS.filter(
      (k) =>
@@ -6167,7 +6163,7 @@ index 92171a117..6f24ab328 100644
    const required = useFeature('genreRequired') && needsGenre(view);
    const opening = defaultGenre(genres.data?.Items, required);
    const pickable = React.useMemo(
-@@ -275,8 +715,12 @@ export function DiscoverPage({
+@@ -275,8 +714,12 @@ export function DiscoverPage({
      types: view && kindOf(view) === current ? libraryTypes(view) : current,
      genreId: genreItem?.Id,
      recursive: true,
@@ -6181,7 +6177,7 @@ index 92171a117..6f24ab328 100644
    });
    const items = pages.data?.pages.flatMap((p) => p.Items ?? []) ?? [];
    // A catalog's total is a guess until it has been read to the end.
-@@ -287,8 +731,9 @@ export function DiscoverPage({
+@@ -287,8 +730,9 @@ export function DiscoverPage({
    const label = view ? libraryLabel(view) : undefined;
  
    React.useEffect(() => {
@@ -6193,7 +6189,7 @@ index 92171a117..6f24ab328 100644
  
    // A genre carried from another catalog is dropped when this one lacks it.
    React.useEffect(() => {
-@@ -325,8 +770,34 @@ export function DiscoverPage({
+@@ -325,8 +769,34 @@ export function DiscoverPage({
     * there is one, else this catalog filtered when it holds both, else the one
     * of that type last browsed.
     */
@@ -6229,7 +6225,7 @@ index 92171a117..6f24ab328 100644
      const sibling = all.find(
        (v) => v.Name === view?.Name && kindOf(v) === next && v.Id !== viewId
      );
-@@ -349,7 +820,7 @@ export function DiscoverPage({
+@@ -349,7 +819,7 @@ export function DiscoverPage({
      [items.length, viewId, genre, current, filter]
    );
  
@@ -6238,7 +6234,7 @@ index 92171a117..6f24ab328 100644
      <GenreFilter
        genres={pickable}
        withAll={withAll}
-@@ -391,14 +862,90 @@ export function DiscoverPage({
+@@ -391,14 +861,90 @@ export function DiscoverPage({
            }
            actions={
              <>
@@ -6336,7 +6332,7 @@ index 92171a117..6f24ab328 100644
                {stock && (
                  <SortPicker
                    keys={LIBRARY_SORTS}
-@@ -411,24 +958,34 @@ export function DiscoverPage({
+@@ -411,24 +957,34 @@ export function DiscoverPage({
          />
  
          <div data-ui="discover-filters" className="flex flex-col gap-3">
@@ -6382,7 +6378,7 @@ index 92171a117..6f24ab328 100644
            <LuffyError title={t`Could not load this catalog`} />
          ) : (
            <>
-@@ -440,16 +997,22 @@ export function DiscoverPage({
+@@ -440,16 +996,18 @@ export function DiscoverPage({
                />
              </div>
              {!pages.isLoading && !items.length && (
@@ -6394,10 +6390,6 @@ index 92171a117..6f24ab328 100644
 +                  __ENCORE__ && viewId === 'view:yt:all' && isFeedList(genre)
 +                }
 +              />
-+            )}
-+            {/* (Encore TV: the list's anime that can't play yet, which its cards leave out: the audit's n1) */}
-+            {anime && !pages.isLoading && !pages.hasNextPage && (
-+              <AnimeOthersOf genre={genre || null} />
              )}
            </>
          )}
@@ -6410,7 +6402,7 @@ index 92171a117..6f24ab328 100644
        </div>
      </PageBody>
    );
-@@ -458,8 +1021,12 @@ export function DiscoverPage({
+@@ -458,8 +1016,12 @@ export function DiscoverPage({
  /** Opens the catalog last browsed on this device, or the first one. */
  export function DiscoverIndex({ lastViewId }: { lastViewId: string | null }) {
    const views = useViews();
@@ -9800,18 +9792,19 @@ index 000000000..1d8797fff
 +  );
 +}
 diff --git a/packages/web/src/app/item/_components/seasons.tsx b/packages/web/src/app/item/_components/seasons.tsx
-index 4fffac81e..3711f7025 100644
+index 4fffac81e..e2494d09d 100644
 --- a/packages/web/src/app/item/_components/seasons.tsx
 +++ b/packages/web/src/app/item/_components/seasons.tsx
-@@ -27,6 +27,7 @@ import type { BaseItemDto } from '@/lib/jellyfin/types';
+@@ -27,6 +27,8 @@ import type { BaseItemDto } from '@/lib/jellyfin/types';
  import { navWait, tab, tabList } from '@/lib/input';
  import { CachedImage } from '@/components/cached-image';
  import { Section } from './section';
 +import { LONG_EPISODES, LongEpisodes } from './long-episodes';
++import { anilistOf } from './anime';
  
  export function Seasons({
    series,
-@@ -67,6 +68,7 @@ export function Seasons({
+@@ -67,6 +69,7 @@ export function Seasons({
    React.useEffect(() => () => onSeason(undefined), [onSeason]);
    // A show of one season is rated as the show, as is any show on a TV.
    const rateSeason =
@@ -9819,16 +9812,21 @@ index 4fffac81e..3711f7025 100644
      !currentHost().tv &&
      list.filter((s) => (s.IndexNumber ?? 0) > 0).length > 1;
    const episodes = useEpisodes(series.Id!, seasonId);
-@@ -94,6 +96,8 @@ export function Seasons({
+@@ -94,6 +97,13 @@ export function Seasons({
      ? items.findIndex((e) => e.Id === focusEpisodeId)
      : -1;
  
-+  const long = __ENCORE__ && !loading && items.length > LONG_EPISODES;
++  // (anime only: a long season of anything else stays one list, the owner's t3, 2026-12-18)
++  const long =
++    __ENCORE__ &&
++    !loading &&
++    items.length > LONG_EPISODES &&
++    (anilistOf(series) > 0 || /^series:kitsu:|^kitsu:/.test(series.Id ?? ''));
 +
    const focused = React.useRef<HTMLDivElement>(null);
    React.useEffect(() => {
      if (episodes.data && focusEpisodeId) {
-@@ -116,8 +120,17 @@ export function Seasons({
+@@ -116,8 +126,17 @@ export function Seasons({
            {season.Overview}
          </p>
        )}
@@ -9953,22 +9951,28 @@ index 000000000..594b4f4bc
 +}
 diff --git a/packages/web/src/app/item/_components/youtube-channel.tsx b/packages/web/src/app/item/_components/youtube-channel.tsx
 new file mode 100644
-index 000000000..60e64c6e9
+index 000000000..cdcb4500b
 --- /dev/null
 +++ b/packages/web/src/app/item/_components/youtube-channel.tsx
-@@ -0,0 +1,232 @@
+@@ -0,0 +1,273 @@
 +import React from 'react';
 +import { t } from '@lingui/core/macro';
 +import { toast } from 'sonner';
 +import { useQuery, useQueryClient } from '@tanstack/react-query';
 +import { BiBell, BiSearch, BiSolidBell } from 'react-icons/bi';
 +import { LuCircleDot } from 'react-icons/lu';
++import { IoShuffle } from 'react-icons/io5';
 +import { Button } from '@aiostreams/ui/button';
 +import { TextInput } from '@aiostreams/ui/text-input';
 +import { encoreKid } from '@/lib/encore/map';
 +import type { BaseItemDto } from '@/lib/jellyfin/types';
 +import { encore } from '@/lib/encore/api';
-+import { channelSearchId, channelTab } from '@/lib/encore/youtube';
++import {
++  channelSearchId,
++  channelTab,
++  setYoutubeQueueShuffled,
++  youtubeChannelVideos,
++} from '@/lib/encore/youtube';
 +import { navigate, to } from '@/lib/paths';
 +
 +/**
@@ -9998,6 +10002,26 @@ index 000000000..60e64c6e9
 +  const belled = bells.includes(cid);
 +  const [busy, setBusy] = React.useState(false);
 +  const [words, setWords] = React.useState(ct?.q ?? '');
++  const [shuffling, setShuffling] = React.useState(false);
++  const shuffle = async () => {
++    if (!cid || !ct) return;
++    setShuffling(true);
++    try {
++      const videos = await youtubeChannelVideos(
++        cid,
++        ct.tab === 'popular' || ct.tab === 'oldest' ? ct.tab : 'videos'
++      );
++      if (!videos.length) toast(t`This channel has no videos to play`);
++      else
++        navigate(
++          to.play(`video:${setYoutubeQueueShuffled(videos, item.Name)}`, '')
++        );
++    } catch (e) {
++      toast.error((e as Error).message);
++    } finally {
++      setShuffling(false);
++    }
++  };
 +  const search = () => {
 +    if (!cid) return;
 +    const id = channelSearchId(cid, words);
@@ -10058,6 +10082,21 @@ index 000000000..60e64c6e9
 +      >
 +        {belled ? t`Bell on` : t`Bell`}
 +      </Button>
++      {/* (Shuffle, as a playlist's: this tab's videos in a random order; the owner's p2, 2026-12-18) */}
++      {(ct?.tab === 'videos' ||
++        ct?.tab === 'popular' ||
++        ct?.tab === 'oldest') && (
++        <Button
++          data-name="channel-shuffle"
++          intent="gray-subtle"
++          className="rounded-full"
++          leftIcon={<IoShuffle />}
++          disabled={shuffling}
++          onClick={() => void shuffle()}
++        >
++          {t`Shuffle`}
++        </Button>
++      )}
 +      {ct?.tab === 'videos' &&
 +        (['popular', 'oldest', 'shorts', 'streams'] as const).map((tab) => (
 +          <Button
@@ -10790,10 +10829,10 @@ index 000000000..b85b5c657
 +}
 diff --git a/packages/web/src/app/item/_components/youtube-menu.tsx b/packages/web/src/app/item/_components/youtube-menu.tsx
 new file mode 100644
-index 000000000..ae3547e1b
+index 000000000..e94696c20
 --- /dev/null
 +++ b/packages/web/src/app/item/_components/youtube-menu.tsx
-@@ -0,0 +1,190 @@
+@@ -0,0 +1,194 @@
 +import { t } from '@lingui/core/macro';
 +import { toast } from 'sonner';
 +import {
@@ -10816,6 +10855,7 @@ index 000000000..ae3547e1b
 +import { ContextMenuItem } from '@aiostreams/ui/context-menu';
 +import type { BaseItemDto } from '@/lib/jellyfin/types';
 +import { encore } from '@/lib/encore/api';
++import { encoreKid } from '@/lib/encore/map';
 +import { navigate, to } from '@/lib/paths';
 +import { openSaveToPlaylist, videoOf } from './youtube-save';
 +import { setVideoMark, useVideoMarks } from './youtube-marks';
@@ -10897,13 +10937,16 @@ index 000000000..ae3547e1b
 +      >
 +        <BiTime /> {later ? t`Remove from Watch later` : t`Save to Watch later`}
 +      </ContextMenuItem>
-+      <ContextMenuItem
-+        data-name={watched ? 'mark-unwatched' : 'mark-watched'}
-+        onSelect={setWatched}
-+      >
-+        {watched ? <BiReset /> : <BiCheck />}{' '}
-+        {watched ? t`Mark as not watched` : t`Mark as watched`}
-+      </ContextMenuItem>
++      {/* (not on a kids profile: its adult sees what it watched; the owner's p2, 2026-12-18) */}
++      {!encoreKid() && (
++        <ContextMenuItem
++          data-name={watched ? 'mark-unwatched' : 'mark-watched'}
++          onSelect={setWatched}
++        >
++          {watched ? <BiReset /> : <BiCheck />}{' '}
++          {watched ? t`Mark as not watched` : t`Mark as watched`}
++        </ContextMenuItem>
++      )}
 +      <ContextMenuItem
 +        data-name="save-to-playlist"
 +        onSelect={() => openSaveToPlaylist(item)}
@@ -12071,7 +12114,7 @@ index 000000000..1aca5e32c
 +  );
 +}
 diff --git a/packages/web/src/app/item/page.tsx b/packages/web/src/app/item/page.tsx
-index afafc76c5..46836d82b 100644
+index afafc76c5..5f31bcc24 100644
 --- a/packages/web/src/app/item/page.tsx
 +++ b/packages/web/src/app/item/page.tsx
 @@ -1,4 +1,25 @@
@@ -12121,12 +12164,14 @@ index afafc76c5..46836d82b 100644
          )}
        >
          {!data || data.Type === 'Episode' ? (
-@@ -130,6 +155,72 @@ export function ItemPage({
+@@ -130,6 +155,74 @@ export function ItemPage({
          ) : (
            <ItemTrailerContext.Provider value={trailer.context}>
              <Header item={data} season={season} hero={hero} />
-+            {/* (Encore TV: which services have it, on every movie's and show's page; the audit's i2, 0.2.441) */}
++            {/* (Encore TV: which services have it, on every movie's and show's page; the audit's i2, 0.2.441;
++                not on a kids profile, the owner's t2) */}
 +            {__ENCORE__ &&
++              !encoreKid() &&
 +              (data.Type === 'Movie' || data.Type === 'Series') && (
 +                <WhereToWatch item={data} />
 +              )}
@@ -12194,12 +12239,13 @@ index afafc76c5..46836d82b 100644
              {data.Type === 'Series' && (
                <Seasons
                  series={data}
-@@ -140,7 +231,19 @@ export function ItemPage({
+@@ -140,7 +233,20 @@ export function ItemPage({
              )}
              {data.Type === 'BoxSet' && <Collection parent={data} />}
              <CastAndCrew people={data.People} />
-+            {/* (Encore TV: an anime's characters, with who voices each, and its staff, from AniList; the audit's i2) */}
-+            {__ENCORE__ && anilistOf(data) > 0 && (
++            {/* (Encore TV: an anime's characters, with who voices each, and its staff, from AniList; the audit's i2;
++                not on a kids profile, the owner's t2) */}
++            {__ENCORE__ && !encoreKid() && anilistOf(data) > 0 && (
 +              <AnimePeople aid={anilistOf(data)} />
 +            )}
              <Details item={data} />
@@ -15587,10 +15633,10 @@ index 000000000..7401963c7
 +  );
 +}
 diff --git a/packages/web/src/app/search/page.tsx b/packages/web/src/app/search/page.tsx
-index 873d3d031..ac1bf6d22 100644
+index 873d3d031..4d019e3cd 100644
 --- a/packages/web/src/app/search/page.tsx
 +++ b/packages/web/src/app/search/page.tsx
-@@ -35,8 +35,27 @@ import { settings, useSetting } from '@/lib/settings';
+@@ -35,8 +35,26 @@ import { settings, useSetting } from '@/lib/settings';
  import { linkProblem, parseLink, type PlayLink } from '@/lib/playback/links';
  import { useSearchHistory } from './search-history';
  import { cardImages, cardShape, animatedPosterOf } from '@/lib/artwork/urls';
@@ -15601,7 +15647,6 @@ index 873d3d031..ac1bf6d22 100644
 +import { cardPath } from '@/lib/encore/card-path';
 +import { encoreKid } from '@/lib/encore/map';
 +import { animeOn } from '@/lib/encore/anime';
-+import { AnimeOthersOf } from '@/app/item/_components/anime';
 +import { storage } from '@/lib/storage';
 +import {
 +  keepPreviousData,
@@ -15620,7 +15665,7 @@ index 873d3d031..ac1bf6d22 100644
  import type { BaseItemDto } from '@/lib/jellyfin/types';
  import { PageBody } from '@/components/shell/page';
  import { MixedGrid } from '@/components/media/mixed-grid';
-@@ -45,8 +64,14 @@ import { ChannelCard } from '@/features/live-tv/channel-card';
+@@ -45,8 +63,14 @@ import { ChannelCard } from '@/features/live-tv/channel-card';
  import { BATCH } from '@/features/live-tv/channel-list';
  import { MediaRow } from '@/components/media/media-row';
  import { PosterCard } from '@/components/media/cards';
@@ -15635,7 +15680,7 @@ index 873d3d031..ac1bf6d22 100644
  
  const SUGGESTIONS = 5;
  const SEARCH_AFTER_MS = 1000;
-@@ -61,8 +86,39 @@ function nameWords(text: string): string[] {
+@@ -61,8 +85,39 @@ function nameWords(text: string): string[] {
    );
  }
  
@@ -15676,7 +15721,7 @@ index 873d3d031..ac1bf6d22 100644
    const [term, setTerm] = React.useState(initialTerm);
    // A term picked rather than typed, which suggests nothing.
    const [chosen, setChosen] = React.useState(initialTerm);
-@@ -77,16 +133,61 @@ export function SearchPage({ initialTerm }: { initialTerm: string }) {
+@@ -77,16 +132,61 @@ export function SearchPage({ initialTerm }: { initialTerm: string }) {
    const query = link || !typed ? '' : searched;
    const [combine] = useSetting(settings.interface.combineSearch);
    // One search per kind, so neither fills the other's result limit.
@@ -15745,7 +15790,7 @@ index 873d3d031..ac1bf6d22 100644
    const collectionItems = collections.isPlaceholderData
      ? []
      : (collections.data?.Items ?? []);
-@@ -94,12 +195,34 @@ export function SearchPage({ initialTerm }: { initialTerm: string }) {
+@@ -94,12 +194,34 @@ export function SearchPage({ initialTerm }: { initialTerm: string }) {
      ? []
      : (episodes.data?.Items ?? []);
    const suggesting = typed !== chosen && !link;
@@ -15782,7 +15827,7 @@ index 873d3d031..ac1bf6d22 100644
    const choose = (picked: string) => {
      const next = picked.trim();
      setTerm(next);
-@@ -114,13 +237,17 @@ export function SearchPage({ initialTerm }: { initialTerm: string }) {
+@@ -114,13 +236,17 @@ export function SearchPage({ initialTerm }: { initialTerm: string }) {
    // Keeps the term in the address, so back returns to the same results.
    React.useEffect(() => {
      if (query !== initialTerm) {
@@ -15803,7 +15848,7 @@ index 873d3d031..ac1bf6d22 100644
        : [];
    useKeyboardCompletions(hints.map((h) => h.Name ?? '').filter(Boolean));
    const searching = query.length >= 2;
-@@ -155,11 +282,17 @@ export function SearchPage({ initialTerm }: { initialTerm: string }) {
+@@ -155,11 +281,17 @@ export function SearchPage({ initialTerm }: { initialTerm: string }) {
    const channelItems = channels.isPlaceholderData
      ? []
      : (channels.data?.Items ?? []);
@@ -15825,7 +15870,7 @@ index 873d3d031..ac1bf6d22 100644
      (combine
        ? !!mixed.data?.Items?.length || !!named.length
        : !!movieItems.length || !!showItems.length || !!named.length) ||
-@@ -170,8 +303,41 @@ export function SearchPage({ initialTerm }: { initialTerm: string }) {
+@@ -170,8 +302,41 @@ export function SearchPage({ initialTerm }: { initialTerm: string }) {
    return (
      <PageBody>
        <h1 data-ui="page-title" className="text-3xl font-bold">
@@ -15868,7 +15913,7 @@ index 873d3d031..ac1bf6d22 100644
        <div className="flex max-w-xl items-center gap-2">
          {voiceFirst && voice.button}
          <TextInput
-@@ -187,7 +353,13 @@ export function SearchPage({ initialTerm }: { initialTerm: string }) {
+@@ -187,7 +352,13 @@ export function SearchPage({ initialTerm }: { initialTerm: string }) {
              else if (!linkProblem(link)) navigate(to.link(typed));
            }}
            placeholder={
@@ -15883,7 +15928,7 @@ index 873d3d031..ac1bf6d22 100644
            }
            leftIcon={<BiSearch className="text-xl" />}
            data-ui="search-input"
-@@ -195,6 +367,30 @@ export function SearchPage({ initialTerm }: { initialTerm: string }) {
+@@ -195,6 +366,30 @@ export function SearchPage({ initialTerm }: { initialTerm: string }) {
          />
          {!voiceFirst && voice?.button}
        </div>
@@ -15914,7 +15959,7 @@ index 873d3d031..ac1bf6d22 100644
        {link && <LinkRow link={link} text={typed} />}
        {hints.length > 0 && (
          <ul data-ui="search-suggestions" className="-mx-2 max-w-xl">
-@@ -273,9 +469,62 @@ export function SearchPage({ initialTerm }: { initialTerm: string }) {
+@@ -273,9 +468,61 @@ export function SearchPage({ initialTerm }: { initialTerm: string }) {
              if ((e.target as HTMLElement).closest('a')) history.add(query);
            }}
          >
@@ -15973,13 +16018,12 @@ index 873d3d031..ac1bf6d22 100644
 +              />
 +            ) : null}
 +            {/* (those AniList finds that the addons can't play yet, each on its own page: the audit's n1) */}
-+            {anime && !loading && <AnimeOthersOf search={query} />}
 +            {titles && peopleFirst && peopleRow}
 +            {!titles ? null : combine ? (
                <MixedGrid
                  items={mixed.data?.Items ?? []}
                  client={client}
-@@ -317,7 +566,9 @@ export function SearchPage({ initialTerm }: { initialTerm: string }) {
+@@ -317,7 +564,9 @@ export function SearchPage({ initialTerm }: { initialTerm: string }) {
                  client={client}
                />
              )}
@@ -15990,7 +16034,7 @@ index 873d3d031..ac1bf6d22 100644
              {live && (
                <ChannelRow
                  items={channelItems}
-@@ -459,6 +710,7 @@ function ResultRow({
+@@ -459,6 +708,7 @@ function ResultRow({
      items.filter((i) => cardShape(i) === 'landscape').length > items.length / 2;
    return (
      <MediaRow
@@ -15998,7 +16042,7 @@ index 873d3d031..ac1bf6d22 100644
        id={id}
        title={title}
        shape={landscape ? 'wide' : 'poster'}
-@@ -467,7 +719,7 @@ function ResultRow({
+@@ -467,7 +717,7 @@ function ResultRow({
        {items.map((item) => (
          <ItemMenu key={item.Id} item={item}>
            <PosterCard
@@ -16007,7 +16051,7 @@ index 873d3d031..ac1bf6d22 100644
              shape={landscape ? 'landscape' : cardShape(item)}
              image={(width) =>
                cardImages(
-@@ -485,6 +737,10 @@ function ResultRow({
+@@ -485,6 +735,10 @@ function ResultRow({
              favourite={item.UserData?.IsFavorite}
              unwatched={item.UserData?.UnplayedItemCount ?? undefined}
              progress={progressOf(item)}
@@ -16018,7 +16062,7 @@ index 873d3d031..ac1bf6d22 100644
            />
          </ItemMenu>
        ))}
-@@ -492,7 +748,48 @@ function ResultRow({
+@@ -492,7 +746,48 @@ function ResultRow({
    );
  }
  
@@ -36878,7 +36922,7 @@ index 000000000..34e898b68
 +}
 diff --git a/packages/web/src/lib/encore/feed-filter.ts b/packages/web/src/lib/encore/feed-filter.ts
 new file mode 100644
-index 000000000..d24c34acc
+index 000000000..5c76fff89
 --- /dev/null
 +++ b/packages/web/src/lib/encore/feed-filter.ts
 @@ -0,0 +1,42 @@
@@ -36887,7 +36931,7 @@ index 000000000..d24c34acc
 + * profile, the same on every device (lib/settings: `ytHideShorts`, `ytFeedHideWatched`), for Home's New from your
 + * subscriptions and For you rows and Discover's From your subscriptions and For you lists. The page leaves them out;
 + * the server's lists are the same for everyone. History, Watch later, your playlists, a channel's own page and search
-+ * are never filtered. (Up next's own Hide watched, `encore.ytShowWatched`, is another switch: lib/encore/youtube.ts.)
++ * are never filtered. (Up next's own Hide watched, `ytUpNextHideWatched`, is another switch: lib/encore/youtube.ts.)
 + */
 +import { settings, useSetting } from '@/lib/settings';
 +import { watchedVideos } from './seen-videos';
@@ -37592,10 +37636,10 @@ index 000000000..07c1b2dd8
 +}
 diff --git a/packages/web/src/lib/encore/idle-tv.ts b/packages/web/src/lib/encore/idle-tv.ts
 new file mode 100644
-index 000000000..d0d33b2ba
+index 000000000..7d0656050
 --- /dev/null
 +++ b/packages/web/src/lib/encore/idle-tv.ts
-@@ -0,0 +1,63 @@
+@@ -0,0 +1,70 @@
 +/*
 + * Encore TV: "Watch this on the TV?" (the owner's idea i2, 0.2.445). When something starts playing on a phone or a
 + * computer and one of the profile's own screens is on with nothing playing, the new look offers once to play it there
@@ -37633,12 +37677,14 @@ index 000000000..d0d33b2ba
 +  /** A kids profile's TV, or one paired by its code (another profile's): never offered by itself. */
 +  kid?: string;
 +  paired?: boolean;
++  /** A TV (it says so as it opens: the owner's w2, 2026-12-18), not a phone or computer used as a screen. */
++  tv?: boolean;
 +  now?: { playing?: boolean; video?: { id?: string; title?: string } } | null;
 +  state?: { video?: unknown } | null;
 +}
 +
-+/** Of the screens listed: the profile's own that play nothing (not this device), the last one used first, else the
-+ * one opened most recently. */
++/** Of the screens listed: the profile's own TVs that play nothing (not this device, not a phone or computer used as a
++ * screen: the owner's w2), the last one used first, else the one opened most recently. */
 +export function pickIdle(
 +  screens: IdleScreen[],
 +  self: string,
@@ -37646,7 +37692,12 @@ index 000000000..d0d33b2ba
 +): IdleScreen | null {
 +  const idle = screens.filter(
 +    (s) =>
-+      s.id !== self && !s.kid && !s.paired && !s.now?.video && !s.state?.video
++      s.tv &&
++      s.id !== self &&
++      !s.kid &&
++      !s.paired &&
++      !s.now?.video &&
++      !s.state?.video
 +  );
 +  return (
 +    idle.find((s) => s.id === last) ??
@@ -41770,10 +41821,10 @@ index 000000000..be8b7a6f4
 +}
 diff --git a/packages/web/src/lib/encore/router.ts b/packages/web/src/lib/encore/router.ts
 new file mode 100644
-index 000000000..cbb95c06d
+index 000000000..4e841a53d
 --- /dev/null
 +++ b/packages/web/src/lib/encore/router.ts
-@@ -0,0 +1,1604 @@
+@@ -0,0 +1,1647 @@
 +/*
 + * Encore TV: the app's requests, answered from Encore's own API. The screens
 + * ask their client for paths like `/UserItems/Resume`; in Encore's build the
@@ -42652,6 +42703,42 @@ index 000000000..cbb95c06d
 +  return marks;
 +}
 +
++/** (the owner's t3) An anime's next episode by your AniList list: the one after its progress there, when Encore's own
++ * (`mine`, from Continue watching) isn't partway through it or further on; null when it isn't on your list, or has no
++ * progress. */
++async function anilistNext(
++  id: string,
++  mine: BaseItemDto | undefined,
++  signal?: AbortSignal
++): Promise<BaseItemDto | null> {
++  const t = await titleOf(`series:${id}`).catch(() => null);
++  const aid = Number((t as { anilist?: number | null } | null)?.anilist);
++  if (!(aid > 0)) return null;
++  const listed = await encore<{ entry?: { progress?: number } | null }>(
++    'GET',
++    `/api/tv/anime/${aid}`,
++    undefined,
++    signal
++  ).catch(() => null);
++  const progress = Number(listed?.entry?.progress) || 0;
++  if (progress <= 0) return null;
++  if (
++    mine &&
++    (mine.UserData?.PlaybackPositionTicks || (mine.IndexNumber ?? 0) > progress)
++  )
++    return null;
++  const regular = (await episodesOf(`series:${id}`)).filter(
++    (e) => (e.ParentIndexNumber ?? 1) > 0
++  );
++  return (
++    regular.find(
++      (e) => (e.ParentIndexNumber ?? 1) === 1 && e.IndexNumber === progress + 1
++    ) ??
++    regular[progress] ??
++    null
++  );
++}
++
 +/** A show's episodes, with where you left each; `season` for one season. */
 +async function episodesOf(seriesId: string, season?: number) {
 +  const { id } = splitId(seriesId);
@@ -43107,8 +43194,15 @@ index 000000000..cbb95c06d
 +        return page(cards.filter((c) => c.next).map(cardItem));
 +      // One show's: the episode you're partway through, or its next
 +      const { id } = splitId(query.SeriesId);
-+      const mine = cards.filter((c) => c.show === id).slice(0, 1);
-+      if (mine.length) return page(mine.map(cardItem));
++      const mine = cards
++        .filter((c) => c.show === id)
++        .slice(0, 1)
++        .map(cardItem);
++      // (an anime on your AniList list: the episode after its progress there, as today's "Play episode 61", unless
++      // Encore's own is partway through or further on: the owner's t3, 2026-12-18)
++      const listed = await anilistNext(id, mine[0], signal);
++      if (listed) return page([listed]);
++      if (mine.length) return page(mine);
 +      // Not started (or Encore has nothing to say): the first episode not seen, specials last
 +      const episodes = await episodesOf(query.SeriesId);
 +      const regular = episodes.filter((e) => (e.ParentIndexNumber ?? 1) > 0);
@@ -43380,7 +43474,7 @@ index 000000000..cbb95c06d
 +export type ItemPage = { Items: BaseItemDto[]; TotalRecordCount: number };
 diff --git a/packages/web/src/lib/encore/screen.ts b/packages/web/src/lib/encore/screen.ts
 new file mode 100644
-index 000000000..f28073b3e
+index 000000000..ae8ba536c
 --- /dev/null
 +++ b/packages/web/src/lib/encore/screen.ts
 @@ -0,0 +1,729 @@
@@ -44058,7 +44152,7 @@ index 000000000..f28073b3e
 +  };
 +  const listen = () => {
 +    const e = (es = new EventSource(
-+      `/api/tv/screens/events?id=${encodeURIComponent(id)}&name=${encodeURIComponent(screenName())}`
++      `/api/tv/screens/events?id=${encodeURIComponent(id)}&name=${encodeURIComponent(screenName())}${currentHost().tv ? '&tv=1' : ''}`
 +    ));
 +    e.onopen = () => {
 +      wait = 2000;
@@ -45460,10 +45554,10 @@ index 000000000..ccc4a8e33
 +}
 diff --git a/packages/web/src/lib/encore/youtube.ts b/packages/web/src/lib/encore/youtube.ts
 new file mode 100644
-index 000000000..de33ac51e
+index 000000000..f3a8b97c7
 --- /dev/null
 +++ b/packages/web/src/lib/encore/youtube.ts
-@@ -0,0 +1,1254 @@
+@@ -0,0 +1,1257 @@
 +/*
 + * Encore TV's YouTube in the new look (step 4): one library in Discover (`view:yt:all`), with your lists as its
 + * genres: new videos from your subscriptions, For you, liked videos, Watch later and History (server/tv.py's feed,
@@ -45473,6 +45567,7 @@ index 000000000..de33ac51e
 +import { plural, t } from '@lingui/core/macro';
 +import { JellyfinError, type Query } from '@/lib/jellyfin/client';
 +import type { BaseItemDto } from '@/lib/jellyfin/types';
++import { settings } from '@/lib/settings';
 +import { encore } from './api';
 +import { genreId, genreName } from './map';
 +import { seenVideos } from './seen-videos';
@@ -45892,23 +45987,14 @@ index 000000000..de33ac51e
 +/** What you've played in this sitting: Up next doesn't bring one back (today's `played`; the audit's y3). */
 +const played = new Set<string>();
 +
-+/** Hide watched (today's switch on Up next, on by default, kept on this device): Up next's suggestions and a feed you
-+ * started from leave out what you've watched. */
-+const SHOW_WATCHED_KEY = 'encore.ytShowWatched';
++/** Hide watched (today's switch on Up next, on by default): Up next's suggestions and a feed you started from leave out
++ * what you've watched. The profile's, the same on every device (lib/settings `ytUpNextHideWatched`; the owner's p2,
++ * 2026-12-18: it was each device's own). */
 +export function ytHideWatched(): boolean {
-+  try {
-+    return localStorage.getItem(SHOW_WATCHED_KEY) !== '1';
-+  } catch {
-+    return true;
-+  }
++  return settings.interface.ytUpNextHideWatched.read();
 +}
 +export function setYtHideWatched(on: boolean): void {
-+  try {
-+    if (on) localStorage.removeItem(SHOW_WATCHED_KEY);
-+    else localStorage.setItem(SHOW_WATCHED_KEY, '1');
-+  } catch {
-+    /* none */
-+  }
++  settings.interface.ytUpNextHideWatched.write(on);
 +}
 +
 +const shuffleOn = () => {
@@ -46267,6 +46353,17 @@ index 000000000..de33ac51e
 +}
 +
 +/** A YouTube playlist's videos (its first page, as its page shows them), for Play all. */
++/** (the owner's p2, 2026-12-18) A channel's videos for its Shuffle: the first page of the tab shown (Videos, Popular,
++ * Oldest first), as a playlist's Shuffle plays its videos. */
++export async function youtubeChannelVideos(
++  cid: string,
++  tab: ChannelTab = 'videos'
++): Promise<EncoreVideo[]> {
++  return (await channelOf(cid, tab)).items.filter((v) =>
++    /^[\w-]{11}$/.test(v.id ?? '')
++  );
++}
++
 +export async function youtubePlaylistVideos(
 +  pid: string
 +): Promise<EncoreVideo[]> {
@@ -47897,17 +47994,18 @@ index 1cc1a4c26..091f35e93 100644
      setSubtitle,
      setSubtitleDelay: timing.setSubtitleDelay,
 diff --git a/packages/web/src/lib/playback/video.ts b/packages/web/src/lib/playback/video.ts
-index a3f4a083a..bf18a39a8 100644
+index a3f4a083a..9c5b2d8c4 100644
 --- a/packages/web/src/lib/playback/video.ts
 +++ b/packages/web/src/lib/playback/video.ts
-@@ -1,4 +1,6 @@
+@@ -1,4 +1,7 @@
  import { t } from '@lingui/core/macro';
++import { textOnly } from '@/lib/encore/text-only';
 +import { handSkips } from '@/lib/encore/handskip';
 +import { serverSound } from '@/lib/encore/sound';
  import type React from 'react';
  import { currentHost } from '@/lib/hosts';
  import type { VideoFit } from '@/lib/settings';
-@@ -53,26 +55,225 @@ async function openHls(
+@@ -53,26 +56,229 @@ async function openHls(
    const { default: Hls } = await import('hls.js/light');
    if (!current()) return null;
    if (!Hls.isSupported()) {
@@ -48074,7 +48172,11 @@ index a3f4a083a..bf18a39a8 100644
 +      rebufferingGoal: 2,
 +      retryParameters: { maxAttempts: 4, timeout: 30000 },
 +    },
-+    abr: { restrictToElementSize: true },
++    abr: {
++      restrictToElementSize: true,
++      // (Text only, for little data: Auto plays 480p or less, as today's page does; the owner's p4, 2026-12-18)
++      ...(textOnly() ? { restrictions: { maxHeight: 480 } } : {}),
++    },
 +  });
 +  player.addEventListener('error', (e) => {
 +    if (e.detail?.severity === 2 && current()) stopped();
@@ -48141,7 +48243,7 @@ index a3f4a083a..bf18a39a8 100644
  /** Null before the video says. */
  function bufferedAhead(el: HTMLVideoElement): number | null {
    const { buffered, currentTime } = el;
-@@ -172,9 +373,22 @@ export function videoEngine(
+@@ -172,9 +378,22 @@ export function videoEngine(
      let ownText: { el: HTMLVideoElement; track: TextTrack } | null = null;
      let stopOwnText = () => {};
      let detach = () => {};
@@ -48166,7 +48268,7 @@ index a3f4a083a..bf18a39a8 100644
        hls = null;
      };
      // A text track's cues load late, so each one remembers the shift it has.
-@@ -256,8 +470,18 @@ export function videoEngine(
+@@ -256,8 +475,18 @@ export function videoEngine(
      const listTracks = () => {
        const audio = video.current && audioTracksOf(video.current);
        const audioTracks = audio ? listed(audio) : [];
@@ -48186,7 +48288,7 @@ index a3f4a083a..bf18a39a8 100644
            id: String(i),
            type: 'audio' as const,
            label: ownTrackLabel(t.label, t.language, i + 1),
-@@ -273,6 +497,11 @@ export function videoEngine(
+@@ -273,6 +502,11 @@ export function videoEngine(
          })),
        ];
        emit({ type: 'tracks', tracks });
@@ -48198,7 +48300,7 @@ index a3f4a083a..bf18a39a8 100644
        const on = audioTracks.findIndex((t) => t.enabled);
        set({ audio: on < 0 ? null : String(on) });
      };
-@@ -376,14 +605,22 @@ export function videoEngine(
+@@ -376,14 +610,22 @@ export function videoEngine(
              endMs: ranges.end(i) * 1000,
            }));
          };
@@ -48223,7 +48325,7 @@ index a3f4a083a..bf18a39a8 100644
            playing: () => {
              embedded?.setPlaying(true);
              set({ started: true, paused: false, waiting: false });
-@@ -401,7 +638,16 @@ export function videoEngine(
+@@ -401,7 +643,16 @@ export function videoEngine(
              });
            },
            progress: () => emit({ type: 'position', buffered: buffered() }),
@@ -48241,7 +48343,7 @@ index a3f4a083a..bf18a39a8 100644
            ratechange: () => set({ rate: el.playbackRate }),
            ended: () => emit({ type: 'ended' }),
            error: () => {
-@@ -442,22 +688,51 @@ export function videoEngine(
+@@ -442,22 +693,51 @@ export function videoEngine(
          onFullscreen();
          el.autoplay = !next.paused;
          if (next.paused) set({ paused: true });
@@ -48306,7 +48408,7 @@ index a3f4a083a..bf18a39a8 100644
          detach();
          detach = () => {};
          dropHls();
-@@ -482,13 +757,29 @@ export function videoEngine(
+@@ -482,13 +762,29 @@ export function videoEngine(
        setVolume(volume, muted) {
          const el = video.current;
          if (!el) return;
@@ -48405,7 +48507,7 @@ index 049f11133..890e1b4ec 100644
      (users.data?.length ?? 0) > 1 ||
      (__STANDALONE__ && pickerServers(client.base).length > 0)
 diff --git a/packages/web/src/lib/settings/index.ts b/packages/web/src/lib/settings/index.ts
-index c5c15dbed..210a7c51f 100644
+index c5c15dbed..a42f5beac 100644
 --- a/packages/web/src/lib/settings/index.ts
 +++ b/packages/web/src/lib/settings/index.ts
 @@ -337,7 +337,11 @@ export type DiscordEvent = (typeof DISCORD_EVENTS)[number];
@@ -48431,7 +48533,7 @@ index c5c15dbed..210a7c51f 100644
    raw === 'auto'
      ? 'auto'
      : raw === 'none'
-@@ -487,9 +492,18 @@ export const settings = {
+@@ -487,9 +492,26 @@ export const settings = {
      mergeNextUp: syncedFlag('mergeNextUp', true),
      combineSearch: syncedFlag('combineSearch'),
      blurSpoilers: syncedFlag('blurSpoilers'),
@@ -48439,6 +48541,14 @@ index c5c15dbed..210a7c51f 100644
 +    // and For you: lib/encore/feed-filter.ts, the audit's i1)
 +    ytHideShorts: syncedFlag('ytHideShorts'),
 +    ytHideWatched: syncedFlag('ytFeedHideWatched'),
++    // (Encore TV: Up next's Hide watched, on to start with; the profile's on every device since the owner's p2, 2026-12-18,
++    // where it was this device's: a device that had it off brings that along once)
++    ytUpNextHideWatched: syncedFlag('ytUpNextHideWatched', true, [
++      {
++        key: 'encore.ytShowWatched',
++        read: (old) => (old === 1 || old === '1' ? false : undefined),
++      },
++    ]),
      heroMode: syncedChoice<HeroMode>('heroMode', HERO_MODES, 'rotate'),
      heroSeconds: syncedChoice<number>('heroSeconds', HERO_SECONDS, 9),
 -    liveTv: syncedChoice<LiveTvPlace>('liveTv', LIVE_TV_PLACES, 'home'),
@@ -48451,7 +48561,7 @@ index c5c15dbed..210a7c51f 100644
      episodeLayout: device<EpisodeLayout>(
        'aiostreams-web-interface-episode-layout',
        'auto',
-@@ -617,7 +631,8 @@ export const settings = {
+@@ -617,7 +639,8 @@ export const settings = {
      artGlass: device<boolean>('aiostreams-web-theme-art-glass', false),
    },
    playback: {
@@ -48461,7 +48571,7 @@ index c5c15dbed..210a7c51f 100644
        'aiostreams-web-skip-versions',
      ]),
      preloadVersions: syncedFlag('preloadVersions'),
-@@ -651,9 +666,12 @@ export const settings = {
+@@ -651,9 +674,12 @@ export const settings = {
      lead: syncedChoice<number>('nextLead', NEXT_LEADS, 30, [
        'aiostreams-web-next-lead',
      ]),
@@ -48477,7 +48587,7 @@ index c5c15dbed..210a7c51f 100644
      fallbackFirst: syncedFlag('nextFallbackFirst', true, [
        'aiostreams-web-next-fallback-first',
      ]),
-@@ -725,9 +743,10 @@ export const settings = {
+@@ -725,9 +751,10 @@ export const settings = {
        CACHE_SIZES
      ),
      quality: device<number>('aiostreams-web-player-quality', 0, QUALITIES),

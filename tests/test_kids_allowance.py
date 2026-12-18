@@ -157,3 +157,22 @@ def test_the_setting_is_minutes_or_nothing():
 
 def test_plain_words():
     assert [kids.hm(m) for m in (1, 45, 60, 90, 120)] == ["1 min", "45 min", "1 h", "1 h 30 min", "2 h"]
+
+
+def test_only_the_playing_episode_finishes(store):
+    """The owner's k2 (2026-12-18): a series' next episode doesn't start at bedtime or with the time used up; the
+    episode playing does go on, and asking for the next one's versions ahead of time doesn't make it the one playing."""
+    store.kid_row["settings"]["allowance"] = 1
+    today = day(time.time())
+    start("/api/tv/addon/streams/series/tt0000002:1:1")
+    start("/api/tv/addon/play/series/tt0000002:1:1")
+    start("/api/tv/addon/streams/series/tt0000002:1:2")   # (the player's look-ahead, before the time is up)
+    assert kids._PLAYING[7][0] == "tt0000002:1:1"
+    store.kids_time_add(7, today, 61)
+    start("/api/tv/addon/play/series/tt0000002:1:1")   # (the one playing: another version, a reload)
+    start("/api/tv/addon/streams/series/tt0000002:1:1")
+    for path in ("/api/tv/addon/play/series/tt0000002:1:2", "/api/tv/addon/streams/series/tt0000002:1:2",
+                 "/api/tv/addon/play/series/kitsu:12:2"):
+        with pytest.raises(HTTPError) as e:
+            start(path)
+        assert e.value.status == 403, path
