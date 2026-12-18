@@ -3541,6 +3541,90 @@ try {
         await p1Api("/api/tv/later", { video: { id: "vvvvvvvvvv1" }, on: false });
         for (const v of ["vvvvvvvvvv1", "vvvvvvvvvv2"]) await p1Api("/api/tv/positions/" + v, null, "DELETE");
       }
+      {   // (0.2.446, the owner's i1) one Up next list that shows exactly what will play, each row marked Queue, the
+          // list (by its name) or Suggested: on a video's page and in the player's Queue and Up next; and what really
+          // plays next is its first row: your queue's video, then the playlist goes on from where it was
+        const u1Route = (r) => r.continue({ url: r.request().url().replace(/([?&])caps=[^&]*/, "$1caps=av1%3A720p30%2Copus") }).catch(() => {});
+        const u1Api = (path, body, method = "POST") => page.evaluate(([path, body, method]) => fetch(path, { method, headers: { "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined })
+          .then((r) => r.json()).catch(() => null), [path, body, method]);
+        const u1Playing = (vid) => page.waitForFunction((vid) => { const v = document.querySelector("video[data-ui=video]");
+          return decodeURIComponent(location.hash).startsWith("#/play/video:" + vid) && !!v && !v.paused && v.currentTime > 0.3; }, vid, { timeout: 45000 }).then(() => true, () => false);
+        const u1Rows = (want) => page.waitForFunction((want) => { const r = [...document.querySelectorAll("[data-ui=up-next-list] [data-row=up-next]")]
+          .map((e) => [e.dataset.id, e.dataset.from, e.querySelector("[data-ui=up-next-mark]")?.textContent.trim()].join(":")).join();
+          return (want instanceof Array ? want.includes(r) : r === want) && r; }, want, { timeout: 20000 }).then((h) => h.jsonValue(), () =>
+          page.evaluate(() => "got " + [...document.querySelectorAll("[data-ui=up-next-list] [data-row=up-next]")].map((e) => [e.dataset.id, e.dataset.from, e.querySelector("[data-ui=up-next-mark]")?.textContent.trim()].join(":")).join()));
+        const u1Sheet = async () => {   // (the player's More → Queue and Up next; a menu just picked from is still closing: once more then)
+          for (let i = 0; i < 5; i++) {
+            await page.mouse.move(400, 300); await page.mouse.move(430, 330);
+            await page.locator("button[data-name=yt-actions]").click({ timeout: 10000 }).catch(() => {});
+            if (await page.waitForFunction(() => document.querySelector("button[data-name=yt-actions]")?.getAttribute("aria-expanded") === "true", null, { timeout: 2000 }).then(() => true, () => false)) break;
+          }
+          await page.locator("[role=menu][data-state=open] [data-ui=player-menu-action][data-name=queue]").click({ timeout: 10000 }).catch(() => {});
+        };
+        const u1Close = async () => { await page.keyboard.press("Escape"); await page.waitForFunction(() => !document.querySelector("[role=dialog]"), null, { timeout: 8000 }).catch(() => {}); };
+        const u1End = () => page.evaluate(() => { const v = document.querySelector("video[data-ui=video]"); v.currentTime = Math.max(0, v.duration - 1.5); return v.play().catch(() => {}); });
+        const u1Videos = ["vvvvvvvvvv1", "vvvvvvvvvv2", "mmmmmmmmmm1"];
+        await page.route("**/api/tv/play/*", u1Route);
+        for (const v of u1Videos) await u1Api("/api/tv/positions/" + v, null, "DELETE");
+        await u1Api("/api/tv/queue", { op: "clear" });
+        await page.evaluate(() => { for (const k of Object.keys(sessionStorage)) if (k.startsWith("encore.ytQueue")) sessionStorage.removeItem(k); });
+        // every suggestion watched (as on a whole run by now: a video played and left counts as seen): nothing is shown as
+        // about to play, and the list says why
+        const u1Sugg = ["vvvvvvvvvv2", "mmmmmmmmmm1"];
+        const u1Show = await page.evaluate(() => { const was = localStorage.getItem("encore.ytShowWatched"); localStorage.removeItem("encore.ytShowWatched"); return was; });   // (Hide watched on, its default)
+        for (const v of u1Sugg) await u1Api("/api/tv/seen", { video: v, watched: true });
+        await page.goto("about:blank");
+        await page.goto(BASE + "/next/#/item/video:vvvvvvvvvv1");
+        const u1None = await page.waitForFunction(() => { const l = document.querySelector("[data-ui=up-next-list]");
+          return !!l && !l.querySelector("[data-row=up-next]") && l.querySelector("[data-ui=up-next-then]")?.textContent; }, null, { timeout: 20000 }).then((h) => h.jsonValue(), () => "");
+        ok(/watched/.test(u1None), `(0.2.446) the new look: with every suggestion watched, Up next shows no video as about to play and says so ("${u1None}")`);
+        // a video by itself, nothing queued, no list: the one row is YouTube's suggestion (marked not watched for this:
+        // Hide watched leaves a watched one out)
+        for (const v of u1Sugg) await u1Api("/api/tv/seen", { video: v, watched: false });
+        await page.goto("about:blank");
+        await page.goto(BASE + "/next/#/item/video:vvvvvvvvvv1");
+        const u1Alone = await u1Rows(["vvvvvvvvvv2:suggested:Suggested", "mmmmmmmmmm1:suggested:Suggested"]);
+        ok(!u1Alone.startsWith("got "), `(0.2.446) the new look: a video's page has one Up next list; with nothing queued and no list, its one row is YouTube's suggestion, marked Suggested (${u1Alone})`);
+        // a video added to your queue, then a playlist's Play all: the queue's first, then the playlist's next by its name
+        await u1Api("/api/tv/queue", { op: "add", video: { id: "mmmmmmmmmm1", title: "Old Muxed Video" } });
+        await page.goto("about:blank");
+        await page.goto(BASE + "/next/#/item/ytlist:PLfakeplaylist01");
+        await page.locator("[data-ui=youtube-playlist-actions] [data-name=play-all]:not([disabled])").click({ timeout: 20000 }).catch(() => {});
+        const u1First = await u1Playing("vvvvvvvvvv1");
+        await page.evaluate(() => document.querySelector("video[data-ui=video]")?.pause());
+        await u1Sheet();
+        const u1Both = await u1Rows("mmmmmmmmmm1:queue:Queue,vvvvvvvvvv2:list:Fake Playlist");
+        const u1Then = await page.evaluate(() => document.querySelector("[data-ui=up-next-list] [data-ui=up-next-then]")?.textContent || "");
+        ok(u1First && !u1Both.startsWith("got ") && /suggestion/.test(u1Then),
+          `(0.2.446) the new look's player: Queue and Up next is one list in the order things play: your queue's video marked Queue, then the playlist's next marked with its name, then it says YouTube's suggestions follow (${u1First}; ${u1Both}; "${u1Then}")`);
+        ok(await page.evaluate(() => !!document.querySelector("[data-ui=up-next-list] [data-ui=youtube-queue-video][data-id=mmmmmmmmmm1] [data-name=queue-remove]") && !!document.querySelector("[data-ui=up-next-list] [data-name=queue-clear]")
+          && !document.querySelector("[data-ui=up-next-row] [data-name=queue-remove]") && document.querySelectorAll("[data-ui=youtube-related-video]").length > 0),
+          "(0.2.446) the new look's player: a queue row keeps Remove and the queue its Clear, a list row has neither, and Related is still under the list");
+        await u1Close();
+        // what really plays at the video's end is the list's first row: the queued video
+        await u1End();
+        const u1Queued = await u1Playing("mmmmmmmmmm1");
+        ok(u1Queued, "(0.2.446) the new look's player: at the video's end the list's first row plays, the queued video (" + await page.evaluate(() => location.hash) + ")");
+        // …and the playlist is still on: its next video is now the first row, and plays at this one's end
+        await page.evaluate(() => document.querySelector("video[data-ui=video]")?.pause());
+        await u1Sheet();
+        const u1Held = await u1Rows("vvvvvvvvvv2:list:Fake Playlist");
+        ok(!u1Held.startsWith("got ") && await waitFor(page, () => fetch("/api/tv/queue").then((r) => r.json()).then((d) => !d.items.length)),
+          `(0.2.446) the new look's player: while the queued video plays, the list shows the playlist's next video, and the queue is empty (${u1Held})`);
+        await u1Close();
+        await u1End();
+        const u1Listed = await u1Playing("vvvvvvvvvv2");
+        ok(u1Listed, "(0.2.446) the new look's player: after the queued video the playlist goes on where it was (" + await page.evaluate(() => location.hash) + ")");
+        // (as it was, for the checks after)
+        await page.evaluate(() => document.querySelector("video[data-ui=video]")?.pause());
+        await page.goto("about:blank");
+        await page.goto(BASE + "/next/");
+        await u1Api("/api/tv/queue", { op: "clear" });
+        for (const v of u1Videos) { await u1Api("/api/tv/positions/" + v, null, "DELETE"); await u1Api("/api/tv/seen", { video: v, watched: null }); }
+        await page.evaluate(() => { for (const k of Object.keys(sessionStorage)) if (k.startsWith("encore.ytQueue")) sessionStorage.removeItem(k); });
+        if (u1Show !== null) await page.evaluate((was) => localStorage.setItem("encore.ytShowWatched", was), u1Show);
+        await page.unroute("**/api/tv/play/*", u1Route);
+      }
       {   // (0.2.440, the owner's idea i2) the sleep timer's "At the end of this chapter": the fake video's first chapter
         // ends at 3 s; picked in it, the video fades, pauses there and the screen goes black until a press
         await page.evaluate(() => fetch("/api/tv/positions/vvvvvvvvvv1", { method: "DELETE" }).then((r) => r.status));
@@ -10686,6 +10770,82 @@ try {
       ok(stopped && here && await rp.evaluate(() => localStorage.getItem("tv.cast") === null),
         `(0.2.420) the new look: Continue here stops it on the TV and plays it on the phone at once, casting over (${stopped}, ${here}, ${await rp.evaluate(() => location.hash)})`);
     }
+    await rc.close(); await tc.close();
+  }
+  {   // (0.2.445, the owner's idea i2) "Watch this on the TV?": something starts playing on a phone or a computer while a
+    // TV of yours is on and idle: a small offer, whose button plays it there and stops it here. Not with the switch off,
+    // not while the TV plays something, and its ✕ isn't asked again for that title. Its own TV and its own browser.
+    const tc = await browser.newContext({ viewport: { width: 960, height: 540 }, storageState: await ctx.storageState() });
+    await tc.addInitScript(FAKE);
+    await tc.addInitScript(() => { try { localStorage.setItem("tv.screenId", JSON.stringify("idletesttv000001")); } catch { /* fine */ }
+      window.__isTV = true; const b = window.EncoreTVAndroid; b.isTV = () => true; b.deviceName = () => "Idle test TV"; });
+    const tv = await tc.newPage();
+    await tv.goto(BASE + "/#/");
+    const rc = await browser.newContext({ viewport: { width: 1280, height: 800 }, storageState: await ctx.storageState() });
+    const rp = await rc.newPage();
+    const errs = []; rp.on("pageerror", (e) => errs.push(String(e)));
+    await rp.goto(BASE + "/next/#/");
+    const tvIs = (idle) => waitFor(rp, (idle) => fetch("/api/tv/screens").then((r) => r.json()).then((d) => { const s = d.screens.find((x) => x.id === "idletesttv000001");
+      return !!s && (!(s.now?.video || s.state?.video)) === idle; }), idle, { timeout: 20000 }).then(() => true, () => false);
+    const open = async (id) => { await rp.goto("about:blank"); await rp.goto(BASE + "/next/#/"); await rp.locator("[data-name=screens]:not([data-ui=dialog]):visible").first().waitFor({ timeout: 20000 });   // (a page to go back to)
+      await rp.goto(BASE + `/next/#/play/video:${id}?source=`); await rp.locator("[data-page=player]").waitFor({ timeout: 20000 }); };
+    const offer = rp.locator("[data-ui=idle-tv-offer]");
+    const offered = (ms) => offer.waitFor({ timeout: ms }).then(() => true, () => false);
+    const idleFirst = await tvIs(true);
+    await open("vvvvvvvvvv1");
+    const shown = await offered(15000);
+    const says = shown ? (await offer.locator("[data-ui=idle-tv-offer-text]").innerText()).trim() : "";
+    // (it covers none of the player's buttons)
+    const covers = shown ? await rp.evaluate(() => { const o = document.querySelector("[data-ui=idle-tv-offer]").firstElementChild.getBoundingClientRect();
+      return [...document.querySelectorAll("[data-page=player] button")].filter((b) => { const r = b.getBoundingClientRect();
+        return r.width > 0 && r.height > 0 && r.left < o.right && r.right > o.left && r.top < o.bottom && r.bottom > o.top; }).map((b) => b.getAttribute("data-name") || b.getAttribute("aria-label") || "?"); }) : ["none shown"];
+    ok(idleFirst && shown && says === "Watch this on Idle test TV?" && !covers.length,
+      `(0.2.445) the new look: a video starts here while a TV of yours is on and idle: "Watch this on <the TV>?" shows, over none of the player's buttons (${idleFirst}, ${shown}, "${says}", ${JSON.stringify(covers)})`);
+    const sentPlays = [];
+    rp.on("request", (r) => { if (r.method() === "POST" && /\/api\/tv\/screens\/idletesttv000001\/command$/.test(r.url())) { try { const b = r.postDataJSON(); if (b?.cmd === "play") sentPlays.push(b); } catch { /* not JSON */ } } });
+    await offer.locator("[data-name=idle-tv-watch]").click({ timeout: 5000 }).catch(() => {});
+    const went = await waitFor(tv, () => window.__fake.log.some((l) => l[0] === "play" && l[1].id === "vvvvvvvvvv1"), null, { timeout: 20000 }).catch(() => false);
+    const remote = rp.locator("[data-ui=screen-remote]");
+    const remoteOpen = await remote.waitFor({ timeout: 10000 }).then(() => true, () => false);
+    const stoppedHere = await rp.waitForFunction(() => !/^#\/play\//.test(location.hash) && !document.querySelector("[data-page=player], [data-ui=idle-tv-offer]"), null, { timeout: 10000 }).then(() => true, () => false);
+    ok(went && remoteOpen && stoppedHere && sentPlays.at(-1)?.video?.id === "vvvvvvvvvv1",
+      `(0.2.445) the new look: its Watch there plays the video on the TV, stops it here and opens the TV's remote (${went}, ${remoteOpen}, ${stoppedHere}, ${await rp.evaluate(() => location.hash)})`);
+    await remote.locator("[data-name=remote-leave]").click({ timeout: 10000 }).catch(() => rp.keyboard.press("Escape"));
+    await remote.waitFor({ state: "detached", timeout: 10000 }).catch(() => {});
+    // the TV plays it now: another video started here isn't offered
+    const busy = await tvIs(false);
+    await open("vvvvvvvvvv2");
+    const whilePlaying = await offered(6000);
+    ok(busy && !whilePlaying && await rp.locator("[data-page=player]").count() === 1, `(0.2.445) the new look: not offered while the TV is playing something (${busy}, ${whilePlaying})`);
+    // the TV stopped, idle again, but the switch off in Settings → Account: nothing offered
+    await rp.evaluate(() => fetch("/api/tv/screens/idletesttv000001/command", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ cmd: "stop" }) }));
+    await tv.goto(BASE + "/#/");
+    const idleAgain = await tvIs(true);
+    await rp.goto(BASE + "/next/#/settings?tab=account");
+    const sw = rp.locator("[data-name=encore-offer-tv] [role=switch]").first();
+    await sw.waitFor({ timeout: 20000 });
+    const wasOn = await sw.getAttribute("aria-checked");
+    await sw.click();
+    const keptOff = await rp.evaluate(() => localStorage.getItem("encore.offerIdleTv") === "false");
+    await open("vvvvvvvvvv2");
+    const whileOff = await offered(6000);
+    ok(idleAgain && wasOn === "true" && keptOff && !whileOff,
+      `(0.2.445) the new look's Account: Offer to watch on an idle TV is on to start with; off, nothing is offered though the TV is idle (${idleAgain}, ${wasOn}, ${keptOff}, ${whileOff})`);
+    // on again: offered; its ✕ closes it without touching the video, and that title isn't asked again
+    await rp.goto(BASE + "/next/#/settings?tab=account");
+    await sw.waitFor({ timeout: 20000 });
+    await sw.click();
+    const keptOn = await rp.evaluate(() => localStorage.getItem("encore.offerIdleTv") === null);
+    await open("vvvvvvvvvv2");
+    const again = await offered(15000);
+    await offer.locator("[data-name=idle-tv-close]").click({ timeout: 5000 }).catch(() => {});
+    const closed = await offer.waitFor({ state: "detached", timeout: 5000 }).then(() => true, () => false);
+    const playsOn = await rp.evaluate(() => /^#\/play\//.test(location.hash) && !!document.querySelector("[data-page=player]"));
+    await open("vvvvvvvvvv2");
+    const askedAgain = await offered(6000);
+    ok(keptOn && again && closed && playsOn && !askedAgain && !sentPlays.some((b) => b.video?.id === "vvvvvvvvvv2"),
+      `(0.2.445) the new look: on again it's offered; its ✕ closes it, the video plays on here, and that title isn't asked again (${keptOn}, ${again}, ${closed}, ${playsOn}, ${askedAgain})`);
+    ok(!errs.length, "(0.2.445) the new look's offer of an idle TV: no page errors (" + errs.slice(0, 3).join(" | ") + ")");
     await rc.close(); await tc.close();
   }
   {   // (0.2.438, the audit's i1) Hide Shorts and Hide watched for your YouTube feed (Home's rows, Discover's From your
