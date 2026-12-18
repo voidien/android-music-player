@@ -21,7 +21,14 @@ subscriptions, downloads) are kept apart in `tv_*` tables.
 | Android app | `android-tv/` | Forked from `android/`: WebView + bridge (`window.EncoreTVAndroid`) + Media3 service. Adds DASH, a native `PlayerView`, PiP, TV launcher |
 | CI / publishing | `checks.yml` (job `android-tv`), `android-tv.yml` | Publishes to the `android-tv-apk` branch and `android-tv-latest` release; signing key from secrets |
 
-## The new look (`/next/`, from 0.2.213)
+## The new look (`/next/`, from 0.2.213; at `/` since the switch)
+
+**Since the switch** (the end of December 2026, its own release; docs/new-look-switch-plan.md §B): the new look is
+the site's page at `/` (and still at `/next/`, as shared links have it); today's page is at `/classic/` until the end
+of January 2027, reached from the new look's menu (Today's page) and wherever it sends you there (`toTodays`); today's
+links at `/` (a phone notification's, the Play Next row's) open the new look's own pages (`todaysLinkAtStart`). There is
+no switch per device any more: the history below says "stays on today's page" for many things that have since come to
+the new look (the audit's parity, 0.3.0).
 
 The UI overhaul (docs/ui-overhaul-research.md section 8, approved 2026-12-11): AIOStreams' web app and interface kit
 (AGPL-3.0), in Encore's colours and name, on Encore's own server. It's not a Jellyfin client, and stream links stay on
