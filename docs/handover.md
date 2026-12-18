@@ -901,6 +901,50 @@
   has `data-ui="player-channel-extras"`: what's next, Favourite, Guide, and pills `player-channels-show` (More in
   its group, Favourites, All channels). Checks: tv_web_test "(0.2.430" (four; the Channels button is pressed in the
   page, since a test's click waits on the sliding controls).
+- **0.2.431 candidate (the audit's s1, first half; fork `encore-tv-ui-431`):** Settings → Account in the new look
+  has what today's Account still held (app/settings/encore-account.tsx, cards by `data-name`): `SignInTv`
+  (`encore-sign-in-tv`: `POST /api/tv/link`, the code, what's asking, then Sign it in; not on a TV), `SpeedTest`
+  (`encore-speed-test`: `/api/connection`, `/api/speedtest?mb=200` for up to 10 s, `/api/speedtest/result`),
+  `Passkeys` (`encore-passkeys`; lib/encore/passkeys.ts is today's web-shared/passkey.js: WebAuthn, or the app's
+  `passkeyCreate`; not on a TV) and `AniList` (`encore-anilist`: `/api/tv/anilist`, a QR and short link, asked every
+  3 s while the link is out). Not for a kids profile. **Not carried over:** the passkey card's "Lock this site on this
+  device" (today's `SiteLock`, which only today's page enforces; in .claude/solo-questions.md). Checks: tv_web_test
+  "(0.2.431" (four; passkeys on `localhost` with a pretend fingerprint reader).
+- **0.2.432 candidate (the audit's s1, second half; fork `encore-tv-ui-432`):** the rest of today's Account in the new
+  look's Settings:
+  - `EncoreDefaultSound` (app/settings/encore.tsx; card `encore-default-sound` at the top of Settings → Audio:
+    `tv_sound` through `/api/me/settings`).
+  - app/settings/encore-device.tsx: `EncoreCaptionLook` (card `encore-caption-look` in Settings → Subtitles, only where
+    the app has `setCaptionStyle`: today's `tv.cc` on the device, eight Selects by `data-name` pos/size/font/color/edge/
+    edgeColor/bg/bgOpacity, `sample`, `reset`) and `EncoreAppOwn` (under Settings → Encore TV app: card `app-server`
+    with `change-server`; card `app-own` with `app-lock` (`__appLockDone`), `alerts`, `type-notify` (phones),
+    `controls-style`, `controls-dim`, `frame-rate`, `pause-tv-off` (TVs), each shown only when the app's bridge has it).
+  - Settings → Account's "Your other settings" stays (first in More of Encore TV), now saying what's left on today's
+    Account: a TV's Size, Encore's themes, HDR on or off, the list layouts (the audit's s2).
+  - Checks: tv_web_test "(0.2.432" (four, after the "(0.2.408" app block; the pretend bridge gets the app's own
+    settings in an init script). Not looked at on the phone or the box.
+- **0.2.435 candidate (the audit's s2, five of its eight; fork `encore-tv-ui-435`, on 432):** app/settings/
+  encore-more.tsx: `EncoreSize` (a TV's Size, `tv.uiSize`, card `encore-size` in Interface; lib/tv.ts sizes again on
+  a resize event), `EncoreHdr` (card `encore-hdr` in Playback, only where the app's `decoders()` has `hdr:`; `tv.hdr`),
+  `EncoreUpdates` (card `encore-updates` in About: `whats-new`, and `whats-coming` for an admin, dialog
+  `server-notes`), `EncoreYoutubeRow` (Account's first card; `open-music-account` off a TV). The dot:
+  features/updates/ready.ts `useUpdateReady` → `update-dot` in components/shell/nav/account.tsx `YouIcon`. Server
+  stats: `YourDebrid` (panel `your-debrid`, `/api/tv/debrid?active=1`). **A playback change:** where the app's own
+  player plays, a YouTube video is now asked for with the app's decoders (`appPlayerCaps` in lib/encore/playback.ts,
+  as today's `Caps.get`), not the web view's; without `hdr:` when HDR is off. The app's player's HDR switch (a
+  message with no video id) is taken in lib/encore/app-engine.ts: it saves `tv.hdr` and says "from the next video"
+  (today's plays the video again at once: not done). Checks: tv_web_test "(0.2.435" (five). Not looked at on the box.
+  Left of s2: Encore's 12 themes, a TV's settings as big cards, Text only and Compact layouts.
+- **Helpers building in parallel (started 06:15 UTC 18 Dec, to report by 09:15):** the audit's n1 (anime) as 0.2.433
+  in `../encore-wt-433` with fork copy `../encore-web-433` (branch `encore-tv-ui-433`), and p1 (the browser player) as
+  0.2.434 in `../encore-wt-434` with `../encore-web-434`; both branch from 430, so each needs replaying onto the step
+  before it (fork: cherry-pick, take either `en-GB.po` and run `lingui extract` again; build with `ENCORE_WEB=<copy>`).
+- **0.2.433 candidate (the audit's n1; fork `encore-tv-ui-433`, on 430):** anime in the new look, as today's Anime page.
+  - Long seasons (over 50 episodes, any show; `LONG_EPISODES`): new `app/item/_components/long-episodes.tsx`, `LongEpisodes` (used by `Seasons` in place of the row or list): `data-ui="long-episodes"`, headings `episode-block` (`data-block` = its first episode, `data-arc`, `aria-expanded`; parts `episode-block-name`, `episode-block-state`), one open at a time, the one with your next episode first; an anime's arcs (`/api/tv/anime/<aid>` `arcs`) as the blocks, blocks of 50 for the rest; watched = the episode's mark or the anime list's progress. `long-episodes-option` `hide` / `newest` (localStorage `encore-long-eps:hide|newest`, per device), `long-episodes-jump` (Go to episode; hidden on a TV), the number keys (`long-episodes-number`; not while the page is kept behind another: `usePageShown`). `AnimeArcs`' links call `openEpisodeBlock` (event `OPEN_BLOCK`), which opens the arc's block; with no long list they still open the first episode's page.
+  - `app/item/_components/anime.tsx`: `useAnimePage(aid)`, `anilistOf(item)` (the parts take `aid` now); `AnimeEntry`'s `anime-start-over` (`{status: CURRENT, progress: 0, reset: true}`); `AnimeFacts` (`anime-facts`: `anime-names` romaji and native, `anime-studio`, `anime-next` "Episode N comes out…", `anime-remind` through `POST /api/tv/reminders {kind: "anime"}` unless Watching/Rewatching or a kids profile); `AnimeRecommendations` (row `anime-recommendations`, "Recommended on AniList"); `AnimeCards`, `AnimeOthers`, `AnimeOthersOf` ("Can't play here yet", `anime-others`, `anime-others-note`).
+  - An anime without a Kitsu id: new route `/anime/$animeId` (`to.anime`), `app/anime/page.tsx` `AnimePage` (`anime-page`, `anime-unplayable`, `anime-sites`; it moves on to `series|movie:kitsu:<id>` once the answer has `kitsu`). `lib/encore/anime.ts`: `animeLink` (`AnimeLink`), `animeOthers({genre | search})`, `cardsFor`; `animeSeason` returns `others`. Shown under Seasons (in place of the old "N more aren't shown" line), Discover's Anime lists and Search's Anime; Seasons and more's tabs without Kitsu open `/anime/<id>` instead of today's page.
+  - Mocks: `mock_media.py` AniList 1005 "Unmapped Anime" (no Kitsu id; in Search, in Season only under genre Mystery, in 1100's recommendations), the addon's `meta/series/kitsu:100|101` (120 episodes, so the long anime open as shows).
+  - Checks: tv_web_test "(0.2.433" (19, own page `np`, after Home's Anime: plan to watch); today's long-anime block and `tests/tv_anime_test.py` rerun against the changed mocks. Not built: Skip filler as a switch on the list (the new look has Skip fillers in Playback); the item page's Play still follows watched marks, not the anime list's progress ("Play S01E01" with Ep 60 on the list): a gap for later. Not checked: a TV remote on the block headings.
 - **Live TV, left as it is:** the global search page still finds only channels (Discover's box finds programmes). Next:
   settings s1, s2, anime n1, the browser player p1, ideas i1, i2.
 - **Batches:** 0.2.418 released (414–418); 0.2.422 released (419–422, run 50230713726); 0.2.427 released (423–427, run

@@ -3828,6 +3828,204 @@ try {
       await bp.close();
       await uctx.close();
     }
+    {   // (0.2.432, the audit's s1, second half) the rest of today's Account in the new look's Settings: the app's own
+      // settings under its version (the server, app lock, alerts, the typing notification, the controls, the frame rate,
+      // pause when the TV is off), the look of the app's player's subtitles, and the default Sound
+      const more = (tv) => [(isTv) => {
+        const B = window.EncoreTVAndroid, log = window.__fake.log, S = { lock: false, alerts: true, type: true, style: "standard", dim: "normal", off: true };
+        B.isTV = () => isTv;
+        B.appLockSupported = () => true;
+        B.appLock = () => S.lock;
+        B.setAppLock = (on) => { log.push(["setAppLock", on]); S.lock = on; setTimeout(() => window.__appLockDone && window.__appLockDone(on), 30); };
+        B.alertsOn = () => S.alerts;
+        B.setAlerts = (on) => { log.push(["setAlerts", on]); S.alerts = on; };
+        B.typeNotifyOn = () => S.type;
+        B.setTypeNotify = (on) => { log.push(["setTypeNotify", on]); S.type = on; };
+        B.controlsStyle = () => S.style;
+        B.setControlsStyle = (v) => { log.push(["setControlsStyle", v]); S.style = v; };
+        B.controlsDim = () => S.dim;
+        B.setControlsDim = (v) => { log.push(["setControlsDim", v]); S.dim = v; };
+        B.pauseWhenTvOff = () => S.off;
+        B.setPauseWhenTvOff = (on) => { log.push(["setPauseWhenTvOff", on]); S.off = on; };
+        B.setCaptionStyle = (j) => log.push(["setCaptionStyle", JSON.parse(j)]);
+        localStorage.setItem("encore.newLook", "1");
+      }, tv];
+      const logged = (p, name) => p.evaluate((n) => window.__fake.log.filter((l) => l[0] === n).map((l) => l[1]), name);
+      const choose = async (p, name, text) => {
+        await p.locator(`[data-name="${name}"] button`).first().click();
+        await p.locator(`[role=option]:has-text("${text}")`).first().click();
+      };
+      const sw = (p, name) => p.locator(`[data-name="${name}"] button[role=switch]`).first();
+      // a phone's app
+      const pctx = await browser.newContext({ viewport: { width: 420, height: 860 }, storageState: await ctx.storageState() });
+      await pctx.addInitScript(FAKE);
+      await pctx.addInitScript(...more(false));
+      const pp = await pctx.newPage();
+      await pp.goto(BASE + "/next/#/settings?tab=encore-app");
+      await pp.locator('[data-name="app-own"]').waitFor({ timeout: 15000 });
+      const rows = await pp.evaluate(() => ["app-lock", "alerts", "type-notify", "controls-style", "controls-dim", "frame-rate", "pause-tv-off"]
+        .filter((n) => document.querySelector(`[data-name="app-own"] [data-name="${n}"]`)).join(" "));
+      await pp.locator('[data-name="change-server"]').click();
+      const changed = (await logged(pp, "changeServer")).length === 1;
+      await sw(pp, "app-lock").click();
+      await pp.getByText("App lock is on").first().waitFor({ timeout: 5000 });
+      const lockOn = await sw(pp, "app-lock").getAttribute("aria-checked");
+      await sw(pp, "alerts").click();
+      await sw(pp, "type-notify").click();
+      await choose(pp, "controls-style", "Big, near the bar");
+      await choose(pp, "controls-dim", "A little");
+      await choose(pp, "frame-rate", "Movies & shows only");
+      const told = JSON.stringify([await logged(pp, "setAppLock"), await logged(pp, "setAlerts"), await logged(pp, "setTypeNotify"),
+        await logged(pp, "setControlsStyle"), await logged(pp, "setControlsDim"), await logged(pp, "setFrameRate")]);
+      ok(rows === "app-lock alerts type-notify controls-style controls-dim frame-rate" && changed && lockOn === "true"
+        && told === '[[true],[false],[false],["big"],["light"],["movies"]]',
+        `(0.2.432) the new look in a phone's app: Settings → Encore TV app has Change server, app lock, alerts, the typing notification, the controls and the frame rate, each told to the app (${rows}; ${changed}, ${lockOn}, ${told})`);
+      // the look of the app's player's subtitles
+      await pp.goto("about:blank");
+      await pp.goto(BASE + "/next/#/settings?tab=subtitles");
+      await pp.locator('[data-name="encore-caption-look"]').waitFor({ timeout: 15000 });
+      await choose(pp, "size", "Large");
+      await choose(pp, "color", "Yellow");
+      await waitFor(pp, () => window.__fake.log.filter((l) => l[0] === "setCaptionStyle").length >= 2, null, { timeout: 5000 });
+      const cc = (await logged(pp, "setCaptionStyle")).pop();
+      const kept = await pp.evaluate(() => JSON.parse(localStorage.getItem("tv.cc") || "{}"));
+      const sample = await pp.locator('[data-name="encore-caption-look"] [data-name="sample"]').evaluate((e) => `${e.style.fontSize} ${getComputedStyle(e).color}`);
+      await pp.locator('[data-name="encore-caption-look"] [data-name="reset"]').click();
+      await waitFor(pp, () => localStorage.getItem("tv.cc") === "{}", null, { timeout: 5000 });
+      const back = (await logged(pp, "setCaptionStyle")).pop();
+      ok(cc.size === 1.25 && cc.color === "#FFFF00" && cc.pos === "bottom" && kept.size === 1.25 && kept.color === "#FFFF00" && sample === "125% rgb(255, 255, 0)"
+        && back.size === 1 && back.color === "#FFFFFF",
+        `(0.2.432) the new look in the app: Settings → Subtitles sets the look of the app's player's subtitles (kept on the device, told to the app, shown on a sample), and Back to the defaults (${JSON.stringify(cc)}, ${JSON.stringify(kept)}, ${sample}, ${back.size} ${back.color})`);
+      // the default Sound, kept with the profile
+      await pp.goto("about:blank");
+      await pp.goto(BASE + "/next/#/settings?tab=audio");
+      await pp.locator('[data-name="encore-default-sound"]').waitFor({ timeout: 15000 });
+      await choose(pp, "encore-default-sound", "Clear dialogue");
+      await waitFor(pp, async () => (await (await fetch("/api/me")).json()).settings.tv_sound === "dialogue", null, { timeout: 5000 });
+      await choose(pp, "encore-default-sound", "Off");
+      await waitFor(pp, async () => (await (await fetch("/api/me")).json()).settings.tv_sound === "off", null, { timeout: 5000 });
+      ok(true, "(0.2.432) the new look: Settings → Audio's Sound is the profile's default Sound (Clear dialogue, then Off again)");
+      await pctx.close();
+      // a TV's app: pause when the TV is off, no phone alerts; a browser has none of the app's
+      const tctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, storageState: await ctx.storageState() });
+      await tctx.addInitScript(FAKE);
+      await tctx.addInitScript(...more(true));
+      const tp = await tctx.newPage();
+      await tp.goto(BASE + "/next/#/settings?tab=encore-app");
+      await tp.locator('[data-name="app-own"]').waitFor({ timeout: 15000 });
+      const tvRows = await tp.evaluate(() => ["alerts", "type-notify", "frame-rate", "pause-tv-off"].filter((n) => document.querySelector(`[data-name="app-own"] [data-name="${n}"]`)).join(" "));
+      await sw(tp, "pause-tv-off").click();
+      const pauseTold = JSON.stringify(await logged(tp, "setPauseWhenTvOff"));
+      await tctx.close();
+      const wp = await ctx.newPage();
+      await wp.goto(BASE + "/next/#/settings?tab=subtitles");
+      await wp.getByText("Subtitles").first().waitFor({ timeout: 15000 });
+      await sleep(500);
+      const inBrowser = await wp.evaluate(() => !!document.querySelector('[data-name="encore-caption-look"]'));
+      await wp.close();
+      ok(tvRows === "frame-rate pause-tv-off" && pauseTold === "[false]" && !inBrowser,
+        `(0.2.432) the new look on a TV: Pause when the TV is switched off and no phone alerts; a browser has no card for the app's subtitles (${tvRows}, ${pauseTold}, ${inBrowser})`);
+    }
+    {   // (0.2.435, the audit's s2) settings the new look lacked: a TV's Size, HDR on or off on this device, What's new
+      // on demand and What's coming with a dot on your picture, who YouTube is signed in as, your Real-Debrid on Server stats
+      const sctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, storageState: await ctx.storageState() });
+      await sctx.addInitScript(FAKE);
+      await sctx.addInitScript(() => {
+        window.EncoreTVAndroid.isTV = () => true;
+        window.EncoreTVAndroid.appVersion = () => "1.0.150";
+        window.EncoreTVAndroid.decoders = () => "h264,hevc,ac3,vp9:2160p60,hdr:vp9";
+        localStorage.setItem("encore.newLook", "1"); localStorage.setItem("encore.next.appPlayer", "1");
+      });
+      await sctx.route("**/api/updates?app=tv", async (route) => {
+        try {
+          const r = await route.fetch(), d = await r.json();
+          d.changes = [{ version: d.version, title: "The newest thing", date: "2026-12-18", notes: ["A first note", "A second note"] }, { version: "0.2.1", title: "An older thing" }];
+          d.server = { status: { state: "waiting", message: "An update is waiting" }, coming: [{ version: "9.9.8", title: "Coming first" }, { version: "9.9.9", title: "Coming last", notes: ["What it brings"] }] };
+          await route.fulfill({ response: r, json: d });
+        } catch { /* the page went */ }
+      });
+      await sctx.route(/\/api\/tv\/debrid\?active=1/, (r) => r.fulfill({ json: { connected: true, username: "rd-me", premium_days: 40, active: { nb: 3, limit: 3 } } }).catch(() => {}));
+      const sp = await sctx.newPage();
+      const caps = [];
+      sp.on("request", (r) => { const m = /\/api\/tv\/play\/[^?]+\?caps=([^&]*)/.exec(r.url()); if (m) caps.push(decodeURIComponent(m[1])); });
+      // Size
+      await sp.goto(BASE + "/next/#/settings?tab=interface");
+      await sp.locator('[data-name="encore-size"]').waitFor({ timeout: 15000 });
+      const px = () => sp.evaluate(() => parseFloat(document.documentElement.style.fontSize));
+      const full = await px();
+      await sp.locator('[data-name="encore-size"] button').first().click();
+      await sp.locator('[role=option]:has-text("80%")').first().click();
+      await waitFor(sp, () => localStorage.getItem("tv.uiSize") === "0.8", null, { timeout: 5000 });
+      const small = await px();
+      await sp.locator('[data-name="encore-size"] button').first().click();
+      await sp.locator('[role=option]:has-text("100%")').first().click();
+      await waitFor(sp, () => localStorage.getItem("tv.uiSize") === "1", null, { timeout: 5000 });
+      ok(Math.abs(small / full - 0.8) < 0.01 && Math.abs(await px() - full) < 0.01,
+        `(0.2.435) the new look on a TV: Settings → Interface has Size, kept on the device and applied at once (${full}px → ${small}px → back)`);
+      // the dot, What's new and What's coming
+      const dot = await sp.locator("[data-ui=update-dot]").count();
+      await sp.goto("about:blank");
+      await sp.goto(BASE + "/next/#/settings?tab=about");
+      await sp.locator('[data-name="encore-updates"]').waitFor({ timeout: 15000 });
+      await sp.locator('[data-name="whats-new"]').click();
+      const notes = sp.locator("[data-ui=dialog][data-name=server-notes]");
+      await notes.waitFor({ timeout: 5000 });
+      const newText = (await notes.innerText()).replace(/\s+/g, " ");
+      await sp.locator("[data-name=server-notes-ok]").click();
+      await notes.waitFor({ state: "detached", timeout: 5000 });
+      await sp.locator('[data-name="whats-coming"]').click();
+      await notes.waitFor({ timeout: 5000 });
+      const comingText = (await notes.innerText()).replace(/\s+/g, " ");
+      await sp.locator("[data-name=server-notes-ok]").click();
+      ok(dot >= 1 && /The newest thing/.test(newText) && /A second note/.test(newText) && /An older thing/.test(newText)
+        && /→ 9\.9\.9/.test(comingText) && comingText.indexOf("Coming last") < comingText.indexOf("Coming first") && /What it brings/.test(comingText),
+        `(0.2.435) the new look: a dot on your picture when an update is ready; Settings → About has What's new any time and, for an admin, What's coming (${dot}; ${newText.slice(0, 120)}; ${comingText.slice(0, 120)})`);
+      // who YouTube is signed in as
+      await sp.goto("about:blank");
+      await sp.goto(BASE + "/next/#/settings?tab=account");
+      await sp.getByText(/Signed in to YouTube as|Not signed in to YouTube/).first().waitFor({ timeout: 15000 });
+      const yt = await sp.evaluate(() => /YouTube sign-in and your password are changed in Encore's music app/.test(document.body.innerText) && !document.querySelector('[data-name="open-music-account"]'));
+      const wp = await ctx.newPage();
+      await wp.goto(BASE + "/next/#/settings?tab=account");
+      await wp.getByText(/Signed in to YouTube as|Not signed in to YouTube/).first().waitFor({ timeout: 15000 });
+      const ytWeb = await wp.locator('[data-name="open-music-account"]').count();
+      // (a browser: no Size, no HDR)
+      await wp.goto("about:blank");
+      await wp.goto(BASE + "/next/#/settings?tab=playback");
+      await wp.getByText("Playback").first().waitFor({ timeout: 15000 });
+      await sleep(500);
+      const webHdr = await wp.locator('[data-name="encore-hdr"]').count();
+      await wp.close();
+      ok(yt && ytWeb === 1, `(0.2.435) the new look's Account says who YouTube is signed in as and where that and the password are changed, with Open it there in a browser (${yt}, ${ytWeb})`);
+      // HDR
+      await sp.goto("about:blank");
+      await sp.goto(BASE + "/next/#/settings?tab=playback");
+      await sp.locator('[data-name="encore-hdr"]').waitFor({ timeout: 15000 });
+      await sp.goto("about:blank");
+      await sp.goto(BASE + "/next/#/play/video:vvvvvvvvvv1");
+      await waitFor(sp, () => window.__fake.log.some((l) => l[0] === "play"), null, { timeout: 20000 });
+      const withHdr = caps.slice();
+      await sp.goto("about:blank");
+      await sp.goto(BASE + "/next/#/settings?tab=playback");
+      await sp.locator('[data-name="encore-hdr"] button[role=switch]').click();
+      await waitFor(sp, () => localStorage.getItem("tv.hdr") === "false", null, { timeout: 5000 });
+      caps.length = 0;
+      await sp.goto("about:blank");
+      await sp.goto(BASE + "/next/#/play/video:vvvvvvvvvv2");
+      await waitFor(sp, () => window.__fake.log.some((l) => l[0] === "play"), null, { timeout: 20000 });
+      // (the switch on the app's player turns it back on, for the next video)
+      await sp.evaluate(() => window.__encoreTVNative(JSON.stringify({ type: "hdr", on: true })));
+      await waitFor(sp, () => localStorage.getItem("tv.hdr") === "true", null, { timeout: 5000 });
+      ok(withHdr.length && withHdr.every((c) => /hdr:vp9/.test(c) && /vp9:2160p60/.test(c)) && caps.length && caps.every((c) => !/hdr:/.test(c) && /vp9:2160p60/.test(c)) && !webHdr,
+        `(0.2.435) the new look in the app: Settings → Playback has HDR for this device; YouTube is asked by what the app decodes, without HDR when it's off, and the player's own switch turns it back on (${withHdr[0]} → ${caps[0]}; a browser has no switch: ${webHdr})`);
+      // your Real-Debrid on Server stats
+      await sp.goto("about:blank");
+      await sp.goto(BASE + "/next/#/admin/stats");
+      await sp.locator('[data-ui=stats-panel][data-name="your-debrid"]').waitFor({ timeout: 15000 });
+      const rd = (await sp.locator('[data-name="your-debrid"]').innerText()).replace(/\s+/g, " ");
+      ok(/3 of 3 downloading at once · full: Get it ready waits for room/.test(rd) && /rd-me · premium 40 days/.test(rd), `(0.2.435) the new look's Server stats: your Real-Debrid, how many it's downloading of how many (${rd})`);
+      await sctx.close();
+    }
     {   // (0.2.374, the owner's a4 on the gaps page) the sleep timer through the TV app's own player: the app's Sleep timer
       // list sets it, the page tells the app what's set, and near the end the app fades, pauses and goes black itself
       const sctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, storageState: await ctx.storageState() });
@@ -5518,6 +5716,64 @@ try {
     ok(await page.locator("[data-ui=stats-part][data-name=speed] [data-ui=speed-row]").count() > 0,
       "the new look's Server stats: Speed, how long things took");
     await noError("Server stats");
+    {   // (0.2.431, the audit's s1) what today's Account still held, in the new look's Settings → Account: the speed
+      // test, signing a TV in with the code it shows, and connecting AniList (passkeys: tests/passkey_test.mjs)
+      await page.goto("about:blank");
+      await page.goto(BASE + "/next/#/settings?tab=account");
+      const speed = page.locator("[data-name=encore-speed-test]");
+      await speed.locator("[data-name=test]").click({ timeout: 20000 }).catch(() => {});
+      const tested = await speed.locator("[data-name=result][data-state=done]").waitFor({ timeout: 30000 }).then(() => true, () => false);
+      const speedSaid = (await speed.innerText().catch(() => "")).replace(/\s+/g, " ");
+      ok(tested && /[\d.]+ Mbps, through this server itself/.test(speedSaid) && /Enough for:.*4K remux/.test(speedSaid),
+        `(0.2.431) the new look's Account: Test connection says the speed, which way it connects and what that's enough for (${speedSaid.slice(0, 200)})`);
+      // a TV at its sign-in screen (another browser, signed out) asks for a code; typed here, confirmed, it's signed in
+      const tvctx = await browser.newContext();
+      const asked = await (await tvctx.request.post(BASE + "/api/auth/tv-code", { data: {} })).json();
+      const tvCard = page.locator("[data-name=encore-sign-in-tv]");
+      await tvCard.locator("input").fill(String(asked.code).toLowerCase(), { timeout: 10000 }).catch(() => {});
+      await tvCard.locator("[data-name=look]").click({ timeout: 10000 }).catch(() => {});
+      const confirmBtn = tvCard.locator("[data-name=confirm]");
+      const askedWho = await confirmBtn.waitFor({ timeout: 10000 }).then(() => tvCard.innerText(), () => "");
+      await confirmBtn.click({ timeout: 10000 }).catch(() => {});
+      let tvUser = null;
+      for (let i = 0; i < 20 && !tvUser; i++) { tvUser = (await (await tvctx.request.post(BASE + "/api/auth/tv-code/check", { data: { poll: asked.poll } })).json().catch(() => ({}))).user || null; if (!tvUser) await sleep(500); }
+      const boxBack = await tvCard.locator("input").waitFor({ timeout: 10000 }).then(() => true, () => false);
+      await tvctx.close();
+      ok(/Sign in ".+" as /.test(askedWho) && !!tvUser && boxBack, `(0.2.431) the new look's Account: Sign in a TV takes the code it shows, says what's asking, and signs it in (${askedWho.replace(/\s+/g, " ").slice(0, 120)}, ${tvUser?.username})`);
+      const al = page.locator("[data-name=encore-anilist]");
+      await al.locator("[data-name=connect]").click({ timeout: 15000 }).catch(() => {});
+      const qr = await al.locator("[data-name=link] [data-ui=pair-qr] svg").waitFor({ timeout: 15000 }).then(() => true, () => false);
+      const alUrl = (await al.locator("[data-name=link] [data-name=url]").innerText({ timeout: 10000 }).catch(() => "")).trim();
+      const phone = /\/al\/[a-z0-9]+$/.test(alUrl) ? await (await fetch("http://" + alUrl)).text() : "";
+      const seen = await al.locator("[data-name=state][data-connected]").waitFor({ timeout: 20000 }).then(() => true, () => false);
+      const alSaid = (await al.locator("[data-name=state]").innerText().catch(() => "")).trim();
+      await al.locator("[data-name=disconnect]").click({ timeout: 10000 }).catch(() => {});
+      const off = await al.locator("[data-name=connect]").waitFor({ timeout: 15000 }).then(() => true, () => false);
+      ok(qr && /Connected as ani_tester/.test(phone) && seen && /Connected as ani_tester/.test(alSaid) && off,
+        `(0.2.431) the new look's Account: Connect AniList shows a QR and a short link for the phone, sees it connect by itself, and disconnects (${qr}, ${alUrl}, ${seen}, ${alSaid}, ${off})`);
+      {   // passkeys (WebAuthn wants a name, not an address: localhost, with a pretend fingerprint reader)
+        const pctx = await browser.newContext();
+        const pp = await pctx.newPage();
+        const cdp = await pctx.newCDPSession(pp);
+        await cdp.send("WebAuthn.enable");
+        const { authenticatorId } = await cdp.send("WebAuthn.addVirtualAuthenticator", { options: {
+          protocol: "ctap2", transport: "internal", hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } });
+        const local = BASE.replace("127.0.0.1", "localhost");
+        await pp.goto(local + "/");
+        await pp.evaluate(() => fetch("/api/auth/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username: "viewer", password: "long enough pw" }) }));
+        await pp.goto(local + "/next/#/settings?tab=account");
+        const pk = pp.locator("[data-name=encore-passkeys]");
+        const none = await pk.getByText("No passkeys yet.").waitFor({ timeout: 30000 }).then(() => true, () => false);
+        await pk.locator("[data-name=add]").click({ timeout: 10000 }).catch(() => {});
+        const listed = await pk.locator("[data-name=remove]").waitFor({ timeout: 15000 }).then(() => true, () => false);
+        const held = (await cdp.send("WebAuthn.getCredentials", { authenticatorId })).credentials.length;
+        const pkSaid = (await pk.innerText().catch(() => "")).replace(/\s+/g, " ");
+        await pk.locator("[data-name=remove]").click({ timeout: 10000 }).catch(() => {});
+        const gone = await pk.getByText("No passkeys yet.").waitFor({ timeout: 15000 }).then(() => true, () => false);
+        await pctx.close();
+        ok(none && listed && held === 1 && /added/.test(pkSaid) && gone, `(0.2.431) the new look's Account: Passkeys adds one on this device, lists it, and removes it (${none}, ${listed}, ${held}, ${pkSaid.slice(0, 160)}, ${gone})`);
+      }
+    }
     // Profiles & server in the new look (0.2.250): the profiles (add, rename, delete), the server
     await page.goto(BASE + "/next/#/settings?tab=account");
     await adminCard.waitFor({ timeout: 15000 });
@@ -9929,6 +10185,141 @@ try {
     ok(!/Long Anime/.test(await row.textContent()), "the new look's Home: Anime: plan to watch holds only what's Plan to watch (" + st.join() + ")");
     await post({ id: 1003, remove: true }); await post({ id: 1100, remove: true });
     await ap.close();
+  }
+  // (0.2.433, the audit's n1) Anime in the new look, as today's Anime page: a long anime's episodes in folding blocks
+  // (story arcs where there are any), Hide watched, Newest first, Go to episode; Start over from episode 1; what AniList
+  // says (the Japanese name, the studio, "Episode N comes out…" with Remind me, its recommendations); and an anime
+  // Kitsu doesn't know on its own page (the fake AniList's 1005, in no id file)
+  {
+    const np = await ctx.newPage();
+    const errs = [];
+    np.on("pageerror", (e) => errs.push(e.message));
+    const api = (path, body) => np.evaluate(([path, body]) => fetch(path, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {})
+      .then((r) => r.json().catch(() => ({}))), [path, body]);
+    const open = async (hash) => { await np.goto("about:blank"); await np.goto(BASE + "/next/#" + hash); };
+    await np.goto(BASE + "/next/#/");
+    await np.evaluate(() => { localStorage.removeItem("encore-long-eps:hide"); localStorage.removeItem("encore-long-eps:newest"); });
+    for (const id of [1100, 1101, 1005]) await api("/api/tv/anime/list", { id, remove: true });
+    const heads = () => np.$$eval("[data-ui=episode-block]", (h) => h.map((x) => `${x.querySelector("[data-ui=episode-block-name]").textContent}|${x.getAttribute("aria-expanded")}|${x.querySelector("[data-ui=episode-block-state]").textContent}`));
+    const drawn = () => np.locator("[data-ui=long-episodes] [data-ui=episode-list-item]").count();
+    const focusedEpisode = () => np.evaluate(() => (document.activeElement?.closest("[data-ui=episode-list-item]")?.querySelector("[data-ui=episode-title]")?.textContent || "").trim());
+    // 1. the long list
+    await open("/item/series:kitsu:100");
+    await np.locator("[data-ui=long-episodes] [data-ui=episode-block]").first().waitFor({ timeout: 30000 });
+    let hs = await heads();
+    ok(JSON.stringify(hs) === JSON.stringify(["Episodes 1–50|true|50 episodes", "Episodes 51–100|false|50 episodes", "Episodes 101–120|false|20 episodes"]) && await drawn() === 50,
+      "(0.2.433) the new look: a long anime's episodes in blocks of 50 under headings, the first open, only its episodes drawn " + JSON.stringify(hs) + " " + await drawn());
+    await api("/api/tv/anime/list", { id: 1100, status: "CURRENT", progress: 60 });
+    await open("/item/series:kitsu:100");
+    await np.locator('[data-ui=episode-block][data-block="51"][aria-expanded=true]').waitFor({ timeout: 30000 });
+    hs = await heads();
+    ok(hs[0].endsWith("|false|✓ All watched") && hs[1].endsWith("|true|10 of 50 watched"), "(0.2.433) the new look's long list: the block with your next episode open, how far you are on each " + JSON.stringify(hs));
+    await np.click('[data-ui=episode-block][data-block="101"]');
+    await np.locator('[data-ui=episode-block][data-block="101"][aria-expanded=true]').waitFor({ timeout: 10000 });
+    ok(await np.locator("[data-ui=episode-block][aria-expanded=true]").count() === 1 && await drawn() === 20, "(0.2.433) the new look's long list: a heading opens its block, the open one folds (" + await drawn() + ")");
+    await np.fill("[data-ui=long-episodes-jump]", "77");
+    await np.press("[data-ui=long-episodes-jump]", "Enter");
+    await np.locator('[data-ui=episode-block][data-block="51"][aria-expanded=true]').waitFor({ timeout: 10000 });
+    const at77 = await waitFor(np, () => /Long episode 77/.test(document.activeElement?.closest("[data-ui=episode-list-item]")?.textContent || "")).then(() => true, () => false);
+    ok(at77, "(0.2.433) the new look's long list: Go to episode opens its block on it (" + await focusedEpisode() + ")");
+    await np.evaluate(() => document.activeElement?.blur());
+    for (const k of ["1", "1", "5"]) await np.keyboard.press(k);
+    const typed = (await np.locator("[data-ui=long-episodes-number]").textContent({ timeout: 5000 }).catch(() => "")).trim();
+    await np.keyboard.press("Enter");
+    const at115 = await waitFor(np, () => /Long episode 115/.test(document.activeElement?.closest("[data-ui=episode-list-item]")?.textContent || "")).then(() => true, () => false);
+    ok(at115 && typed === "Episode 115", "(0.2.433) the new look's long list: the number keys go to an episode (" + typed + " → " + await focusedEpisode() + ")");
+    await np.click("[data-ui=long-episodes-option][data-name=hide]");
+    await np.waitForFunction(() => !document.querySelector('[data-ui=episode-block][data-block="1"]'), null, { timeout: 10000 });
+    hs = await heads();
+    ok(hs.length === 2 && hs[0].startsWith("Episodes 51–100") && await np.locator("[data-ui=long-episodes-option][data-name=hide][aria-pressed=true]").count() === 1
+      && await np.evaluate(() => localStorage.getItem("encore-long-eps:hide")) === "1", "(0.2.433) the new look's long list: Hide watched, a finished block goes " + JSON.stringify(hs));
+    await np.click("[data-ui=long-episodes-option][data-name=hide]");
+    await np.click("[data-ui=long-episodes-option][data-name=newest]");
+    await np.waitForFunction(() => document.querySelector("[data-ui=episode-block]")?.dataset.block === "101", null, { timeout: 10000 });
+    if (!(await np.locator('[data-ui=episode-block][data-block="101"][aria-expanded=true]').count())) await np.click('[data-ui=episode-block][data-block="101"]');
+    await np.locator('[data-ui=episode-block][data-block="101"][aria-expanded=true]').waitFor({ timeout: 10000 });
+    const firstShown = (await np.locator("[data-ui=long-episodes] [data-ui=episode-list-item] [data-ui=episode-title]").first().textContent()).trim();
+    ok(/Long episode 120/.test(firstShown), "(0.2.433) the new look's long list: Newest first, the last block and its last episode first (" + firstShown + ")");
+    await np.click("[data-ui=long-episodes-option][data-name=newest]");
+    // 4 (part). what AniList says on an anime's page, and its recommendations
+    const facts = (await np.locator("[data-ui=anime-facts]").innerText({ timeout: 10000 }).catch(() => "")).replace(/\s+/g, " ");
+    const recs = np.locator('[data-row="anime-recommendations"]');
+    await recs.scrollIntoViewIfNeeded({ timeout: 10000 }).catch(() => {});
+    const recNames = await recs.locator("[data-anime]").evaluateAll((c) => c.map((x) => `${x.dataset.anime}:${x.querySelector("a")?.getAttribute("href")}`)).catch(() => []);
+    ok(/Long Anime \(romaji\)/.test(facts) && /テスト/.test(facts) && /Studio: Studio Test/.test(facts) && recNames.some((r) => /^1004:/.test(r)) && recNames.includes("1005:#/anime/1005"),
+      "(0.2.433) the new look's anime page: its Japanese name, its studio, and AniList's recommendations (" + facts + "; " + recNames.join(" ") + ")");
+    // 2. Start over from episode 1
+    await np.locator("[data-name=anime-start-over]").click({ timeout: 10000 });
+    const again = await waitFor(np, () => fetch("/api/tv/anime/1100").then((r) => r.json()).then((d) => d.entry?.progress === 0 && d.entry?.status === "CURRENT")).then(() => true, () => false);
+    await np.waitForFunction(() => !document.querySelector("[data-name=anime-start-over]") && (document.querySelector("[data-ui=anime-progress]")?.textContent || "").trim().startsWith("0"), null, { timeout: 10000 }).catch(() => {});
+    hs = await heads();
+    ok(again && !(await np.locator("[data-name=anime-start-over]").count()) && hs[0].endsWith("50 episodes"),
+      "(0.2.433) the new look's anime page: Start over from episode 1 (Watching, nothing watched; the button goes) " + JSON.stringify(hs));
+    await api("/api/tv/anime/list", { id: 1100, remove: true });
+    // 1 (arcs). story arcs are the blocks; an arc picked from Story arcs opens its block here, listing its episodes
+    await open("/item/series:kitsu:101");
+    await np.locator("[data-ui=long-episodes] [data-ui=episode-block][data-arc]").first().waitFor({ timeout: 30000 });
+    hs = await heads();
+    ok(JSON.stringify(hs) === JSON.stringify(["Alpha Arc|true|1–30 · 30 episodes", "Beta Arc|false|31–70 · 40 episodes", "Episodes 71–120|false|50 episodes"]),
+      "(0.2.433) the new look's long list: story arcs as the blocks, then blocks of 50 " + JSON.stringify(hs));
+    await np.locator("[data-ui=anime-arcs] [data-name=arc-31] a").click();
+    await np.locator('[data-ui=episode-block][data-block="31"][aria-expanded=true]').waitFor({ timeout: 10000 });
+    const arcTitles = await np.locator("[data-ui=long-episodes] [data-ui=episode-list-item] [data-ui=episode-title]").allTextContents();
+    ok(await drawn() === 40 && /Long episode 31/.test(arcTitles[0] || "") && /kitsu(:|%3A)101$/.test(await np.evaluate(() => location.hash.split("?")[0])),
+      "(0.2.433) the new look: an arc lists its episodes (Beta Arc: " + await drawn() + ", from " + (arcTitles[0] || "").trim() + "), not its first episode's page");
+    await open("/item/series:kitsu:1");
+    await np.locator("[data-ui=section][data-name=episodes] [data-ui=episode-card], [data-ui=section][data-name=episodes] [data-ui=episode-list-item]").first().waitFor({ timeout: 30000 });
+    ok(!(await np.locator("[data-ui=long-episodes]").count()), "(0.2.433) the new look: a short list stays as it was, no blocks");
+    // 5. an anime Kitsu doesn't know: its own page, from a recommendation and from Seasons
+    await open("/item/series:kitsu:100");
+    await np.locator('[data-row="anime-recommendations"] [data-anime="1005"] a').click({ timeout: 30000 });
+    await np.locator("[data-ui=anime-page][data-anime='1005'] [data-ui=anime-unplayable]").waitFor({ timeout: 20000 });
+    const un = (await np.locator("[data-ui=anime-page]").innerText()).replace(/\s+/g, " ");
+    ok(/Unmapped Anime/.test(await np.locator("[data-ui=anime-page] h1").innerText()) && /can't find this one in anime addons yet/.test(un) && /Your anime list/.test(un)
+      && await np.evaluate(() => location.hash) === "#/anime/1005", "(0.2.433) the new look: an anime Kitsu doesn't know opens on its own page, with your list's entry and why it can't play");
+    const un5 = np.locator("[data-ui=anime-page][data-anime='1005']");
+    // 4. "Episode N comes out…", and 3. Remind me while it isn't on your Watching list
+    const nextLine = (await un5.locator("[data-ui=anime-next]").innerText()).trim();
+    await un5.locator("[data-name=anime-remind]").click({ timeout: 10000 });
+    const reminded = await waitFor(np, () => fetch("/api/tv/reminders").then((r) => r.json()).then((d) => d.items.some((x) => x.key === "anime:1005:7"))).then(() => true, () => false);
+    await un5.locator("[data-name=anime-remind][data-active]").waitFor({ timeout: 10000 }).catch(() => {});
+    const remindSays = (await un5.locator("[data-name=anime-remind]").innerText().catch(() => "")).trim();
+    ok(/^Episode 7 comes out (today |in \d+ days|\S+ \d)/.test(nextLine) && reminded && remindSays === "Reminder set",
+      "(0.2.433) the new look's anime page: Episode N comes out…, and Remind me for it (" + nextLine + "; " + remindSays + ")");
+    await un5.locator("[data-name=anime-remind]").click();
+    const unreminded = await waitFor(np, () => fetch("/api/tv/reminders").then((r) => r.json()).then((d) => !d.items.some((x) => x.key === "anime:1005:7"))).then(() => true, () => false);
+    await un5.locator("[data-name=anime-more]").click();   // (One more episode watched: it goes on your list, Watching)
+    const listed = await waitFor(np, () => fetch("/api/tv/anime/1005").then((r) => r.json()).then((d) => d.entry?.progress === 1 && d.entry.status)).catch(() => "");
+    await api("/api/tv/anime/list", { id: 1005, status: "CURRENT" });
+    await open("/anime/1005");
+    await un5.locator("[data-ui=anime-next]").waitFor({ timeout: 20000 });
+    await un5.locator("[data-ui=anime-progress]").waitFor({ timeout: 10000 });
+    ok(unreminded && !!listed && !(await un5.locator("[data-name=anime-remind]").count()),
+      "(0.2.433) the new look's anime page: the reminder comes off; kept on your list from its page (" + listed + "), and no Remind me once you're Watching it");
+    await api("/api/tv/anime/list", { id: 1005, remove: true });
+    await open("/anime/seasons?genre=Mystery");
+    const other = np.locator('[data-ui=anime-seasons] [data-ui=anime-others] [data-anime="1005"] a');
+    await other.waitFor({ timeout: 30000 });
+    const leftSays = (await np.locator("[data-ui=anime-seasons] [data-ui=anime-others-note]").innerText()).trim();
+    await other.click();
+    await un5.waitFor({ timeout: 20000 });
+    ok(/doesn't know a Kitsu id for these \(1\)/.test(leftSays), "(0.2.433) the new look's Seasons: an anime that can't play yet is listed and opens its page (" + leftSays + ")");
+    // …and the lists that left such anime out without saying: Search's Anime, and Discover's Anime (your list)
+    await open("/search?in=anime&q=Unmapped");
+    const foundOther = await np.locator('[data-ui=search-results] [data-ui=anime-others] [data-anime="1005"] a').getAttribute("href", { timeout: 30000 }).catch(() => "");
+    await api("/api/tv/anime/list", { id: 1005, status: "PLANNING" });
+    await open("/discover/view:anime:all?genre=" + encodeURIComponent("Plan to watch"));
+    const listedOther = await np.locator('[data-ui=anime-others] [data-anime="1005"] a').getAttribute("href", { timeout: 30000 }).catch(() => "");
+    const listedLine = (await np.locator('[data-ui=anime-others] [data-anime="1005"]').innerText().catch(() => "")).replace(/\s+/g, " ").trim();
+    await api("/api/tv/anime/list", { id: 1005, remove: true });
+    ok(foundOther === "#/anime/1005" && listedOther === "#/anime/1005" && /Plan to watch/.test(listedLine),
+      "(0.2.433) the new look: Search's Anime and your anime list show the ones that can't play yet, each opening its page (" + foundOther + "; " + listedLine + ")");
+    // an anime whose Kitsu id the server then finds (Kitsu's own mappings: the fake's 1004): its page moves on to its show
+    await open("/anime/1004");
+    const moved = await np.waitForFunction(() => /series(:|%3A)kitsu(:|%3A)4$/.test(location.hash.split("?")[0]), null, { timeout: 20000 }).then(() => true, () => false);
+    ok(moved, "(0.2.433) the new look: an anime's own page moves on to its show once Encore knows its Kitsu id (" + await np.evaluate(() => location.hash) + ")");
+    ok(!errs.length, "(0.2.433) the new look's anime pages: no page errors " + JSON.stringify(errs.slice(0, 3)));
+    await np.close();
   }
   // Edit Home's second list, your addon's rows (0.2.286, the owner's c1): Up, Down, Shown / Hidden, saved as tv_rows;
   // Home follows it, and Back to the usual rows clears it
