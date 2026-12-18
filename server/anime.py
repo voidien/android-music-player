@@ -809,6 +809,12 @@ class AnimeRoutes:
                         "sites": watchsites.mark(card.get("sites") or [], app.user_settings(self.user).get("tv_services")),
                         "audio": audio_pref(self.user, e), "statuses": [{"id": s, "name": animelist.NAMES[s]} for s in animelist.STATUSES]})
 
+    def api_tv_anime_people(self, qs, aid):
+        """An anime's main characters (with who voices each) and staff, from AniList, kept a week: the new look's
+        Characters and Staff rows (the audit's i2). Empty lists when AniList has none."""
+        self.anime_need()
+        self.send_json(cached(("alpeople", int(aid)), 7 * 86400, anilist.people, int(aid)))
+
     def api_tv_anime_list_set(self, qs):
         """{id, status?, progress?, score? (1-10, 0 clears), audio? ("sub"|"dub"|null), remove?, reset? (with progress: set by
         hand to that episode)}"""
@@ -920,6 +926,7 @@ ROUTES = [
     ("GET", r"^/api/tv/anime/list$", AnimeRoutes.api_tv_anime_list, False),
     ("POST", r"^/api/tv/anime/list$", AnimeRoutes.api_tv_anime_list_set, False),
     ("GET", r"^/api/tv/anime/(\d{1,8})$", AnimeRoutes.api_tv_anime_show, False),
+    ("GET", r"^/api/tv/anime/(\d{1,8})/people$", AnimeRoutes.api_tv_anime_people, False),
     ("GET", r"^/api/tv/anime/skips/(movie|series)/([A-Za-z0-9._-]{1,40}(?::[A-Za-z0-9._-]{1,40}){0,3})$", AnimeRoutes.api_tv_anime_skips, False),
     ("GET", r"^/api/tv/anilist$", AnimeRoutes.api_tv_anilist, False),
     ("POST", r"^/api/tv/anilist$", AnimeRoutes.api_tv_anilist_set, False),
