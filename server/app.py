@@ -61,7 +61,7 @@ import settings  # noqa: E402
 import tmdb  # noqa: E402
 import trakt  # noqa: E402
 
-APP_VERSION = "0.2.446"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
+APP_VERSION = "0.2.448"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
 
 # ---------------------------------------------------------------- config
 DATA_DIR = os.path.abspath(os.environ.get("DATA_DIR", "./data"))
@@ -2076,6 +2076,17 @@ class Handler(tv.TVRoutes, pinlock.PinRoutes, kids.KidsRoutes, devices.DeviceRou
         log(f"{self.user['username']} signed out one of their other devices")
         self.send_json({"ok": True})
 
+    def api_me_sessions_end_others(self, qs):
+        """Sign out everywhere else (the owner's i1, 2026-12-18): every one of this profile's sessions but this one, as
+        each device's own Sign out from Signed-in devices (its Who's watching? too) -> {"ended": how many}."""
+        if store.kid_parent(self.uid):
+            raise PermissionError("Not in the kids profile")
+        ended = sum(bool(store.end_user_session(self.uid, r["id"], keep_token=self.token()))
+                    for r in store.user_sessions(self.uid, self.token()) if not r["current"])
+        if ended:
+            log(f"{self.user['username']} signed out everywhere else ({ended})")
+        self.send_json({"ok": True, "ended": ended})
+
     def api_youtube_connect(self, qs):
         body = self.read_body()
         auth = yt.build_auth(body.get("headers"))
@@ -3002,6 +3013,7 @@ ROUTES = [(m, re.compile(p), fn, admin) for m, p, fn, admin in [
     ("POST", r"^/api/me/password$", Handler.api_me_password, False),
     ("GET", r"^/api/me/sessions$", Handler.api_me_sessions, False),
     ("DELETE", r"^/api/me/sessions/([0-9a-f]{16})$", Handler.api_me_session_end, False),
+    ("DELETE", r"^/api/me/sessions$", Handler.api_me_sessions_end_others, False),
     ("POST", r"^/api/me/youtube$", Handler.api_youtube_connect, False),
     ("DELETE", r"^/api/me/youtube$", Handler.api_youtube_disconnect, False),
     ("GET", r"^/api/home$", Handler.api_home, False),

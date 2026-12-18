@@ -68,7 +68,7 @@ ALLOW = [
     _A("GET", r"^/api/tv/addon/(catalog|meta|streams|play|sub|credits|where|similar|collection)/"), _A("GET|HEAD", r"^/api/tv/addon/media/"),
     _A("POST", r"^/api/tv/addon/prefetch$"), _A("POST", r"^/api/tv/addon/pickup/hide$"),
     # anime (titles checked)
-    _A("GET", r"^/api/tv/anime/(home|season|search|list|\d{1,8}|\d{1,8}/people)$"), _A("GET", r"^/api/tv/anime/skips/"), _A("POST", r"^/api/tv/anime/list$"),
+    _A("GET", r"^/api/tv/anime/(home|season|search|list|\d{1,8})$"), _A("GET", r"^/api/tv/anime/skips/"), _A("POST", r"^/api/tv/anime/list$"),
     _A("GET", r"^/api/tv/shows/skips/series/"), _A("POST", r"^/api/tv/shows/skips/learn$"),
     # Live TV (livetv.py checks the groups an admin allows kids, and each programme's rating)
     _A("GET", r"^/api/tv/livetv(/guide|/discover)?$"), _A("POST", r"^/api/tv/livetv/guide$"), _A("GET", r"^/api/tv/livetv/(play|hls|logo)/"), _A("POST", r"^/api/tv/livetv/fav$"),
@@ -104,7 +104,10 @@ def gate(h, path, method):
         raise app.HTTPError(403, "Not for the kids profile")
     m = STARTS.match(path)
     if m:
-        what = m.group(2) or m.group(4) or show_id(m.group(3) or "")
+        # (the episode itself, not its show: at bedtime, or with today's screen time used up, only the episode that's
+        # playing finishes, never the series' next ones: the owner's k2, 2026-12-18. Only playing it counts as starting
+        # it: the player asks for the next episode's versions ahead of time, and that mustn't make it "the one playing")
+        what = m.group(2) or m.group(4) or m.group(3) or ""
         bed = bedtime(h.kid)
         used = allowance(h.kid)
         with _PLAYING_LOCK:
@@ -114,7 +117,7 @@ def gate(h, path, method):
                 raise app.HTTPError(403, f"It's bedtime ({bed['at']})")
             if used["now"] and not going:   # (today's screen time: the same rule, after bedtime's)
                 raise app.HTTPError(403, f"{USED_UP} ({hm(used['minutes'])})")
-            if not going:
+            if not going and "/addon/streams/" not in path:
                 _PLAYING[h.uid] = (what, time.time())
     if path in SEARCHES:   # (its adult sees what it searched)
         q = (urllib_q(h.path) or "").strip()
@@ -365,6 +368,11 @@ def alerts_for(user):
     lt = time.localtime()
     sunday = time.strftime("%Y-%m-%d", time.localtime(time.time() - ((lt.tm_wday + 1) % 7) * 86400))   # (this week's Sunday)
     for k in mine:
+        used = allowance(k)
+        if used["now"]:   # (today's screen time used up: once a day, its phone told as any alert; the owner's i1, 2026-12-18)
+            out.append({"key": f"kidtime:{k['id']}:{days(1)[0]}", "kind": "kidtime", "title": k["name"],
+                        "sub": f"{k['name']}'s screen time is used up for today ({hm(used['minutes'])})",
+                        "thumb": None, "link": "#/account", "item": {"type": "kidtime", "id": k["id"]}})
         t = app.store.kids_time(k["id"], days(7))
         total = sum(t.values())
         if total:

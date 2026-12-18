@@ -1365,6 +1365,7 @@ def main():
         found = json.dumps(tvbox.j("/api/tv/addon/search?q=Another"))
         check("in a search, a title it may not see is only its name, to ask about (PG-13 at Kids: no picture)",
               '"type": "locked"' in found and "Another Film" in found and "p3.jpg" not in found)
+        check("an anime's Characters and Staff aren't for a kids profile (the owner's t2)", tvbox.req("/api/tv/anime/21/people")[0] == 403)
         bed = time.strftime("%H:%M", time.localtime(time.time() - 120))   # (a bedtime two minutes ago, every night)
         a.j(f"/api/kids/{kid['id']}", method="POST", body={"bed_school": bed, "bed_weekend": bed})
         check("a bedtime is a time", a.req(f"/api/kids/{kid['id']}", "POST", {"bed_school": "late"})[0] == 400)
