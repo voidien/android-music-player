@@ -1,5 +1,20 @@
 # Handover for the next Claude session (2026-11-03, updated 2026-11-06 late evening)
 
+## 2026-12-18 from 21:45 UTC: a 4-hour /solo stretch (9): 0.3.0
+
+- **The briefing (memory `briefing-2026-12-18-solo9`):** the owner answered the whole stretch-8 page (FrCtNU…,
+  memory `stretch8-page-2026-12-18`): w1 keep today's page to the end of January; w2 0.3.0 builds w3/w4/p1 (none
+  needs building); w5 the switch is its own release after 0.3.0, at the end of December (not this stretch); w6 keep
+  the app's own controls as a setting; t1 hide "Watch on other services" for a kids profile; d1 all five design
+  changes; b1 the box may play Live TV as the test profile; i1 none.
+- **0.3.0** (worktree `../encore-wt-300`, branch `roadie/r300`; fork `encore-tv-300`; release texts
+  `.claude/rel/msg300.txt`, `line300.txt`): t1 on the server (`api_tv_addon_where` answers nothing for `h.kid`, both
+  looks) and in the new look (`WhereElse`); d1: a computer's three title buttons (`EncoreTitleActions`, More only on
+  a TV), Home's rows as lists in the Compact list (`RowsAsLists` in `media-row.tsx`, `wide-card` CSS), the light
+  player (`html[data-light] [data-page='player']` rules), a TV's settings choices full screen (`ui/select/
+  tv-choices.tsx`, portalled `role=dialog data-state=open`), and the site lock's own key (`encore.next.siteLock`,
+  carried over once from `encore.siteLock`). `docs/new-look-switch-plan.md` has the answers and the new dates.
+
 ## 2026-12-18 from 07:30 CST: an 8-hour /solo stretch (8): the stretch-7 page's answers
 
 - **The briefing (memory `briefing-2026-12-18-solo8`):** the owner answered the stretch-7 decisions page (JQFFJ3…,

@@ -4021,6 +4021,21 @@ try {
         if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + "/daylight.png" });
         ok(day.bg === "#f6f4f1" && day.picked === "Daylight" && lightReads.light && lightReads.heading < 90 && lightReads.white < 90 && lightReads.chip < 60 && lightReads.chipText > 200,
           `(0.2.450) the new look's Theme: Daylight makes a light page with dark writing, white writing left over reads, and a picked chip is ink (the owner's n3) (${JSON.stringify(day)}; ${JSON.stringify(lightReads)})`);
+        // (0.3.0, the owner's d1) a light player too: its bars fade from the page's colour, its writing and buttons ink
+        await page.goto(BASE + "/next/#/play/movie:tt0000047?source=");
+        const lightPlayer = await waitFor(page, () => {
+          const bar = document.querySelector("[data-page=player] [data-ui=player-bottom-bar]"), btn = bar?.querySelector("[data-ui=player-button]"), v = document.querySelector("[data-page=player] [data-ui=video]");
+          if (!bar || !btn || !v) return false;
+          const lum = (c) => { const m = (c.match(/[\d.]+/g) || []).map(Number); return Math.round((m[0] + m[1] + m[2]) / 3); };
+          return { bar: getComputedStyle(bar).backgroundImage.slice(0, 60), button: lum(getComputedStyle(btn).color), around: lum(getComputedStyle(v).backgroundColor) };
+        }, null, { timeout: 30000 }).catch(() => null);
+        if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + "/daylight-player.png" });
+        ok(lightPlayer && !/rgba\(0, 0, 0/.test(lightPlayer.bar) && lightPlayer.button < 90 && lightPlayer.around > 200,
+          `(0.3.0) the new look's Theme: Daylight's player is light too, its bars in the page's colour with dark buttons (the owner's d1) (${JSON.stringify(lightPlayer)})`);
+        await page.goto(BASE + "/next/#/settings?tab=theme");
+        // (no place kept for the film from this look)
+        await page.evaluate(() => fetch("/api/tv/positions/" + encodeURIComponent("a:movie:tt0000047"), { method: "DELETE" })).catch(() => {});
+        await page.waitForSelector("[data-ui=theme-preset]", { timeout: 30000 });
       }
       await page.locator("[data-ui=theme-preset]", { hasText: "Default" }).click();
       const back = await waitFor(page, () => getComputedStyle(document.documentElement).getPropertyValue("--color-brand-500").trim() === "255 77 90", null, { timeout: 10000 })
@@ -4071,6 +4086,26 @@ try {
           return { grid: getComputedStyle(c).display, pic: Math.round(pic.width), beside: !!text && text.left >= pic.right && text.top < pic.bottom }; }, null, { timeout: 30000 }).catch(() => null); };
       const asRows = await rowShape();
       if (process.env.SHOTS) await tp.screenshot({ path: process.env.SHOTS + "/compact-list.png" });
+      // (0.3.0, the owner's d1) Home's rows of videos are lists too: a row's videos one under another, not a carousel.
+      // Two videos on Watch later (a Home row of videos), taken off after unless they were there
+      const laterApi = (body) => tp.evaluate((b) => fetch("/api/tv/later", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) }).then((r) => r.status), body);
+      const laterHad = await tp.evaluate(() => fetch("/api/tv/later").then((r) => r.json()).then((d) => (d.items || d.videos || []).map((v) => v.id)).catch(() => []));
+      const laterAdd = ["vvvvvvvvvv1", "vvvvvvvvvv2"].filter((id) => !laterHad.includes(id));
+      for (const id of laterAdd) await laterApi({ video: { type: "video", id, title: "Later " + id.slice(-1), channel: { name: "Fake Channel", id: "UCfakechannel00000000001" }, duration: 65 }, on: true });
+      await tp.goto(BASE + "/next/#/");
+      const homeList = await waitFor(tp, () => {   // (any of Home's list rows with two or more videos: earlier blocks leave other rows)
+        const cardsOf = (g) => [...g.querySelectorAll("[data-ui=wide-card], [data-ui=poster-card]")];   // (Home's videos are wide cards)
+        const g = [...document.querySelectorAll("[data-ui=media-row] [data-ui=card-grid][data-list-row]")].find((x) => cardsOf(x).length >= 2);
+        const cards = g ? cardsOf(g) : [];
+        if (cards.length < 2) return false;
+        const a = cards[0].getBoundingClientRect(), b = cards[1].getBoundingClientRect(), pic = cards[0].querySelector("[data-ui=wide-card-image], [data-ui=poster-card-image]")?.getBoundingClientRect();
+        return { n: cards.length, under: b.top >= a.bottom - 1 || b.left < a.left + 1, pic: Math.round(pic?.width || 0), carousels: document.querySelectorAll("[data-ui=media-row][data-shape=wide] [data-ui=card-grid][data-list-row]").length }; }, null, { timeout: 30000 }).catch(() => tp.evaluate(() => ({ lists: [...document.querySelectorAll("[data-list-row]")].map((g) => g.children.length),
+        rows: [...document.querySelectorAll("[data-ui=media-row]")].map((r) => (r.getAttribute("data-shape") || "?") + ":" + (r.querySelector("h2,h3")?.textContent || "").slice(0, 20)),
+        compact: document.documentElement.hasAttribute("data-compact") })).catch(() => null));
+      if (process.env.SHOTS) await tp.screenshot({ path: process.env.SHOTS + "/compact-home.png" });
+      ok(homeList?.n >= 2 && homeList.pic > 0 && homeList.pic <= 180,
+        `(0.3.0) the new look's Compact list: Home's rows of videos are lists too, small pictures with the title beside them (the owner's d1) (${JSON.stringify(homeList)})`);
+      if (laterAdd.length) await laterApi({ remove: laterAdd });
       await tp.goto(BASE + "/next/#/settings?tab=interface");
       await cl.click({ timeout: 15000 }).catch(() => {});
       await waitFor(tp, () => localStorage.getItem("encore.compactList") === null, null, { timeout: 10000 }).catch(() => {});
@@ -4098,6 +4133,30 @@ try {
       if (process.env.SHOTS) await vp.screenshot({ path: process.env.SHOTS + "/tv-settings-cards.png" });
       ok(tiles?.side && tiles.h >= 100 && lit === true,
         `(0.2.450) the new look's settings on a TV: each setting is a big card of its own, side by side, and the one the remote is on lights up (the owner's n3) (${JSON.stringify(tiles)}, ${lit})`);
+      // (0.3.0, the owner's d1) a list's choices full screen, as today's page's: its name and line, each choice a big
+      // button, the remote on the one set now; OK picks one, Back closes with nothing changed. Put back as it was after
+      const trig = vp.locator("[data-ui=settings-card-item] button[role=combobox]:visible").first();
+      await trig.waitFor({ timeout: 15000 }).catch(() => {});
+      const was = await trig.innerText().catch(() => "");
+      const sheet = async () => { await trig.focus().catch(() => {}); await vp.keyboard.press("Enter");
+        return waitFor(vp, () => { const d = document.querySelector("[data-ui=tv-choices][role=dialog][data-state=open]"); const f = document.activeElement;
+          return d && d.contains(f) && { title: d.querySelector("[data-ui=tv-choices-title]")?.textContent || "", n: d.querySelectorAll("[data-ui=tv-choice]").length,
+            onCurrent: f.hasAttribute("data-current"), full: d.getBoundingClientRect().width >= innerWidth - 1 && d.getBoundingClientRect().height >= innerHeight - 1 }; }, null, { timeout: 10000 }).catch(() => null); };
+      const first = await sheet();
+      await vp.keyboard.press("ArrowDown");
+      const picked = await vp.evaluate(() => document.activeElement?.textContent?.trim() || "");
+      await vp.keyboard.press("Enter");
+      const closed = await waitFor(vp, () => !document.querySelector("[data-ui=tv-choices]") && document.activeElement?.getAttribute("role") === "combobox", null, { timeout: 5000 }).then(() => true, () => false);
+      const now = await trig.innerText().catch(() => "");
+      await sheet();
+      await vp.keyboard.press("Escape");
+      const backClosed = await waitFor(vp, () => !document.querySelector("[data-ui=tv-choices]"), null, { timeout: 5000 }).then(() => true, () => false);
+      const kept = await trig.innerText().catch(() => "");
+      // (put back: the choice it had)
+      await sheet();
+      await vp.locator("[data-ui=tv-choice]", { hasText: was }).first().click({ timeout: 5000 }).catch(() => {});
+      ok(first?.title && first.n >= 2 && first.onCurrent && first.full && picked && now === picked && now !== was && closed && backClosed && kept === now,
+        `(0.3.0) the new look's settings on a TV: a list's choices open full screen, the remote on the one set now; OK picks one, Back closes with nothing changed (the owner's d1) (${JSON.stringify(first)}, ${was} → ${picked}: ${now}, ${closed}, ${backClosed}, ${kept})`);
       await vc.close();
     }
     {   // (0.2.367, the owner: "The remote works on the player not the UI") the new look as a screen in the TV app: a
@@ -4455,7 +4514,7 @@ try {
       const logged = (p, name) => p.evaluate((n) => window.__fake.log.filter((l) => l[0] === n).map((l) => l[1]), name);
       const choose = async (p, name, text) => {
         await p.locator(`[data-name="${name}"] button`).first().click();
-        await p.locator(`[role=option]:has-text("${text}")`).first().click();
+        await p.locator(`[role=option]:has-text("${text}"), [data-ui=tv-choice]:has-text("${text}")`).first().click();
       };
       const sw = (p, name) => p.locator(`[data-name="${name}"] button[role=switch]`).first();
       // a phone's app
@@ -4556,11 +4615,11 @@ try {
       const px = () => sp.evaluate(() => parseFloat(document.documentElement.style.fontSize));
       const full = await px();
       await sp.locator('[data-name="encore-size"] button').first().click();
-      await sp.locator('[role=option]:has-text("80%")').first().click();
+      await sp.locator('[role=option]:has-text("80%"), [data-ui=tv-choice]:has-text("80%")').first().click();
       await waitFor(sp, () => localStorage.getItem("tv.uiSize") === "0.8", null, { timeout: 5000 });
       const small = await px();
       await sp.locator('[data-name="encore-size"] button').first().click();
-      await sp.locator('[role=option]:has-text("100%")').first().click();
+      await sp.locator('[role=option]:has-text("100%"), [data-ui=tv-choice]:has-text("100%")').first().click();
       await waitFor(sp, () => localStorage.getItem("tv.uiSize") === "1", null, { timeout: 5000 });
       ok(Math.abs(small / full - 0.8) < 0.01 && Math.abs(await px() - full) < 0.01,
         `(0.2.435) the new look on a TV: Settings → Interface has Size, kept on the device and applied at once (${full}px → ${small}px → back)`);
@@ -6322,62 +6381,47 @@ try {
       if (wasList) await post(tp, "/api/tv/addon/library", { kind: "series", id: "tt0000002", remove: true });
       if (wasFollow) await post(tp, "/api/tv/addon/follow", { id: "tt0000002", name: "Test Show", on: false });
       if (wasList || wasFollow) await tp.reload();
-      // (0.2.450, the owner's n3: on a computer, and a TV, they are in a More button of their own in the row)
-      const more = () => tp.locator("main [data-ui=item-action][data-name=title-more]").first();
-      const menu = (name) => tp.locator(`[data-ui=title-more-menu] [data-name=${name}], [role=menu] [data-name=${name}]`).first();
+      // (0.3.0, the owner's d1: a computer keeps the three buttons in the row; a TV has one More, below)
+      const act = (name) => tp.locator(`main [data-ui=item-action][data-name=${name}]`).first();
       // (the page asks for the title again after a change, and an open menu closes with that: open it again)
       const pick = async (name) => {
         for (let i = 0; i < 4; i++) {
-          if (!(await menu(name).count())) {
+          if (!(await tp.locator(`[role=menu] [data-name=${name}]`).count())) {
             await tp.keyboard.press("Escape").catch(() => {});
-            await more().click({ timeout: 10000 }).catch(() => {});
+            await act("your-list").click({ timeout: 10000 }).catch(() => {});
           }
-          if (await menu(name).click({ timeout: 3000 }).then(() => true, () => false)) return true;
+          if (await tp.locator(`[role=menu] [data-name=${name}]`).first().click({ timeout: 3000 }).then(() => true, () => false)) return true;
         }
         return false;
       };
       // (the row as drawn: in the full run it was read before the page had drawn it)
-      await more().waitFor({ timeout: 20000 }).catch(() => {});
+      await act("your-list").waitFor({ timeout: 20000 }).catch(() => {});
       const rowNames = await tp.evaluate(() => [...document.querySelectorAll("main [data-ui=item-action]")].map((b) => b.getAttribute("data-name")).join());
-      await pick("your-list");
+      await act("your-list").click({ timeout: 20000 }).catch(() => {});
       const added = await until(() => listed(tp), "want");
+      await tp.waitForSelector("main [data-ui=item-action][data-name=your-list][data-status=want]", { timeout: 10000 }).catch(() => {});
       await pick("list-watching");
       const moved = await until(() => listed(tp), "watching");
+      await tp.waitForSelector("main [data-ui=item-action][data-name=your-list][data-status=watching]", { timeout: 10000 }).catch(() => {});
       await pick("list-remove");
       const off = await until(() => listed(tp), null);
-      ok(added === "want" && moved === "watching" && off === null && /title-more/.test(rowNames) && !/(^|,)(your-list|follow|remind)(,|$)/.test(rowNames),
-        `(0.2.450) the new look, a show's page on a computer: one More button in the row (the owner's n3); its Your list adds it as Want to watch, then moves it along or takes it off (${rowNames}; ${added}, ${moved}, ${off})`);
-      // (Remind me sets whatever the page last read is not: in the full run the menu, opened again, could still show
-      // the reminder off a moment after it was set, and the second press set it again. Open it until it shows the
-      // state wanted, then press)
-      const remindShows = async (on) => {
-        for (let i = 0; i < 10; i++) {
-          await tp.keyboard.press("Escape").catch(() => {});
-          if (i) await tp.waitForTimeout(1000);
-          await more().click({ timeout: 10000 }).catch(() => {});
-          // (the menu can close as the page reads the title again: then it's looked at again, not waited on)
-          if (await menu("remind").waitFor({ timeout: 5000 }).then(async () => !!(await menu("remind").getAttribute("data-active", { timeout: 2000 })) === on, () => false).catch(() => false)) return;
-        }
-      };
-      await remindShows(false);
-      await pick("remind");
+      ok(added === "want" && moved === "watching" && off === null && /(^|,)your-list(,|$)/.test(rowNames) && /(^|,)follow(,|$)/.test(rowNames) && !/title-more/.test(rowNames),
+        `(0.3.0) the new look, a show's page on a computer: Your list, Follow and Remind me are buttons in the row again, not one More (the owner's d1); Your list adds it as Want to watch, then moves it along or takes it off (${rowNames}; ${added}, ${moved}, ${off})`);
+      // (Remind me: the button shows what the page last read; wait for the state wanted before pressing again)
+      await tp.keyboard.press("Escape").catch(() => {});
+      await tp.waitForSelector("main [data-ui=item-action][data-name=remind]:not([data-active])", { timeout: 10000 }).catch(() => {});
+      await act("remind").click({ timeout: 15000 }).catch(() => {});
       const set = await until(() => reminded(tp), true);
-      await remindShows(true);
-      await pick("remind");
+      await tp.waitForSelector("main [data-ui=item-action][data-name=remind][data-active]", { timeout: 10000 }).catch(() => {});
+      await act("remind").click({ timeout: 10000 }).catch(() => {});
       const unset = await until(() => reminded(tp), false);
       ok(set === true && unset === false, `(0.2.423) the new look, a show's page: Remind me sets a reminder for its next episode not out yet, and takes it off (${set}, ${unset})`);
-      await pick("follow");
+      await tp.waitForSelector("main [data-ui=item-action][data-name=remind]:not([data-active])", { timeout: 10000 }).catch(() => {});
+      await act("follow").click({ timeout: 15000 }).catch(() => {});
       const on = await until(() => follows(tp), true);
-      // (the menu, opened again, once the page has the change: Stop following, and no Remind me; in the full run the
-      // first look after the change could still be the old one, so it looks again for a few seconds)
-      let noRemind = false;
-      for (let i = 0; i < 10 && !noRemind; i++) {
-        await tp.keyboard.press("Escape").catch(() => {});
-        if (i) await tp.waitForTimeout(1000);
-        await more().click({ timeout: 10000 }).catch(() => {});
-        noRemind = await menu("follow").waitFor({ timeout: 5000 }).then(async () => !!(await menu("follow").getAttribute("data-active")) && !(await menu("remind").count()), () => false);
-      }
-      await pick("follow");
+      const noRemind = await tp.waitForSelector("main [data-ui=item-action][data-name=remind]", { state: "detached", timeout: 10000 }).then(() => true, () => false);
+      await tp.waitForSelector("main [data-ui=item-action][data-name=follow][data-active]", { timeout: 10000 }).catch(() => {});
+      await act("follow").click({ timeout: 10000 }).catch(() => {});
       const offAgain = await until(() => follows(tp), false);
       ok(on === true && noRemind && offAgain === false && !tErrs.length,
         `(0.2.423) the new look, a show's page: Follow follows it (no Remind me then: following tells you), and Stop following (${on}, ${noRemind}, ${offAgain}, ${tErrs.join(" | ")})`);
@@ -6394,6 +6438,20 @@ try {
         const got = ["your-list", "follow", "remind"].filter((n) => m?.querySelector(`[data-ui=item-action][data-name=${n}]`)); return got.length === 3 && got.join(); }, null, { timeout: 15000 }).catch(() => "");
       ok(inMore === "your-list,follow,remind", `(0.2.423) the new look, a show's page on a phone: More has Your list, Follow and Remind me (${inMore})`);
       await fctx.close();
+      // a TV: one More button in the row (the owner's n3), its menu Your list and Follow
+      const vctx = await browser.newContext({ viewport: { width: 960, height: 540 }, userAgent: "Mozilla/5.0 (Linux; Android 12) EncoreTVAndroid/1.0.999", storageState: await ctx.storageState() });
+      await vctx.addInitScript(FAKE);
+      await vctx.addInitScript(() => { window.EncoreTVAndroid.isTV = () => true; try { localStorage.setItem("encore.newLook", "1"); } catch { /* none */ } });
+      const vp = await vctx.newPage();
+      await vp.goto(BASE + "/next/#/item/series:tt0000002");
+      const tvMore = vp.locator("main [data-ui=item-action][data-name=title-more]").first();
+      await tvMore.waitFor({ timeout: 20000 }).catch(() => {});
+      const tvRow = await vp.evaluate(() => [...document.querySelectorAll("main [data-ui=item-action]")].map((b) => b.getAttribute("data-name")).join());
+      await tvMore.click({ timeout: 10000 }).catch(() => {});
+      const tvMenu = await waitFor(vp, () => { const got = ["your-list", "follow"].filter((n) => document.querySelector(`[role=menu] [data-name=${n}]`)); return got.length === 2 && got.join(); }, null, { timeout: 10000 }).catch(() => "");
+      ok(/title-more/.test(tvRow) && !/(^|,)(your-list|follow|remind)(,|$)/.test(tvRow) && tvMenu === "your-list,follow",
+        `(0.2.450, 0.3.0) the new look, a show's page on a TV: one More button in the row, its menu Your list and Follow (${tvRow}; ${tvMenu})`);
+      await vctx.close();
     }
     // Activity in the new look (0.2.229): the rail's Activity is what you watched each day, from Your stats
     await page.evaluate(async () => {
@@ -6565,7 +6623,7 @@ try {
         // the page opens covered until Unlock; turned off, it opens as before (the same key as today's page's)
         const lockSwitch = pk.getByRole("switch");
         await lockSwitch.click({ timeout: 10000 }).catch(() => {});
-        const lockOn = await waitFor(pp, () => localStorage.getItem("encore.siteLock") === "1", null, { timeout: 15000 }).then(() => true, () => false);
+        const lockOn = await waitFor(pp, () => localStorage.getItem("encore.next.siteLock") === "1" && localStorage.getItem("encore.siteLock") === null, null, { timeout: 15000 }).then(() => true, () => false);
         await pp.reload();
         const covered = await pp.locator("[data-ui=site-lock]").waitFor({ timeout: 20000 }).then(() => true, () => false);
         // (0.2.453) while locked, the page behind can't be reached: the lock beside the app's root, the root inert, and
@@ -6578,12 +6636,12 @@ try {
         const unlocked = await pp.locator("[data-ui=site-lock]").waitFor({ state: "detached", timeout: 15000 }).then(() => true, () => false)
           && await waitFor(pp, () => !document.getElementById("root").inert, null, { timeout: 5000 }).then(() => true, () => false);
         await pk.getByRole("switch").click({ timeout: 10000 }).catch(() => {});
-        const lockOff = await waitFor(pp, () => localStorage.getItem("encore.siteLock") === null, null, { timeout: 10000 }).then(() => true, () => false);
+        const lockOff = await waitFor(pp, () => localStorage.getItem("encore.next.siteLock") === null, null, { timeout: 10000 }).then(() => true, () => false);
         await pp.reload();
         await pk.waitFor({ timeout: 20000 }).catch(() => {});
         const open = !(await pp.locator("[data-ui=site-lock]").count());
         ok(lockOn && covered && unlocked && lockOff && open,
-          `(0.2.450) the new look's Account: Lock this site on this device covers the page when it opens until it's unlocked with the passkey, and turns off (the owner's n3) (${lockOn}, ${covered}, ${unlocked}, ${lockOff}, ${open})`);
+          `(0.2.450, 0.3.0) the new look's Account: Lock this site on this device covers the page when it opens until it's unlocked with the passkey, and turns off; its own setting, not today's page's (the owner's n3, d1) (${lockOn}, ${covered}, ${unlocked}, ${lockOff}, ${open})`);
         await pk.locator("[data-name=remove]").click({ timeout: 10000 }).catch(() => {});
         const gone = await pk.getByText("No passkeys yet.").waitFor({ timeout: 15000 }).then(() => true, () => false);
         await pctx.close();
