@@ -3052,9 +3052,10 @@ try {
           await page.goto(BASE + "/next/#/item/movie:tt0000001");
           await page.locator("[data-ui=item-action][data-name=play-on]").first().click({ timeout: 20000 });
           await page.locator("[data-ui=dialog][data-name=screens] [data-ui=screen]", { hasText: "New look screen" }).first().click({ timeout: 15000 });
+          await page.locator("[data-name=screen-play-mine]").click({ timeout: 1500 }).catch(() => {});   // (0.2.420: it asks if the screen still says it plays the last one)
           ok(await np.waitForFunction(() => /^#\/play\/movie:tt0000001\b/.test(decodeURIComponent(location.hash)), null, { timeout: 20000 }).then(() => true, () => false),
             `the new look ${where}: a title's Play on, from the new look on another device, plays it here (${decodeURIComponent(await np.evaluate(() => location.hash))})`);
-          await page.keyboard.press("Escape");
+          await page.locator("[data-ui=screen-remote] [data-name=remote-leave]").click({ timeout: 10000 }).catch(() => page.keyboard.press("Escape"));   // (0.2.419: closing it alone would go on casting)
           await cmd({ cmd: "stop" });
           await np.waitForFunction(() => !/^#\/play\//.test(location.hash), null, { timeout: 15000 }).catch(() => {});
         } else {
@@ -4735,6 +4736,85 @@ try {
       await vctx.close();
       await noError("the TV app's More and CC, stalls and health, the credits, and the Versions list's lines");
     }
+    {   // (0.2.422, the audit's m1) while a movie or an episode plays in the app: a TV's Down opens the page's panel
+      // (Up next: the season's next episodes; About, with the version playing; Other versions… over it), and a phone's
+      // page under the video has the show's name as a link, the version playing with why it may not play well, and
+      // More in season N
+      const mctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, storageState: await ctx.storageState() });
+      await mctx.addInitScript(FAKE);
+      await mctx.addInitScript(() => {
+        window.EncoreTVAndroid.isTV = () => true;
+        localStorage.setItem("encore.newLook", "1"); localStorage.setItem("encore.next.appPlayer", "1");
+      });
+      const mp = await mctx.newPage();
+      const mErrs = []; mp.on("pageerror", (e) => mErrs.push(String(e)));
+      const send = (m) => mp.evaluate((j) => window.__encoreTVNative(j), JSON.stringify(m));
+      const plays = (pg, re) => waitFor(pg, (src) => window.__fake.log.some((l) => l[0] === "play" && new RegExp(src).test(l[1].id)), re, { timeout: 30000 }).catch(() => false);
+      await mp.goto(BASE + "/next/#/play/episode:tt0000002:1:2");
+      await plays(mp, "tt0000002:1:2");
+      await mp.evaluate(() => { window.__fake.P.hold = true; });
+      await waitFor(mp, () => window.__fake.metas.some((m) => /tt0000002:1:2/.test(m.id) && m.wrongep), null, { timeout: 10000 }).catch(() => false);
+      await send({ type: "command", name: "overlay", on: true });
+      const panel = await mp.waitForSelector("[data-ui=tv-panel][data-kind=title]", { timeout: 10000 }).then(() => true, () => false);
+      const rows = await waitFor(mp, () => document.querySelectorAll("[data-ui=tv-panel] [data-ui=player-episode]").length, null, { timeout: 15000 }).catch(() => 0);
+      const inIt = await mp.evaluate(() => !!document.activeElement?.closest("[data-ui=tv-panel]") && document.documentElement.hasAttribute("data-tv-panel"));
+      await new Promise((r) => setTimeout(r, 900));
+      const stays = !(await mp.evaluate(() => window.__fake.log.some((l) => l[0] === "closeOverlay")));
+      ok(panel && rows > 0 && inIt && stays,
+        `(0.2.422) the new look through the TV app's player: Down on an episode opens the panel, Up next has the season's next episodes (${panel}, ${rows}, ${inIt}, ${stays})`);
+      await mp.locator("[data-ui=tv-panel-tab][data-name=about]").click();
+      const about = await waitFor(mp, () => {
+        const p = document.querySelector("[data-ui=tv-panel]");
+        return p?.querySelector("[data-ui=tv-panel-body]")?.dataset.tab === "about" && !!p.querySelector("[data-ui=tv-panel-title]")?.innerText
+          && !!p.querySelector("[data-ui=version-playing-name]")?.innerText && !!p.querySelector("[data-name=panel-show]");
+      }, null, { timeout: 10000 }).catch(() => false);
+      await mp.locator("[data-ui=tv-panel] [data-name=panel-versions]").click();
+      const vers = await waitFor(mp, () => [...document.querySelectorAll("[data-ui=version-name]")].some((e) => getComputedStyle(e).visibility === "visible")
+        && !!document.querySelector("[data-ui=tv-panel]"), null, { timeout: 20000 }).catch(() => false);
+      ok(!!about && !!vers, `(0.2.422) the new look's panel for an episode: About names it and the version playing, and Other versions… opens over the panel (${!!about}, ${!!vers}, ${mp.url()})`);
+      await mp.keyboard.press("Escape");
+      await waitFor(mp, () => !document.querySelector("[data-ui=version-name]"), null, { timeout: 10000 }).catch(() => false);
+      if (!(await mp.locator("[data-ui=tv-panel]").count())) await send({ type: "command", name: "overlay", on: true });
+      await mp.locator("[data-ui=tv-panel]").waitFor({ timeout: 10000 }).catch(() => {});
+      await send({ type: "command", name: "back" });
+      const shut = await waitFor(mp, () => !document.querySelector("[data-ui=tv-panel]") && !document.documentElement.hasAttribute("data-tv-panel")
+        && window.__fake.log.at(-1)?.[0] === "closeOverlay" && /tt0000002(:|%3A)1(:|%3A)2/.test(location.hash), null, { timeout: 10000 }).catch(() => false);
+      ok(!!shut, `(0.2.422) the new look's panel for an episode: the app's Back closes it, the episode playing on (${mp.url()})`);
+      await send({ type: "command", name: "overlay", on: true });
+      await mp.locator("[data-ui=tv-panel] [data-ui=player-episode]").first().click({ timeout: 15000 }).catch(() => {});
+      const nextOne = await plays(mp, "tt0000002:1:3");
+      const gone = await waitFor(mp, () => !document.querySelector("[data-ui=tv-panel]"), null, { timeout: 10000 }).catch(() => false);
+      ok(!!nextOne && !!gone && !mErrs.length, `(0.2.422) the new look's panel for an episode: an episode in Up next plays it, the panel closed (${!!nextOne}, ${!!gone}, ${mErrs.join(" | ")})`);
+      await mctx.close();
+      // a phone: the page under the app's video
+      const hctx = await browser.newContext({ viewport: { width: 412, height: 900 }, storageState: await ctx.storageState() });
+      await hctx.addInitScript(FAKE);
+      await hctx.addInitScript(() => { localStorage.setItem("encore.newLook", "1"); localStorage.setItem("encore.next.appPlayer", "1"); });
+      await hctx.route(/\/api\/tv\/addon\/streams\/series\/tt0000002(:|%3A)1(:|%3A)2(\?|$)/, async (r) => {
+        const res = await r.fetch().catch(() => null);
+        if (!res) return;
+        const j = await res.json();
+        for (const v of j.versions || []) Object.assign(v, { fits: false, kbps: 25000 });
+        await r.fulfill({ response: res, json: j });
+      });
+      const hp = await hctx.newPage();
+      const hErrs = []; hp.on("pageerror", (e) => hErrs.push(String(e)));
+      await hp.goto(BASE + "/next/#/play/episode:tt0000002:1:2");
+      await hp.locator("[data-ui=app-watch]").waitFor({ timeout: 30000 }).catch(() => {});
+      const show = await waitFor(hp, () => document.querySelector("[data-ui=app-watch] [data-name=app-watch-show]")?.getAttribute("href") || "", null, { timeout: 15000 }).catch(() => "");
+      const ver = await waitFor(hp, () => document.querySelector("[data-ui=app-watch] [data-ui=version-playing-name]")?.innerText || "", null, { timeout: 15000 }).catch(() => "");
+      const warn = await hp.evaluate(() => document.querySelector("[data-ui=app-watch] [data-ui=version-playing-warning]")?.innerText || "");
+      ok(/series(:|%3A)tt0000002/.test(show) && !!ver && /may stall on this connection \(25 Mbps\)/.test(warn),
+        `(0.2.422) the new look in the app (a phone), an episode playing: the show's name is a link, and the version playing is named with why it may not play well (${show}, ${ver}, ${warn})`);
+      const more = await waitFor(hp, () => document.querySelectorAll("[data-ui=app-watch-season] [data-ui=player-episode]").length, null, { timeout: 15000 }).catch(() => 0);
+      const head = await hp.evaluate(() => document.querySelector("[data-ui=app-watch-season] h2")?.innerText || "");
+      await hp.locator("[data-ui=app-watch-season] [data-ui=player-episode]").first().click({ timeout: 15000 }).catch(() => {});
+      const third = await plays(hp, "tt0000002:1:3");
+      ok(more > 0 && /More in season 1/.test(head) && !!third && !hErrs.length,
+        `(0.2.422) the new look in the app (a phone), an episode playing: More in season 1 lists what's after it, and a tap plays one (${more}, ${head}, ${!!third}, ${hErrs.join(" | ")})`);
+      await hctx.unrouteAll({ behavior: "ignoreErrors" });
+      await hctx.close();
+    }
     {   // (0.2.377, the owner's a7 on the gaps page) the next episode opens in the version most like this one's (the same
       // binge group, release group, picture and sound: today's Titles.similar), and while one plays the next one's
       // version is read ahead (probe.py) and asked of the debrid service (debrid.ahead), as today's page does
@@ -5513,7 +5593,7 @@ try {
     ok(await page.waitForFunction(() => /Den TV/.test(document.querySelector("[data-ui=screen-remote]")?.closest("[role=dialog]")?.textContent
       || document.querySelector("[data-ui=screen-remote]")?.textContent || ""), null, { timeout: 15000 }).then(() => true, () => false) && page.url().includes("/next/"),
       "the new look's Account: a screen open on this profile, with Remote: the new look's own remote");
-    await page.keyboard.press("Escape");
+    await page.locator("[data-ui=screen-remote] [data-name=remote-leave]").click({ timeout: 10000 }).catch(() => page.keyboard.press("Escape"));   // (0.2.419: closing it alone would go on casting)
     await scrPage.close();
     await page.evaluate(() => localStorage.removeItem("tv.cast"));   // (no cast to pick up again on the next load)
     // (0.2.238, step 3) in a browser a movie plays in the new look's own player, through Encore's relay (its one version)
@@ -8417,7 +8497,41 @@ try {
       await row.click({ timeout: 15000 });
       const says = await f.waitForFunction(() => /Study TV/.test(document.querySelector("[data-ui=screen-remote]")?.closest("[role=dialog]")?.textContent || document.querySelector("[data-ui=screen-remote]")?.textContent || ""), null, { timeout: 10000 }).then(() => true, () => false);
       ok(wrong && says && f.url().includes("/next/"), "the new look's Account: Pair with a TV (a wrong code says so), and a paired TV's Remote is the new look's own " + JSON.stringify({ wrong, says }));
+      await f.locator("[data-ui=screen-remote] [data-name=remote-leave]").click({ timeout: 10000 }).catch(() => f.keyboard.press("Escape"));   // (0.2.419: closing it alone would go on casting)
+    }
+    {   // (0.2.421, the audit's c3) setting screens up in the new look
+      const dlg = f.locator("[role=dialog]:has(input[name=pair-code])");
+      const remoteSays = () => f.waitForFunction(() => /Study TV/.test(document.querySelector("[data-ui=screen-remote]")?.closest("[role=dialog]")?.textContent || ""), null, { timeout: 20000 }).then(() => true, () => false);
+      // the screen picker has Pair with a TV's code…
+      await f.goto(BASE + "/next/#/item/video:vvvvvvvvvv1");
+      await f.locator("[data-ui=item-action][data-name=play-on]").first().click({ timeout: 20000 });
+      await f.locator("[data-ui=dialog][data-name=screens] [data-name=screens-pair]").click({ timeout: 15000 });
+      const fromPicker = await dlg.waitFor({ timeout: 10000 }).then(() => true, () => false);
+      ok(fromPicker, "(0.2.421) the new look: the screen picker has Pair with a TV's code…, which opens Pair with a TV");
       await f.keyboard.press("Escape");
+      // the TV's QR (today's page's link), on a device with the new look on: the new look pairs, and it's the TV's remote
+      await f.evaluate(() => localStorage.setItem("encore.newLook", "1"));
+      await f.goto("about:blank");
+      await f.goto(BASE + `/#/pair/${code}`);
+      const paired = await remoteSays();
+      ok(paired && new URL(f.url()).pathname === "/next/", `(0.2.421) the new look: the TV's pairing QR opens the new look, which pairs at once and opens the TV's remote (${paired}, ${f.url().replace(BASE, "")})`);
+      await f.locator("[data-ui=screen-remote] [data-name=remote-leave]").click({ timeout: 10000 }).catch(() => {});
+      // Settings → Account: Use this device as a screen, and its name
+      await f.goto(BASE + "/next/#/settings?tab=account");
+      const sw = f.locator("[data-name=encore-screen] [role=switch]").first();
+      await sw.waitFor({ timeout: 20000 });
+      const wasOn = await sw.getAttribute("aria-checked");
+      const mine = (name) => waitFor(f, (name) => fetch("/api/tv/screens").then((r) => r.json()).then((d) => d.screens.some((x) => x.name === name)), name, { timeout: 15000 }).catch(() => false);
+      await sw.click();
+      await f.locator("[data-name=encore-screen] input[name=screen-name]").fill("Pal's laptop");
+      await f.locator("[data-name=encore-screen] input[name=screen-name]").press("Enter");
+      const listed = await mine("Pal's laptop");
+      ok(wasOn === "false" && listed && await f.evaluate(() => localStorage.getItem("tv.screen") === "true" && localStorage.getItem("tv.screenName") === JSON.stringify("Pal's laptop")),
+        `(0.2.421) the new look's Account: Use this device as a screen and its name, kept as today's page keeps them; the device is listed as a screen under that name (${wasOn}, ${listed})`);
+      await sw.click();
+      ok(await waitFor(f, () => fetch("/api/tv/screens").then((r) => r.json()).then((d) => !d.screens.some((x) => x.name === "Pal's laptop")), null, { timeout: 15000 }).catch(() => false),
+        "(0.2.421) the new look's Account: …and off again, it's no longer listed");
+      await f.evaluate(() => { localStorage.removeItem("encore.newLook"); localStorage.removeItem("tv.screen"); localStorage.removeItem("tv.screenName"); });
     }
     await t.click("#menu .menu-item >> text=Done");
     await t.waitForSelector('.tvc-card[data-ctl="pair-off"]', { timeout: 10000 });
@@ -9089,10 +9203,74 @@ try {
       const found = await said(/Back in touch with Remote test TV/);
       ok(trying && found, `(0.2.413) the new look's remote: Reconnect says "still trying" while the screen can't be found, and "Back in touch" once it answers (${trying}, ${found})`);
     }
+    {   // (0.2.419, the audit's c1) closing the remote keeps casting: a bar on every page says what's on the screen, with
+      // Play/Pause and Stop; the app's notification stays; a reload remembers it; the cast button opens the remote
+      await rp.evaluate(() => { window.__cs = []; window.EncoreTVAndroid = { castState: (j) => window.__cs.push(j === "null" ? null : JSON.parse(j)) }; });
+      await rp.keyboard.press("Escape");
+      await remote.waitFor({ state: "detached", timeout: 10000 });
+      const bar = rp.locator("[data-ui=cast-bar]");
+      const barSays = await rp.waitForFunction(() => { const b = document.querySelector("[data-ui=cast-bar]"); if (!b) return false; const r = b.getBoundingClientRect();
+        return r.width > 100 && r.top > innerHeight / 2 && r.bottom <= innerHeight && b.querySelector("[data-ui=cast-bar-title]")?.textContent.trim() === "First Video"
+          && /Playing on Remote test TV/.test(b.querySelector("[data-ui=cast-bar-sub]")?.textContent || ""); }, null, { timeout: 10000 }).then(() => true, () => false);
+      ok(barSays, "(0.2.419) the new look: the remote closed, a bar at the bottom says what's on the screen and where " + (barSays ? "" : await bar.innerText().catch(() => "no bar")));
+      await rp.goto(BASE + "/next/#/search");
+      const n0 = await tv.evaluate(() => window.__fake.log.filter((l) => l[0] === "resume").length);
+      await bar.locator("[data-name=cast-bar-play]").click({ timeout: 10000 });
+      const resumed = await tv.waitForFunction((n) => window.__fake.log.filter((l) => l[0] === "resume").length > n, n0, { timeout: 10000 }).then(() => true, () => false);
+      const noted = await rp.waitForFunction(() => window.__cs.at(-1)?.title === "First Video" && window.__cs.at(-1).playing === true && window.__cs.at(-1).screen === "Remote test TV", null, { timeout: 10000 }).then(() => true, () => false);
+      ok(resumed && noted, `(0.2.419) the new look: the bar is on another page too, its Play reaches the screen, and the app's notification stays with the remote closed (${resumed}, ${noted}: ${JSON.stringify(await rp.evaluate(() => window.__cs.at(-1)))?.slice(0, 140)})`);
+      await rp.reload();
+      const back = await rp.waitForFunction(() => document.querySelector("[data-ui=cast-bar] [data-ui=cast-bar-title]")?.textContent.trim() === "First Video", null, { timeout: 20000 }).then(() => true, () => false);
+      ok(back, "(0.2.419) the new look: casting is remembered after a reload (the bar is back, with what's on)");
+      await rp.locator("[data-name=screens]:not([data-ui=dialog]):visible").first().click({ timeout: 20000 });
+      const reopened = await remote.waitFor({ timeout: 10000 }).then(() => true, () => false);
+      ok(reopened && !(await rp.locator("[data-ui=screens]").count()) && !(await bar.count()), "(0.2.419) the new look: while casting, the cast button opens that screen's remote (the bar gone while it's open)");
+    }
     await remote.locator("[data-name=remote-leave]").click();
     await remote.waitFor({ state: "detached", timeout: 10000 });
     ok(!(await tv.evaluate(() => window.__fake.log.some((l) => l[0] === "stop" || l[0] === "end"))), "the new look's remote: Leave it playing closes it, the screen plays on");
+    ok(!(await rp.locator("[data-ui=cast-bar]").count()) && await rp.evaluate(() => localStorage.getItem("tv.cast") === null),
+      "(0.2.419) the new look: Leave it playing ends casting on this device: no bar, nothing remembered");
     ok(!errs.length, "the new look's remote: no page errors (" + errs.slice(0, 3).join(" | ") + ")");
+    {   // (0.2.420, the audit's c2) playing things on the TV from the phone
+      const sentPlays = [];
+      rp.on("request", (r) => { if (r.method() === "POST" && /\/api\/tv\/screens\/[^/]+\/command$/.test(r.url())) { try { const b = r.postDataJSON(); if (b?.cmd === "play") sentPlays.push(b); } catch { /* not JSON */ } } });
+      const tvPlays = (id) => tv.evaluate((id) => window.__fake.log.filter((l) => l[0] === "play" && l[1].id === id).length, id);
+      // the TV still plays First Video (Leave it playing): Play on asks, play mine or keep it and control it
+      await rp.goto(BASE + "/next/#/item/video:vvvvvvvvvv2");
+      await rp.locator("[data-ui=item-action][data-name=play-on]").first().click({ timeout: 20000 });
+      await rp.locator('[data-ui=dialog][data-name=screens] [data-ui=screen]:has-text("Remote test TV")').first().click({ timeout: 15000 });
+      const ask = rp.locator("[data-ui=screen-ask]");
+      const asked = await ask.waitFor({ timeout: 10000 }).then(() => true, () => false);
+      const askTitle = asked ? await rp.locator("[role=dialog]:has([data-ui=screen-ask])").innerText() : "";
+      ok(asked && /Remote test TV is playing “First Video”/.test(askTitle) && /Play “Second Video” there instead/.test(askTitle) && /Keep it, and control it from here/.test(askTitle),
+        `(0.2.420) the new look: Play on, with the TV playing something else, asks: play yours or keep it and control it (${askTitle.replace(/\s+/g, " ").slice(0, 160)})`);
+      const n2 = await tvPlays("vvvvvvvvvv2");
+      await ask.locator("[data-name=screen-play-mine]").click();
+      ok(await waitFor(tv, (n) => window.__fake.log.filter((l) => l[0] === "play" && l[1].id === "vvvvvvvvvv2").length > n, n2, { timeout: 20000 }).catch(() => false)
+        && await remote.waitFor({ timeout: 10000 }).then(() => true, () => false),
+        "(0.2.420) the new look: …Play mine plays it there, and its remote opens");
+      // keep casting: a video opened now plays on the TV, with the list it was in; nothing plays on the phone
+      await rp.keyboard.press("Escape");
+      await remote.waitFor({ state: "detached", timeout: 10000 });
+      await rp.evaluate(() => sessionStorage.setItem("encore.ytQueue", JSON.stringify([{ id: "vvvvvvvvvv1", title: "First Video" }, { id: "vvvvvvvvvv2", title: "Second Video" }])));
+      const n1 = await tvPlays("vvvvvvvvvv1");
+      sentPlays.length = 0;
+      await rp.goto(BASE + "/next/#/play/video:vvvvvvvvvv1?source=");
+      const went = await waitFor(tv, (n) => window.__fake.log.filter((l) => l[0] === "play" && l[1].id === "vvvvvvvvvv1").length > n, n1, { timeout: 20000 }).catch(() => false);
+      const reopened = await remote.waitFor({ timeout: 10000 }).then(() => true, () => false);
+      const there = await rp.waitForFunction(() => !/^#\/play\//.test(location.hash) && !document.querySelector("[data-page=player], [data-ui=sending-to-screen]"), null, { timeout: 10000 }).then(() => true, () => false);
+      const sent = sentPlays.at(-1);
+      ok(went && reopened && there && sent?.video?.id === "vvvvvvvvvv1" && sent.queue?.some((v) => v.id === "vvvvvvvvvv2"),
+        `(0.2.420) the new look: while you cast, a video you open plays on the TV with the list it was in, its remote opens and nothing plays on the phone (${went}, ${reopened}, ${there}, ${JSON.stringify(sent?.queue?.map((v) => v.id))}, ${await rp.evaluate(() => location.hash)})`);
+      // Continue here: it stops there and plays here at once, casting over
+      const stops = await tv.evaluate(() => window.__fake.log.filter((l) => l[0] === "stop" || l[0] === "end").length);
+      await remote.locator("[data-name=remote-here]:not([disabled])").click({ timeout: 10000 });
+      const stopped = await waitFor(tv, (n) => window.__fake.log.filter((l) => l[0] === "stop" || l[0] === "end").length > n, stops, { timeout: 15000 }).catch(() => false);
+      const here = await rp.waitForFunction(() => /^#\/play\/video:vvvvvvvvvv1\b/.test(decodeURIComponent(location.hash)) && !document.querySelector("[data-ui=cast-bar], [data-ui=sending-to-screen]"), null, { timeout: 15000 }).then(() => true, () => false);
+      ok(stopped && here && await rp.evaluate(() => localStorage.getItem("tv.cast") === null),
+        `(0.2.420) the new look: Continue here stops it on the TV and plays it on the phone at once, casting over (${stopped}, ${here}, ${await rp.evaluate(() => location.hash)})`);
+    }
     await rc.close(); await tc.close();
   }
   // Home in the new look as YouTube-forward as today's (0.2.282, the owner's i7): today's rows, YouTube's first, in the

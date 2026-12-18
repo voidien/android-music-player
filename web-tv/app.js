@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.418";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.422";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -8878,7 +8878,9 @@ const NewLook = (() => {
     if (yes) sessionStorage.setItem("encore.fromNext", "stay"); else if (v) sessionStorage.removeItem("encore.fromNext"); return yes; } catch { return true; } })();
   const NOTE = /^#\/(alerts|account|stats|admin\/stats|watch\/[\w-]{11}|title\/(movie|series)\/[^?]+|anime\/\d+|play\/[^?]+)$/;
   const note = () => !!window.EncoreTVAndroid && !tvMode && !sent && NOTE.test(location.hash);
-  const link = () => (/^#\/open\?u=/.test(location.hash) ? location.hash : note() ? "#/open?l=" + encodeURIComponent(location.hash) : "");
+  // (0.2.421, the audit's c3: or at a TV's pairing QR, #/pair/<code>: the new look pairs there, its features/screens/pair-tv)
+  const pairing = () => !tvMode && !sent && /^#\/pair\/\d{6}$/.test(location.hash);
+  const link = () => (/^#\/open\?u=/.test(location.hash) ? location.hash : note() || pairing() ? "#/open?l=" + encodeURIComponent(location.hash) : "");
   const home = (who) => (who ? /^#?\/?(who)?$/ : /^#?\/?$/).test(location.hash) || !!link();
   async function open(who = false, ask = false) {   // -> true when it's on its way there (ask: with Who's watching? open)
     if (!on() || stayHere() || !home(who)) return false;

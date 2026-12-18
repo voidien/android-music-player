@@ -1,5 +1,23 @@
 [
  {
+  "version": "0.2.422",
+  "date": "2026-12-17",
+  "title": "In the new look, casting stays with you on every page, what you open plays on your TV, screens are set up in Settings, and more shows while a movie or an episode plays",
+  "notes": [
+   "While you cast to a TV, a bar on every page shows what's playing there, with Play/Pause and Stop; tap it for the remote",
+   "Closing the remote no longer ends casting: the phone's notification and lock-screen controls stay, and it's remembered when you reopen the app",
+   "While you cast to a TV, anything you open plays there, and a YouTube video takes your queue and the list it was in with it",
+   "The player has Play on your TV, in the version you're watching, and it stops on the phone once it plays on the TV",
+   "Continue here plays on the phone at once, from where the TV was",
+   "If the TV is already playing something else, you're asked whether to play yours or keep it and control it",
+   "Settings → Account has Use this device as a screen and its name",
+   "The screen picker has Pair with a TV's code…",
+   "A TV's pairing QR opens the new look on a phone that uses it, and pairs at once",
+   "On a phone, the page under an episode has the show's name as a link, the version playing with why it may not play well, and More in season N with watched marks",
+   "On a TV, Down while a movie or an episode plays opens a panel: Up next (the season's next episodes), About and Other versions…"
+  ]
+ },
+ {
   "version": "0.2.418",
   "date": "2026-12-17",
   "title": "In the new look, YouTube plays on through the list you tapped in, with a fuller page under the video, card menus, search grid and TV panel",
@@ -382,16 +400,6 @@
   "notes": [
    "Hidden from For you, with Show again",
    "Live recording for admins: channels, recording now, recordings, Check now"
-  ]
- },
- {
-  "version": "0.2.336",
-  "date": "2026-12-15",
-  "title": "The new look has the year's recap, its alerts open there, and Server stats has Tailscale's numbers",
-  "notes": [
-   "The year's recap in the new look, with Home's banner until it's watched",
-   "New for you opens episodes, channels, videos, shows, anime and Your week in the new look",
-   "Server stats → Bandwidth: Tailscale, direct or relayed"
   ]
  }
 ]

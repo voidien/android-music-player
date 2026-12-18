@@ -787,6 +787,54 @@
   "On YouTube". A playlist's videos show their length and progress and can be dragged by a grip (pointer events on
   `playlist-drag`; Up, Down and Top stay for a remote). Checks: tv_web_test "(0.2.418" (not the microphone,
   Subscribed on YouTube or YouTube's Watch later: no signed-in YouTube in the fake).
+- **0.2.419 candidate (the audit's c1; fork `encore-tv-ui-419`):** a bar on every page while casting.
+  `features/screens/remote.tsx` now keeps two things apart: `casting` (the screen this device drives) and
+  `remoteOpen` (its drawer). `RemoteHost` runs the screen's line (`useScreen`, now taking no screen too) for as long
+  as you cast; `CastNotes` holds the app's typing and cast notifications (they stay with the remote closed);
+  `CastBar` (`data-ui="cast-bar"`, `cast-bar-open` / `-play` / `-stop`) shows while the remote is closed and sets
+  `--cast-bar` so pages keep its room. Closing the drawer only hides it; Stop casting, Leave it playing, Continue
+  here, the notification's Stop and a screen gone 2 minutes end casting (`endCast`). It's remembered under today's
+  page's own key `tv.cast` (`resumeCast` on load; not a Chromecast), so either page picks it up. While casting, the
+  cast button opens the remote (`openCastRemote` in `openScreens`). Three older checks that closed a remote with
+  Escape now press Leave it playing, so their page doesn't go on casting. Checks: tv_web_test "(0.2.419" in the
+  remote block (the bar, its Play, the notification with the remote closed, a reload, the cast button, Leave).
+- **0.2.420 candidate (the audit's c2; fork `encore-tv-ui-420`):** playing things on the TV from the phone, all
+  five picks. *Keep casting:* the play route (`PlayRouteView` in `router.tsx`) asks `screenToPlayOn(itemId)`
+  (`features/screens/screens.tsx`): while this device casts (not a TV, not what already plays here, a Chromecast
+  only a YouTube video) it draws `SendToScreen` in place of the player, which sends the item (the route's version
+  and start) and opens the remote; what played here stops. In the app on a phone that still shows today's player,
+  today's page does the same from the shared `tv.cast`. *Play on your TV in the player:* the browser player's top
+  bar (`onCast` on `PlayerControls`, `data-name="cast"`) and a movie's or episode's page under the app's video
+  (`app-watch-cast`), both with the version playing; Play on from a page or a menu now stops what plays here too
+  (`stopHere`). *Continue here* plays at once (`hereOf` gives the player's path, casting ended first). *The ask:*
+  the screen picked is playing something else → `screen-ask` in the picker (`screen-play-mine`, `screen-control`).
+  *Queue and version:* `playThere` sends `version` and `queue` (`queueAfter`: your queue, then the rest of the list
+  the video was tapped in, 50 at most); a new-look screen (`lib/encore/screen.ts`) plays that version
+  (`phonePlayPath`) and keeps the list as this device's own list for the visit (`setYoutubeQueue`), so the
+  profile's shared queue isn't replaced. Checks: tv_web_test "(0.2.420" in the remote block (the ask, keep casting
+  with its list, Continue here). Not checked in a browser: the player's cast button, the version on either side,
+  a Chromecast while keep-casting.
+- **0.2.421 candidate (the audit's c3; fork `encore-tv-ui-421`):** setting screens up, all three picks. *Use this
+  device as a screen and its name* are in the new look's Settings → Account (`ThisScreen`, card `encore-screen`;
+  today's keys `tv.screen` and `tv.screenName` through `setScreenOn` / `setScreenName` in `lib/encore/screen.ts`,
+  whose `screenSettings` makes the layout open the screen's line again). *Pair with a TV* is its own host
+  (`features/screens/pair-tv.tsx`, `openPair(code?)`, `PairHost` in the layout): Account's button, the screen
+  picker's "Pair with a TV's code…" (`screens-pair`), and the routes `/pair` and `/pair/$code`. *The TV's QR* still
+  says `/#/pair/<code>`, so a phone on today's page pairs there as before; with the new look on, today's page
+  (`NewLook.link`'s `pairing()`) sends it on as `#/open?l=…`, `todaysLinkPath` maps it to `/pair/<code>`, and it
+  pairs at once. Checks: tv_web_test "(0.2.421" in the pairing block.
+- **0.2.422 candidate (the audit's m1; fork `encore-tv-ui-422`):** while a movie or an episode plays in the app.
+  Phone (`features/player/app-watch-page.tsx`): the show's name is a link (`app-watch-show`), the version playing
+  with its lines and file under it and why it may not play well (`VersionPlaying`, `versionPlaying` in
+  lib/encore/playback.ts, as today's `versionLine`), and More in season N (`app-watch-season`: the season's episodes
+  after this one that are out, 40 at most, `EpisodeRow`'s watched marks; a tap is the player's `next.playEpisode`).
+  TV: `AppAddonActions` says `panel: tv`, and `AppTitlePanel` (new `features/player/app-title-parts.tsx`, drawn from
+  inside `Player`) is the panel over the video (`data-ui="tv-panel"`, `data-kind="title"`): Up next (the next 12
+  out, episodes only), About (its name, Other versions…, Go to the show, the version playing, the description). Other
+  versions… opens the picker over the panel; the panel closes when the item or version changes. Wrong episode? and
+  Caption style… close the panel the app's overlay opened and show in its place. Checks: tv_web_test "(0.2.422"
+  (after the TV app's More and CC block). Not checked on the box.
+- **Next, m2:** Your list, Follow and Remind me in a title page's More (they are only in a card's menu now).
 - **The briefing (memory `briefing-2026-12-13-solo5`):** first one batch, n5 (the new look built in GitHub's Checks,
   the Omen runs only git) + n4 (TV-size side-by-side pictures) + release.sh's batched-line fix; s1 (SSH to iota, this
   stretch only, read-only: Live now's log); then the gaps between today's page and the new look, YouTube first, found
@@ -1600,6 +1648,10 @@
 - **0.2.418:** (built as 0.2.416) the new look, the TV panel over a YouTube video (the audit's y3): Up next lists what really plays (`youtubeAhead`: queue, list, suggestions without watched), Shuffle and Hide watched chips, Subscribe and the full description in About, nothing played this sitting again.
 - **0.2.418:** (built as 0.2.417) the new look, YouTube cards and menus (the audit's y5): Not interested hides the card at once (`hidden-cards.ts`), Share…, Go to channel on every card, Remove from Continue watching, admins' Remove from the server, a Short badge, the hold menu on Live now and playlist videos.
 - **0.2.418:** the new look, YouTube search and library (the audit's y6): results as a grid that asks for more near its end, recents kept on every search, Home's box suggests with the microphone, Subscribed on YouTube, Subscriptions in the library, YouTube's own Watch later, a playlist's videos with length, progress and drag to reorder.
+- **0.2.422:** (built as 0.2.419) the new look, a bar on every page while casting (the audit's c1): closing the remote keeps casting (`casting` and `remoteOpen` in `features/screens/remote.tsx`, `CastBar`, `CastNotes`), remembered under `tv.cast`, the cast button opens the remote while casting.
+- **0.2.422:** (built as 0.2.420) the new look, playing things on the TV from the phone (the audit's c2): keep casting (`screenToPlayOn`, `SendToScreen` on the play route), Play on your TV in the player with its version, Continue here plays at once, the ask when the screen plays something else, the queue and version sent and honoured by a new-look screen.
+- **0.2.422:** (built as 0.2.421) the new look, setting screens up (the audit's c3): Use this device as a screen and its name in Settings → Account (`ThisScreen`), Pair with a TV as its own host (`features/screens/pair-tv.tsx`) reached from the picker and `/pair/<code>`, and today's page sends a pairing QR on to the new look when it's on (`NewLook.link`).
+- **0.2.422:** the new look, while a movie or an episode plays in the app (the audit's m1): the phone's page has the show's link, the version playing and its warning (`VersionPlaying`) and More in season N; a TV's Down opens `AppTitlePanel` (`features/player/app-title-parts.tsx`: Up next, About, Other versions…).
 - **Where it stands (20:05, the end of the stretch):** released 0.2.161 – 0.2.174 (apps 1.0.187 – 1.0.189), each after a
   full local cycle (0.2.174: pytest 174, every suite, 711 page checks). Held: Xtream movies and series (main checkout,
   `roadie/still-watching-and-more`, until the owner has tried the new guide). Not tried on the box: the remote's arrows
