@@ -693,6 +693,15 @@
   lifting (`pressOpened`; key clicks, detail 0, never): a test's touch hold played the video under the menu. Real
   Android may not send that click after a long press, but nothing stopped it. Check: tv_web_test "(0.2.410" (a right
   click, Watch later on and off, Save to playlist's dialog, a CDP touch hold with the menu on top).
+- **0.2.411 (the owner, 2026-12-17, the phone app's new look: "In a YouTube video I cannot go back to browse. Back
+  goes to the last video. I want to be able to go back to browse"):** fork `encore-tv-ui-411`. Next and Up next already
+  moved on in place (`playOn`, replace), but a tapped link (Related, your queue, a description's video link) went
+  through the router's own click handler (`router.tsx`, plain anchors) as a new entry, so Back walked through every
+  video. Now that handler asks `opensInPlace(href)` (new `lib/encore/watch-history.ts`): a `#/play/video:` link clicked
+  on a `#/play/video:` page, on a TV or in the app, replaces; as today's page's `replaceWatch`/`toWatch`. A browser
+  keeps the usual history (as today's). A description's timestamp on the player replaces too (`youtube-text.tsx`).
+  Mechanics: a document click listener of one's own never sees these clicks: the router's, added first, has already
+  called preventDefault. Check: tv_web_test "(0.2.411" (Home, a video, a Related tap, Back lands on Home).
 - **The briefing (memory `briefing-2026-12-13-solo5`):** first one batch, n5 (the new look built in GitHub's Checks,
   the Omen runs only git) + n4 (TV-size side-by-side pictures) + release.sh's batched-line fix; s1 (SSH to iota, this
   stretch only, read-only: Live now's log); then the gaps between today's page and the new look, YouTube first, found

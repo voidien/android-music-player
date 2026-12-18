@@ -8562,6 +8562,23 @@ try {
         "(0.2.410) the new look in the app (a phone): a finger held on a Related video opens its menu, on top of the player's page, and doesn't play it (" + held + ", " + heldAt + ")");
       await nl.keyboard.press("Escape");
       await touch.detach();
+      // (0.2.411, the owner: "In a YouTube video I cannot go back to browse. Back goes to the last video") a video opened
+      // from another (Related) takes its place: Back from it goes to where you were browsing, as today's page in the app
+      await nl.goto(BASE + "/next/#/");
+      await nl.locator("[data-page]").first().waitFor({ timeout: 15000 }).catch(() => {});
+      await nl.evaluate(() => { window.__fake.log.length = 0; location.hash = "#/play/video:vvvvvvvvvv1?source=yt"; });
+      await waitFor(nl, () => window.__fake.log.some((l) => l[0] === "play") && (window.__fake.P.hold = true), null, { timeout: 20000 }).catch(() => false);
+      const relB = nl.locator("[data-ui=app-watch] [data-ui=youtube-related-video][data-id=vvvvvvvvvv2] a");
+      await relB.click({ timeout: 15000 }).catch(() => {});
+      const onB = await waitFor(nl, () => location.hash.startsWith("#/play/video:vvvvvvvvvv2"), null, { timeout: 15000 }).then(() => true, () => false);
+      await nl.evaluate(() => history.back());
+      const backAt = await waitFor(nl, () => !location.hash.startsWith("#/play/video:vvvvvvvvvv2"), null, { timeout: 15000 })
+        .then(() => nl.evaluate(() => location.hash), () => "stayed");
+      ok(onB && !/^#\/play\//.test(backAt),
+        "(0.2.411) the new look in the app: Back from a video opened from Related goes to browsing, not the video before (" + onB + ", " + backAt + ")");
+      await nl.locator("[data-ui=mini-player] [data-name=close]").click({ timeout: 15000 }).catch(() => {});
+      await waitFor(nl, () => window.__fake.log.some((l) => l[0] === "stop"), null, { timeout: 10000 }).catch(() => false);
+      await nl.evaluate(() => { window.__fake.log.length = 0; });   // (a goto below that changes only the hash keeps the page)
       await nl.evaluate(() => { window.__fake.P.hold = false; });
       await nl.goto(BASE + "/next/#/play/video:vvvvvvvvvv1?source=yt");
       await nl.locator("[data-ui=app-watch]").waitFor({ timeout: 15000 });
