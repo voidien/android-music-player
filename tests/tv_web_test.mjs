@@ -6345,6 +6345,199 @@ try {
       await page.waitForSelector("[data-name=live-programme]", { state: "detached", timeout: 10000 }).catch(() => {});
       ok(held && noChannelMenu, `(0.2.427) the new look's Guide: a hold (right-click) on a programme opens the programme's menu (${held}, ${noChannelMenu})`);
     }
+    {   // (0.2.428, the audit's l2) Recordings on the Live page: what's recording and planned (Stop, Cancel), a mark in the
+      // Guide on a programme being recorded, and a recording's page has Watch that channel now and All recordings
+      const recs = () => page.evaluate(() => fetch("/api/tv/livetv/recordings").then((r) => r.json()));
+      const before = (await recs()).items.map((x) => x.id);
+      await page.goto(BASE + "/next/#/live?view=guide");
+      await page.locator("[data-ui=guide] [data-ui=guide-cell][data-airing]").first().waitFor({ timeout: 20000 }).catch(() => {});
+      // (through each programme's own menu: the one on now on the first channel, and one later on it)
+      const hold = (later) => page.evaluate((later) => {
+        const cells = [...document.querySelectorAll("[data-ui=guide] [data-ui=guide-cell][data-row='0']")];
+        const c = later ? cells.find((x) => !x.hasAttribute("data-airing") && +x.dataset.at > Date.now()) : cells.find((x) => x.hasAttribute("data-airing"));
+        if (c) c.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2 }));
+        return !!c;
+      }, later);
+      const record = async (later) => {
+        const found = await hold(later);
+        await page.locator("[data-name=live-programme] [data-ui=live-record]").click({ timeout: 10000 }).catch(() => {});
+        const on = await page.waitForSelector("[data-name=live-programme] [data-ui=live-record][data-active]", { timeout: 15000 }).then(() => true, () => false);
+        await page.keyboard.press("Escape");
+        await page.waitForSelector("[data-name=live-programme]", { state: "detached", timeout: 10000 }).catch(() => {});
+        return found && on;
+      };
+      const nowOn = await record(false);
+      // (the later one asked of Encore itself: near midnight today's Guide has nothing later to hold)
+      const laterOn = await page.evaluate(async () => {
+        const ch = (await (await fetch("/api/tv/livetv")).json()).channels[0].id, now = Date.now() / 1000;
+        const g = await (await fetch("/api/tv/livetv/guide", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ start: now, hours: 12, ids: [ch] }) })).json();
+        const p = (g.programmes?.[ch] || []).find((x) => x.start > now + 60);
+        return !!p && (await fetch("/api/tv/livetv/record", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ channel: ch, start: p.start }) })).ok;
+      });
+      const marks = await waitFor(page, () => document.querySelectorAll("[data-ui=guide-cell][data-recording]").length, null, { timeout: 15000 }).catch(() => 0);
+      ok(nowOn && laterOn && marks >= 1, `(0.2.428) the new look's Guide: a programme being recorded, or planned, has a mark (${nowOn}, ${laterOn}, ${marks})`);
+      await waitFor(page, (b) => fetch("/api/tv/livetv/recordings").then((r) => r.json()).then((d) => d.items.some((x) => !b.includes(x.id) && x.state === "recording" && x.secs > 0)), before, { timeout: 45000 }).catch(() => {});
+      await page.locator("[data-name=live-view] >> text=Recordings").first().click({ timeout: 10000 }).catch(() => {});
+      const rows = () => page.evaluate(() => [...document.querySelectorAll("[data-ui=live-recordings] [data-ui=live-recording]")].map((r) => `${r.closest("[data-ui=live-recordings-part]")?.dataset.name}:${r.dataset.kind}:${[...r.querySelectorAll("button[data-name]")].map((b) => b.dataset.name).join("+")}`).join(" "));
+      const listed = await waitFor(page, () => { const n = document.querySelectorAll("[data-ui=live-recordings] [data-name=going] [data-ui=live-recording]").length; return n >= 2 && n; }, null, { timeout: 15000 }).catch(() => 0);
+      const said = await rows();
+      ok(listed >= 2 && /going:recording:open\+cancel/.test(said) && /going:planned:cancel/.test(said), `(0.2.428) the new look's Live TV: Recordings lists what's recording (it opens, Stop) and what's planned (Cancel) (${said})`);
+      await page.locator("[data-ui=live-recording][data-kind=planned] [data-name=cancel]").first().click({ timeout: 10000 }).catch(() => {});
+      const cancelled = await page.waitForSelector("[data-ui=live-recording][data-kind=planned]", { state: "detached", timeout: 15000 }).then(() => true, () => false);
+      await page.locator("[data-ui=live-recording][data-kind=recording] [data-name=open]").first().click({ timeout: 10000 }).catch(() => {});
+      const acts = await waitFor(page, () => { const a = document.querySelector("[data-ui=recording-actions]"); return a && ["watch-channel", "recordings", "keep", "delete"].filter((n) => a.querySelector(`[data-name=${n}]`)).join(); }, null, { timeout: 20000 }).catch(() => "");
+      await page.locator("[data-ui=recording-actions] [data-name=watch-channel]").click({ timeout: 10000 }).catch(() => {});
+      const onChannel = await page.waitForFunction(() => /#\/play\/channel(:|%3A)lt/.test(location.hash), null, { timeout: 15000 }).then(() => true, () => false);
+      const chPlays = onChannel && await page.waitForFunction(() => [...document.querySelectorAll("video")].some((v) => !v.paused && v.currentTime > 0.5), null, { timeout: 40000 }).then(() => true, () => false);
+      const recPage = await page.evaluate((b) => fetch("/api/tv/livetv/recordings").then((r) => r.json()).then((d) => d.items.find((x) => !b.includes(x.id) && x.state === "recording")?.id), before);
+      await page.goto("about:blank");
+      await page.goto(BASE + "/next/#/item/recording:" + recPage);
+      await page.locator("[data-ui=recording-actions] [data-name=recordings]").click({ timeout: 20000 }).catch(() => {});
+      const backOnList = await page.waitForFunction(() => /#\/live\?.*view=recordings/.test(location.hash), null, { timeout: 15000 }).then(() => true, () => false)
+        && await page.locator("[data-ui=live-tv][data-view=recordings] [data-ui=live-recording][data-kind=recording]").last().waitFor({ timeout: 15000 }).then(() => true, () => false);
+      ok(cancelled && acts === "watch-channel,recordings,keep,delete" && onChannel && chPlays && backOnList,
+        `(0.2.428) the new look: Cancel takes a planned recording off, and a recording's page has Watch that channel now (it plays) and All recordings (${cancelled}, ${acts}, ${onChannel}, ${chPlays}, ${backOnList})`);
+      await page.locator("[data-ui=live-tv][data-view=recordings] [data-ui=live-recording][data-kind=recording] [data-name=cancel]").last().click({ timeout: 10000 }).catch(() => {});
+      const stopped = await waitFor(page, (b) => fetch("/api/tv/livetv/recordings").then((r) => r.json()).then((d) => !d.items.some((x) => !b.includes(x.id))), before, { timeout: 15000 }).catch(() => false);
+      const none = stopped && (before.length || await page.waitForSelector("[data-ui=live-recordings] [data-name=none]", { timeout: 10000 }).then(() => true, () => false));
+      ok(!!stopped && !!none, `(0.2.428) the new look's Recordings: Stop ends a recording and takes it off; with none, the page says how to record (${!!stopped}, ${!!none})`);
+      for (const x of (await recs()).items.filter((x) => !before.includes(x.id))) await page.evaluate((i) => fetch(`/api/tv/livetv/recordings/${i}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ remove: true }) }), x.id);
+      await page.evaluate(() => { for (const v of document.querySelectorAll("video")) v.pause(); });
+    }
+    {   // (0.2.429, the audit's l3) Discover's search (programmes at any time, and channels by name), Country and Language,
+      // Show more past the first 120, See in the Guide from a programme's menu, and the Guide's Kind chips
+      await page.goto("about:blank");
+      await page.goto(BASE + "/next/#/live?view=discover");
+      await page.waitForSelector("[data-ui=live-discover-card][data-now]", { timeout: 20000 }).catch(() => {});
+      const box = page.locator("[data-ui=live-discover-search] input");
+      await box.fill("weather", { timeout: 10000 }).catch(() => {});
+      const foundProg = await waitFor(page, () => { const c = [...document.querySelectorAll("[data-ui=live-discover-card]")];
+        return c.length > 0 && c.every((x) => /weather/i.test(x.innerText)) && c.length; }, null, { timeout: 15000 }).catch(() => 0);
+      const whenGone = !(await page.locator("[data-name=live-discover-when]").count());
+      ok(foundProg >= 1 && whenGone, `(0.2.429) the new look's Discover: typed words find programmes at any time, and the When pills step aside (${foundProg}, ${whenGone})`);
+      // See in the Guide, from a found programme's menu
+      await page.locator("[data-ui=live-discover-card]:not([data-now])").first().locator("a, button, [role=button]").first().click({ timeout: 10000 }).catch(() => {});
+      const see = page.locator("[data-name=live-programme] [data-ui=live-see-guide]");
+      const offered = await see.waitFor({ timeout: 10000 }).then(() => true, () => false);
+      await see.click({ timeout: 10000 }).catch(() => {});
+      const inGuide = await page.waitForFunction(() => /view=guide/.test(location.hash) && !!document.querySelector("[data-ui=live-tv][data-view=guide] [data-ui=guide-cell]")
+        && !document.querySelector("[data-name=live-programme]"), null, { timeout: 20000 }).then(() => true, () => false);
+      const onIt = inGuide && await waitFor(page, () => [...document.querySelectorAll("[data-ui=guide] [data-ui=guide-cell][data-row='0']")].some((c) => /weather/i.test(c.innerText)), null, { timeout: 15000 }).catch(() => false);
+      ok(offered && inGuide && !!onIt, `(0.2.429) the new look's Discover: a programme's menu has See in the Guide, and it opens the Guide on that programme (${offered}, ${inGuide}, ${!!onIt})`);
+      // the Guide's Kind chips: only the channels showing that kind now
+      const rowsNow = () => page.evaluate(() => [...document.querySelectorAll("[data-ui=guide] [data-ui=guide-channel]")].map((c) => c.innerText.replace(/\s+/g, " ").trim()).join("|"));
+      const kindPills = await page.locator("[data-name=live-guide-kind]").innerText({ timeout: 15000 }).catch(() => "");
+      const allRows = await rowsNow();
+      await page.locator("[data-name=live-guide-kind] >> text=Kids").first().click({ timeout: 10000 }).catch(() => {});
+      const kidsRows = await waitFor(page, () => { const r = [...document.querySelectorAll("[data-ui=guide] [data-ui=guide-channel]")].map((c) => c.innerText.replace(/\s+/g, " ").trim());
+        return r.length > 0 && r.every((x) => /Kids Fun|Teen Zone/.test(x)) && r.join("|"); }, null, { timeout: 15000 }).catch(() => "");
+      await page.locator("[data-name=live-guide-kind] >> text=Everything").first().click({ timeout: 10000 }).catch(() => {});
+      const backRows = await waitFor(page, (n) => document.querySelectorAll("[data-ui=guide] [data-ui=guide-channel]").length === n, allRows.split("|").length, { timeout: 15000 }).catch(() => false);
+      ok(/Kids/.test(kindPills) && /News/.test(allRows) && !!kidsRows && !!backRows, `(0.2.429) the new look's Guide: Kind chips, and Kids leaves only the channels showing that now (${kindPills.replace(/\s+/g, " ")}; ${allRows}; ${kidsRows}; ${!!backRows})`);
+      // a channel by its name; Country, Language and Show more with a bigger guide than the test's (the answers padded)
+      const asked = [];
+      const pad = async (route) => {
+        const u = new URL(route.request().url());
+        if (u.searchParams.get("show") === "channels") return route.continue().catch(() => {});
+        asked.push(u.search);
+        try {   // (a request the page has dropped by then can't be answered: nothing to do)
+          const r = await route.fetch(), d = await r.json();
+          d.facets.countries = [{ id: "us", name: "US", n: 7 }, { id: "it", name: "IT", n: 4 }];
+          d.facets.languages = [{ id: "en", name: "English", n: 7 }, { id: "it", name: "Italian", n: 4 }];
+          if (d.items.length) d.total = 500;
+          await route.fulfill({ response: r, json: d });
+        } catch { /* dropped */ }
+      };
+      await page.route("**/api/tv/livetv/discover?*", pad);
+      await page.goto("about:blank");
+      await page.goto(BASE + "/next/#/live?view=discover");
+      await page.waitForSelector("[data-ui=live-discover-card][data-now]", { timeout: 20000 }).catch(() => {});
+      const facets = await waitFor(page, () => ["country", "lang"].filter((n) => document.querySelector(`[data-ui=live-discover-filter][data-name=${n}]`)).join(), null, { timeout: 10000 }).catch(() => "");
+      const count = await page.locator("[data-ui=live-discover-count]").innerText({ timeout: 10000 }).catch(() => "");
+      await page.locator("[data-ui=live-discover-more]").click({ timeout: 10000 }).catch(() => {});
+      for (let i = 0; i < 50 && !asked.some((s) => /offset=[1-9]/.test(s)); i++) await sleep(200);
+      const more = asked.find((s) => /offset=[1-9]/.test(s)) || "";
+      ok(/ of 500/.test(count) && /offset=[1-9]/.test(more), `(0.2.429) the new look's Discover: past the first 120 it says how many of how many, and Show more asks for the next ones (${count}; ${more})`);
+      await page.click("[data-ui=live-discover-filter][data-name=country] button", { timeout: 10000 }).catch(() => {});
+      await page.click('[role=option]:has-text("IT (4)")', { timeout: 10000 }).catch(() => {});
+      for (let i = 0; i < 50 && !asked.some((s) => /country=it/.test(s)); i++) await sleep(200);
+      await page.click("[data-ui=live-discover-filter][data-name=lang] button", { timeout: 10000 }).catch(() => {});
+      await page.click('[role=option]:has-text("Italian (4)")', { timeout: 10000 }).catch(() => {});
+      for (let i = 0; i < 50 && !asked.some((s) => /country=it/.test(s) && /lang=it/.test(s)); i++) await sleep(200);
+      const both = asked.find((s) => /country=it/.test(s) && /lang=it/.test(s)) || "";
+      ok(facets === "country,lang" && !!both, `(0.2.429) the new look's Discover: Country and Language, each with how many it would find, narrow what's asked (${facets}; ${both})`);
+      await page.unroute("**/api/tv/livetv/discover?*", pad);
+      await page.goto("about:blank");
+      await page.goto(BASE + "/next/#/live?view=discover");
+      await page.waitForSelector("[data-ui=live-discover-card][data-now]", { timeout: 20000 }).catch(() => {});
+      await page.locator("[data-ui=live-discover-search] input").fill("teen", { timeout: 10000 }).catch(() => {});
+      const chan = page.locator("[data-ui=live-discover-channels] [data-name=channel]").filter({ hasText: "Teen Zone" });
+      const named = await chan.first().waitFor({ timeout: 15000 }).then(() => true, () => false);
+      await chan.first().click({ timeout: 10000 }).catch(() => {});
+      const plays = await page.waitForFunction(() => /#\/play\/channel(:|%3A)lt/.test(location.hash), null, { timeout: 15000 }).then(() => true, () => false);
+      ok(named && plays, `(0.2.429) the new look's Discover: a channel found by its name plays from there (${named}, ${plays})`);
+      await page.evaluate(() => { for (const v of document.querySelectorAll("video")) v.pause(); });
+    }
+    {   // (0.2.430, the audit's l3) a channel playing in a browser: CH+ and CH− follow every channel by number, or your
+      // favourites when you're on one of two or more, wherever it was opened from; its Channels panel has what's next,
+      // Favourite, Guide, the last channel by name, and More in its group / Favourites / All channels
+      const d = await page.evaluate(() => fetch("/api/tv/livetv").then((r) => r.json()));
+      const id = (name) => d.channels.find((c) => c.name === name)?.id;
+      const fav = (name, on) => page.evaluate(([i, on]) => fetch("/api/tv/livetv/fav", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: i, on }) }).then((r) => r.ok), [id(name), on]);
+      const open = async (name) => {
+        await page.goto("about:blank");
+        await page.goto(BASE + "/next/#/play/" + encodeURIComponent("channel:" + id(name)));
+        return page.waitForFunction(() => [...document.querySelectorAll("video")].some((v) => !v.paused && v.currentTime > 0.5), null, { timeout: 45000 }).then(() => true, () => false);
+      };
+      const on = (name) => page.waitForFunction((want) => decodeURIComponent(location.hash).includes("channel:" + want), id(name), { timeout: 15000 }).then(() => true, () => false);
+      for (const f of d.favourites) await page.evaluate((i) => fetch("/api/tv/livetv/fav", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: i, on: false }) }), f);
+      const played = await open("Kids Fun");
+      await page.keyboard.press("PageUp");
+      const byNumber = await on("Teen Zone");
+      await page.waitForFunction(() => [...document.querySelectorAll("video")].some((v) => !v.paused && v.currentTime > 0.5), null, { timeout: 45000 }).catch(() => {});
+      await page.keyboard.press("PageDown");
+      const backDown = await on("Kids Fun");
+      ok(played && byNumber && backDown, `(0.2.430) the new look: a channel opened by its address changes with CH+ and CH−, through every channel by number (${played}, ${byNumber}, ${backDown})`);
+      await fav("Test News", true); await fav("Late Movies", true);
+      const played2 = await open("Test News");
+      await page.keyboard.press("PageUp");
+      const toFav = await on("Late Movies");
+      await page.waitForFunction(() => [...document.querySelectorAll("video")].some((v) => !v.paused && v.currentTime > 0.5), null, { timeout: 45000 }).catch(() => {});
+      await page.keyboard.press("PageUp");
+      const round = await on("Test News");
+      ok(played2 && toFav && round, `(0.2.430) the new look: on a favourite channel, with two or more, CH+ goes through your favourites (${played2}, ${toFav}, ${round})`);
+      const panel = async () => {
+        // (pressed in the page: the controls slide in and out under a mouse, which a test's click waits on)
+        await page.waitForSelector("[data-ui=player-button][data-name=channels]", { state: "attached", timeout: 10000 }).catch(() => {});
+        await page.evaluate(() => document.querySelector("[data-ui=player-button][data-name=channels]")?.click());
+        return page.waitForSelector("[data-ui=player-channel-extras]", { timeout: 10000 }).then(() => true, () => false);
+      };
+      const opened = await panel();
+      const said = await page.evaluate(() => {
+        const e = document.querySelector("[data-ui=player-channel-extras]"), x = e?.closest("[role=dialog]");
+        return { next: e?.querySelector("[data-name=next]")?.innerText || "", fav: !!e?.querySelector("[data-name=favourite][data-active]"), guide: !!e?.querySelector("[data-name=guide]"),
+          last: x?.querySelector("[data-ui=previous-channel]")?.innerText || "", pills: (e?.querySelector("[data-name=player-channels-show]")?.innerText || "").replace(/\s+/g, " ") };
+      }).catch(() => ({}));
+      const rows = (re) => waitFor(page, (s) => { const t = document.querySelector("[data-ui=player-channel-extras]")?.closest("[role=dialog]")?.innerText || ""; return new RegExp(s).test(t) && t.replace(/\s+/g, " "); }, re, { timeout: 10000 }).catch(() => "");
+      const inGroup = await rows("Broken Channel");
+      await page.locator("[data-name=player-channels-show] >> text=All channels").first().click({ timeout: 10000 }).catch(() => {});
+      const inAll = await rows("Kids Fun");
+      ok(opened && /^Next: /.test(said.next) && said.fav && said.guide && /Late Movies/.test(said.last) && /More in News/.test(said.pills) && /Favourites/.test(said.pills)
+        && !!inGroup && !/Kids Fun/.test(inGroup) && !!inAll,
+        `(0.2.430) the new look: a playing channel's panel has what's next, Favourite, Guide, the last channel by name, and More in its group, Favourites or All channels (${opened}, ${JSON.stringify(said)}; ${!!inGroup}, ${!!inAll})`);
+      await page.locator("[data-ui=player-channel-extras] [data-name=favourite]").click({ timeout: 10000 }).catch(() => {});
+      const unfav = await waitFor(page, (i) => fetch("/api/tv/livetv").then((r) => r.json()).then((x) => !x.favourites.includes(i)), id("Test News"), { timeout: 10000 }).catch(() => false);
+      await page.locator("[role=dialog] [data-ui=previous-channel]").click({ timeout: 10000 }).catch(() => {});
+      const lastOne = await on("Late Movies");
+      await page.waitForFunction(() => [...document.querySelectorAll("video")].some((v) => !v.paused && v.currentTime > 0.5), null, { timeout: 45000 }).catch(() => {});
+      const again = await panel();
+      await page.locator("[data-ui=player-channel-extras] [data-name=guide]").click({ timeout: 10000 }).catch(() => {});
+      const guideOpen = await page.waitForFunction(() => /^#\/live/.test(location.hash) && !!document.querySelector("[data-ui=live-tv][data-view=guide]"), null, { timeout: 15000 }).then(() => true, () => false);
+      ok(!!unfav && lastOne && again && guideOpen, `(0.2.430) the new look: the panel's Favourite takes the channel off your favourites, the last channel's button goes back to it, and Guide opens the Guide (${!!unfav}, ${lastOne}, ${again}, ${guideOpen})`);
+      await fav("Late Movies", false); await fav("Test News", false);
+      for (const f of d.favourites) await page.evaluate((i) => fetch("/api/tv/livetv/fav", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: i, on: true }) }), f);
+      await page.evaluate(() => { for (const v of document.querySelectorAll("video")) v.pause(); });
+    }
     await page.goto(BASE + "/#/");
     page.off("pageerror", onErr);
     ok(!errs.length, "the new look's Live TV: nothing went wrong on its pages" + (errs.length ? `: ${errs[0]}` : ""));

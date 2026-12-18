@@ -874,15 +874,38 @@
   from a tap in the phone Guide, a hold/right-click on a programme in the wide Guide (`onHold`; a channel's name still
   opens the channel's menu) and a later programme's card in Discover (`onPick`; it set a reminder at once before).
   Checks: tv_web_test "(0.2.427" (five; the older Discover reminder check goes through the menu now).
-- **Still to build of Live TV:** l2 (planned/series/failed recordings listed, a Recordings button on Live, a
-  recording's page: Watch that channel now and back to Recordings, a "being recorded" mark in the Guide) and the rest
-  of l3 (Discover: Country, Language, search, Show more past 120, See in the Guide; search finds programmes; Guide
-  Kind and Country chips; a channel playing in a browser: Favourite, Guide, next programme, More in its group, Last
-  channel; CH+/CH− following favourites then every channel by number). Then settings s1, s2, anime n1, the browser
-  player p1, ideas i1, i2.
-- **Batches:** 0.2.418 released (414–418); 0.2.422 released (419–422, run 50230713726). 423–427 are candidates
-  (`../encore-wt-423` … `-427`, branches `roadie/ui-423` … `-427`, release texts `rel/msg4NN.txt`, `rel/line4NN.txt`)
-  going into Checks as one batch.
+- **0.2.428 candidate (the audit's l2; fork `encore-tv-ui-428`):** Recordings as a fourth tab on the Live page
+  (`LiveRecordings`, app/live-tv/_components/recordings.tsx, `#/live?view=recordings`, not remembered as the view to
+  open): recording and planned (Stop/Cancel), series (Stop), recorded (opens its page), didn't record with why
+  (Remove); asked afresh when opened and every 15 s. `useRecordingMarks` gives the Guide its red mark
+  (`data-recording` on `guide-cell` and `phone-guide-programme`). A recording's page (`RecordingActions`) has Watch
+  that channel now (`/play/channel:<id>`) and All recordings. Discover's Recordings library is as it was (only with
+  something finished). Checks: tv_web_test "(0.2.428" (four; the planned one is made through the API, since near
+  midnight today's wide Guide has nothing later).
+- **0.2.429 candidate (more of the audit's l3; fork `encore-tv-ui-429`):** Discover
+  (`app/live-tv/_components/discover.tsx`): a search box (`data-ui="live-discover-search"`; typed words ask
+  `when=any&q=`, the When pills hide, channels matching by name show as buttons in `live-discover-channels` and play),
+  Country and Language Selects (`live-discover-filter`, `data-name` country/lang, shown with two or more), Show more
+  past 120 (`live-discover-more`, `live-discover-count`, `useInfiniteQuery` by `offset`; `liveDiscover`'s 4th argument
+  `DiscoverMore`). See in the Guide (`live-see-guide` in `ProgrammeSheet`, only from Discover; `seeInGuide` in
+  page.tsx: All channels, the Guide on that channel, day and time; the phone Guide scrolls to `placed`). The Guide's
+  Kind and Country chips (`PillTabs` `live-guide-kind`, `live-guide-country`; `liveGuideFilter` in lib/encore/live.ts
+  asks `discover?show=channels`, up to 2,000 channels, and the page filters `channels` by the ids). Checks:
+  tv_web_test "(0.2.429" (six; Country, Language and Show more pad Discover's answers with `page.route`, since the
+  test's list has no countries and five channels).
+- **0.2.430 candidate (the last of the audit's l3; fork `encore-tv-ui-430`):** a channel playing in a browser.
+  `liveAround(id)` in lib/encore/live.ts gives the order CH+ and CH− follow (your favourites when you're on one of two
+  or more, else every channel by its number, as today's `Live.order`), the favourites, its group and every channel;
+  `useZap` (features/player/live.tsx) uses it under `__ENCORE__`, so a channel opened by its address or from a search
+  steps too, and the last channel is the one played before (`recentChannels`), named on its button. `ChannelsSheet`
+  has `data-ui="player-channel-extras"`: what's next, Favourite, Guide, and pills `player-channels-show` (More in
+  its group, Favourites, All channels). Checks: tv_web_test "(0.2.430" (four; the Channels button is pressed in the
+  page, since a test's click waits on the sliding controls).
+- **Live TV, left as it is:** the global search page still finds only channels (Discover's box finds programmes). Next:
+  settings s1, s2, anime n1, the browser player p1, ideas i1, i2.
+- **Batches:** 0.2.418 released (414–418); 0.2.422 released (419–422, run 50230713726); 0.2.427 released (423–427, run
+  50234177661). 428–430 are candidates (`../encore-wt-428` … `-430`, branches `roadie/ui-428` … `-430`, release texts
+  `.claude/rel/msg4NN.txt`, `line4NN.txt` in the main checkout, not in git) going into Checks as one batch.
 - **The briefing (memory `briefing-2026-12-13-solo5`):** first one batch, n5 (the new look built in GitHub's Checks,
   the Omen runs only git) + n4 (TV-size side-by-side pictures) + release.sh's batched-line fix; s1 (SSH to iota, this
   stretch only, read-only: Live now's log); then the gaps between today's page and the new look, YouTube first, found
