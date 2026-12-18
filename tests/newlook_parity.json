@@ -2,17 +2,10 @@
  "_": "tests/test_newlook_parity.py: what today's page asks that the new look doesn't. left_out: on purpose, and why. to_build: gaps it found, still to build (the owner decides).",
  "left_out": {
   "routes": {
-   "^/api/auth/setup$": "signing in and first setup are today's page; the new look opens signed in",
-   "^/api/auth/tv-code$": "signing in and first setup are today's page; the new look opens signed in",
-   "^/api/auth/tv-code/check$": "signing in and first setup are today's page; the new look opens signed in",
-   "^/api/passkey/app-cert$": "passkeys: on today's Account, which the new look's Settings \u2192 Your other settings opens",
-   "^/api/tv/android/(latest|apk)$": "the app's updates: on today's Account, which the new look's Settings \u2192 Your other settings opens",
-   "^/api/tv/android/apk$": "the app's updates: on today's Account, which the new look's Settings \u2192 Your other settings opens",
    "^/api/screens$": "the music app's screens (web-shared/screens.js serves both apps); Encore TV's are /api/tv/screens",
    "^/api/tv/addon/spotlight$": "Home's Spotlight is the new look's own hero, from Home's rows (owner-tv-no-big-preview)"
   },
   "app": {
-   "appCert": "passkeys: on today's Account, which the new look's Settings \u2192 Your other settings opens",
    "qualityButton": "only hides today's watch-page quality drop-down for older apps; the new look has none, and the app's own button sets it (0.2.394 keeps that pick)",
    "setAudioOnly": "today's page never reaches it: its Sound only needs the browser player's sound-only stream, and the app plays on with the screen off by itself",
    "setSound": "today's page sends it only from its own Sound menu while the app's player plays; the new look has none: the app's own Sound menu sets it, and the new look keeps that pick (a movie's or show's since 0.2.372, a YouTube video's since 0.2.397)"

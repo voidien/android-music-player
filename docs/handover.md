@@ -27,6 +27,11 @@
   test profile.
 - **i2, the switch plan:** see `docs/new-look-switch-plan.md` (what's left, the 0.3.0 parity release, a proposed
   date). The owner's rule (chat, 2026-12-18): the release that reaches parity with today's pages is 0.3.0.
+- **0.2.451, parity work** (worktree `../encore-wt-451b` on the 0.2.450 release; fork `encore-tv-451`; the steps' own
+  worktree `../encore-wt-451` was on the old 450 candidate): sign-in, first start, the sound with the screen off, Get
+  the app, the app's passkey certificate. It goes out as 0.2.451, not 0.3.0: three parity items wait on the owner
+  (Solo 8 questions: the app's player off, "Your other settings", p4 in the app), and the 0.3.0 release builds the
+  answers (`docs/new-look-switch-plan.md` A).
 - **/tmp on this PC** filled up (tmpfs, 16 GB) with old test servers' data folders (`/tmp/tmp*` with `encore.db`, and
   the borrowed-tracks fixtures): tv_addons_test's borrowed tracks then fail with "Less than 0 GB free" (it wants 2 GB
   free). Removed those older than six hours on 2026-12-18.

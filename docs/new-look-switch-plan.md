@@ -19,17 +19,21 @@ title's page, the passkey site lock). The TV app's next build carries n1's app h
 
 ## A. Gaps still open before 0.3.0
 
-| What today's page does | What the new look lacks | Where it's written | Size |
-|---|---|---|---|
-| Signs you in when signed out: first setup (`/api/auth/setup`), a TV's sign-in code (`/api/auth/tv-code`), passkey sign-in | Only username and password; Quick Connect throws (`lib/encore/session.ts`) | `tests/newlook_parity.json` "the new look opens signed in" | M |
-| What happens as it starts: a new profile's first run (`POST /api/tv/profiles/start`), a TV locked to a kids profile goes back into it, Who's watching? at start, "the server can't be reached", the setup form | `features/who/who.tsx` only covers coming back after time away | `web-tv/app.js` boot (~1270), `Who.boot` | M |
-| Plays in today's player when the app's "Play in the app's player" is off | `lib/encore/play.ts` and `screen.ts` still open today's `#/watch`, `#/play`, `#/from-phone` then | fork | M (or: the app's player always on after the switch) |
-| A film's sound alone while a phone's screen is off (`WebSound.background`) | not built | `.claude/solo-questions.md` (Solo 7) | S–M |
-| The APK's download in a browser (Account → the app) | updates go through the app's bridge; no browser download | `tests/newlook_parity.json` | S |
-| Settings → Your other settings | still opens today's `#/account`: check nothing is left there, then remove the row | `app/settings/account.tsx` | S |
-| (asked) Text only's 480p cap in the TV app's own player | only a browser's player is capped | Solo 8, p4 | S, an app build |
+Built in 0.2.451: Encore's own sign-in when signed out (a TV's code first, name and password, a passkey, first
+setup with the setup code), the first start (`/api/tv/profiles/start`, a locked TV back into its kid, Who's watching?
+on a TV with two profiles), a film's sound alone while a phone's screen is off, the Encore TV app to download in a
+browser (Settings → About), and an admin's sign-in in the app telling the server its certificate for passkeys.
+`tests/newlook_parity.json` no longer marks any of today's server calls as left out for sign-in or the app.
 
-About two working stretches. **Proposed: 0.3.0 by Tuesday 2026-12-22.**
+What's left is the owner's to answer (`.claude/solo-questions.md` "Solo 8"):
+
+| What | Default taken | If the owner says otherwise |
+|---|---|---|
+| Plays in today's player when the app's "Play in the app's player" is off | the app's player for everyone at the switch: nothing to build | build that player path into the new look (M) |
+| Settings → Your other settings (today's Account) | stays until the switch, goes with today's page | take the row out now (S; two checks change) |
+| p4: Text only's 480p cap in the TV app's own player | browsers only | an app build (S) |
+
+**0.3.0:** the release that builds the owner's answers to those three. Proposed: by Tuesday 2026-12-22.
 
 ## B. The switch itself (its own release, after 0.3.0)
 
@@ -72,6 +76,5 @@ look's count).
 ## E. Not sure yet
 
 - The plan's §8 said the app's native controls (`ControlsStyle.kt`) retire; it's still a setting (0.2.432). Keep?
-- The passkey for the app (`/api/passkey/app-cert`): today's Account has it; the new look's Passkeys card not yet
-  checked against the app's case.
+- The passkey for the app (`/api/passkey/app-cert`): the new look sends it since 0.2.451 (`registerAppCert`).
 - No full pass of the new look on the onn box yet (step B8).
