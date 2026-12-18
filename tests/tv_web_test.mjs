@@ -11007,6 +11007,20 @@ try {
       "Who's watching? in the new look: the app starting on a TV with two profiles opens the new look with it (not today's) " + JSON.stringify(names));
     ok(await wp.evaluate(() => document.activeElement?.getAttribute("data-current") === "true" && /Now/.test(document.activeElement.textContent)),
       "Who's watching? in the new look: the remote starts on who's in now, marked Now");
+    {   // (0.2.452, the onn box: the remote moved Home behind the card, as it loaded, and OK played its first card)
+      // the card is an open dialog beside the app's root (lib/input keeps keys in it), and takes the focus back
+      const where = () => wp.evaluate(() => !!document.querySelector("[data-ui=whos-watching]")?.contains(document.activeElement));
+      const asDialog = await wp.evaluate(() => { const c = document.querySelector("[data-ui=whos-watching]"); return c?.parentElement === document.body && c.dataset.state === "open"; });
+      await wp.evaluate(() => [...document.querySelectorAll("#root a[href], #root button")].find((e) => e.getClientRects().length)?.focus());
+      await wp.waitForTimeout(300);
+      const back = await where();
+      await wp.evaluate(() => document.activeElement?.blur());
+      await wp.keyboard.press("ArrowRight");
+      await wp.waitForTimeout(300);
+      const arrow = await wp.evaluate(() => document.activeElement?.getAttribute("data-who"));
+      await wp.evaluate(() => document.activeElement?.blur());
+      ok(asDialog && back && arrow === "add", `(0.2.452) Who's watching? in the new look keeps the remote: an open dialog (${asDialog}), the focus taken back from the page behind (${back}), and an arrow with nothing focused moves in it (${arrow})`);
+    }
     await wp.keyboard.press("Escape");
     await cover.waitFor({ state: "detached", timeout: 10000 });
     ok(await who(wp) === "robin", "Who's watching? in the new look: Back is Not now (who's in stays in)");

@@ -33959,10 +33959,10 @@ index 000000000..332e9fd23
 +}
 diff --git a/packages/web/src/features/who/who.tsx b/packages/web/src/features/who/who.tsx
 new file mode 100644
-index 000000000..ec4d0a562
+index 000000000..5cc16e46d
 --- /dev/null
 +++ b/packages/web/src/features/who/who.tsx
-@@ -0,0 +1,433 @@
+@@ -0,0 +1,478 @@
 +/*
 + * Encore TV: Who's watching? in the new look (0.2.279, the owner's N46: "I like Encore's, just change the appearance").
 + * Today's page's (web-tv/app.js `Who`, server/devices.py), drawn in the new look's style: the profiles signed in on this
@@ -33976,6 +33976,7 @@ index 000000000..ec4d0a562
 + * after four hours away on a TV with several profiles.
 + */
 +import React from 'react';
++import { createPortal } from 'react-dom';
 +import { t } from '@lingui/core/macro';
 +import { toast } from 'sonner';
 +import { useQuery } from '@tanstack/react-query';
@@ -34203,19 +34204,59 @@ index 000000000..ec4d0a562
 +  const [asking, setAsking] = React.useState<WhoProfile | null>(null);
 +  const [busy, setBusy] = React.useState<number | 'add' | null>(null);
 +  const list = React.useRef<HTMLDivElement>(null);
++  const box = React.useRef<HTMLDivElement>(null);
 +  const left = React.useRef<number | null>(null);
 +
-+  // the remote starts on who's in now (else the first), and comes back to the one a PIN was for
-+  React.useEffect(() => {
-+    if (asking) return;
++  /** Where the remote is in the card: who's in now (else the first), or the PIN pad's first key. */
++  const home = React.useCallback((): HTMLElement | null => {
 +    const root = list.current;
-+    const want =
++    return (
 +      (left.current != null &&
 +        root?.querySelector<HTMLElement>(`[data-who="${left.current}"]`)) ||
 +      root?.querySelector<HTMLElement>('[data-current="true"]') ||
-+      root?.querySelector<HTMLElement>('[data-who]');
-+    want?.focus({ preventScroll: true });
-+  }, [asking]);
++      root?.querySelector<HTMLElement>('[data-who]') ||
++      box.current?.querySelector<HTMLElement>('button:not([disabled])') ||
++      null
++    );
++  }, []);
++
++  // the remote starts on who's in now (else the first), and comes back to the one a PIN was for (and again a frame
++  // later if a page behind, still loading, took it first)
++  React.useEffect(() => {
++    if (asking) return;
++    home()?.focus({ preventScroll: true });
++    const again = requestAnimationFrame(() => {
++      if (!box.current?.contains(document.activeElement))
++        home()?.focus({ preventScroll: true });
++    });
++    return () => cancelAnimationFrame(again);
++  }, [asking, home]);
++
++  // (0.2.452, the onn box: the remote went to Home behind the card, and OK played its first card) while it's open
++  // the focus stays in the card: taken back if the page behind takes it or it's lost, and put back before a key is
++  // handled, so the arrows and Back (lib/input: an open dialog, portalled with data-state=open) work on the card
++  React.useEffect(() => {
++    const inside = (n: EventTarget | null) =>
++      n instanceof Node && !!box.current?.contains(n);
++    const keep = () => {
++      if (!inside(document.activeElement))
++        home()?.focus({ preventScroll: true });
++    };
++    const onIn = (e: FocusEvent) => {
++      if (!inside(e.target)) keep();
++    };
++    const onOut = (e: FocusEvent) => {
++      if (inside(e.target) && !e.relatedTarget) setTimeout(keep, 0);
++    };
++    document.addEventListener('focusin', onIn);
++    document.addEventListener('focusout', onOut);
++    document.addEventListener('keydown', keep, true);
++    return () => {
++      document.removeEventListener('focusin', onIn);
++      document.removeEventListener('focusout', onOut);
++      document.removeEventListener('keydown', keep, true);
++    };
++  }, [home]);
 +
 +  const back = () => {
 +    if (asking) {
@@ -34292,11 +34333,14 @@ index 000000000..ec4d0a562
 +    </button>
 +  );
 +
-+  return (
++  // (portalled beside the app's root, open: what lib/input takes for a dialog, so its keys stay in it)
++  return createPortal(
 +    <div
++      ref={box}
 +      role="dialog"
 +      aria-modal="true"
 +      aria-labelledby="who-h"
++      data-state="open"
 +      data-ui="whos-watching"
 +      className="fixed inset-0 z-[60] flex items-center justify-center overflow-y-auto bg-[--background] p-6"
 +      onKeyDown={(e) => {
@@ -34393,7 +34437,8 @@ index 000000000..ec4d0a562
 +          </div>
 +        </div>
 +      )}
-+    </div>
++    </div>,
++    document.body
 +  );
 +}
 diff --git a/packages/web/src/lib/encore/activity.ts b/packages/web/src/lib/encore/activity.ts

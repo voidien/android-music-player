@@ -32,6 +32,9 @@
   the app, the app's passkey certificate. It goes out as 0.2.451, not 0.3.0: three parity items wait on the owner
   (Solo 8 questions: the app's player off, "Your other settings", p4 in the app), and the 0.3.0 release builds the
   answers (`docs/new-look-switch-plan.md` A).
+- **0.2.452, from the onn box** (worktree `../encore-wt-452`, fork `encore-tv-452`): Who's watching? didn't keep the
+  remote (see its line). TV app 1.0.201 (n1) is published and on the box; its n1 items on Live TV (CH±, the nearby card,
+  Record) weren't tried there: the test profile plays YouTube only on the box.
 - **/tmp on this PC** filled up (tmpfs, 16 GB) with old test servers' data folders (`/tmp/tmp*` with `encore.db`, and
   the borrowed-tracks fixtures): tv_addons_test's borrowed tracks then fail with "Less than 0 GB free" (it wants 2 GB
   free). Removed those older than six hours on 2026-12-18.
