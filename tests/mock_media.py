@@ -522,6 +522,24 @@ def anilist_api(body, headers, host):
                                   {"site": "Twitter", "url": "https://twitter.com/testanime", "type": "SOCIAL"},
                                   {"site": "Evil", "url": "javascript:alert(1)", "type": "STREAMING"}]
         return ok({"Media": d})
+    if op == "People":   # an anime's characters (with their voices) and staff: 1001 has them, the others none
+        d = _al_media(v.get("id"), host)
+        if not d:
+            return 404, json.dumps({"data": {"Media": None}, "errors": [{"message": "Not Found.", "status": 404}]}).encode(), "application/json"
+        who = lambda i, name, pic=True: {"id": i, "name": {"full": name}, "image": {"large": f"http://{host}/img/alp{i}.jpg" if pic else None}}  # noqa: E731
+        chars = [{"role": "MAIN", "node": who(1, "Hero Test"), "voiceActors": [who(11, "Voice One"), who(12, "Voice Two")]},
+                 {"role": "MAIN", "node": who(2, "Rival Test"), "voiceActors": []},
+                 {"role": "SUPPORTING", "node": who(3, "Friend Test", False), "voiceActors": [who(13, "Voice Three")]},
+                 {"role": "SUPPORTING", "node": {"id": 4, "name": {"full": ""}}, "voiceActors": []},
+                 {"role": "BACKGROUND", "node": {"id": 5, "name": {"full": "Bad Picture"}, "image": {"large": "javascript:alert(1)"}}, "voiceActors": []}]
+        chars += [{"role": "BACKGROUND", "node": who(100 + n, f"Extra {n}"), "voiceActors": []} for n in range(1, 15)]
+        staff = [{"role": "Director", "node": who(21, "Director Test")}, {"role": "Original Creator", "node": who(22, "Creator Test")},
+                 {"role": "Series Composition", "node": who(21, "Director Test")}, {"role": "Music", "node": who(23, "Composer Test", False)}]
+        staff += [{"role": "Key Animation", "node": who(200 + n, f"Animator {n}")} for n in range(1, 12)]
+        has = d["id"] == 1001
+        return ok({"Media": {"id": d["id"], "isAdult": False,
+                             "characters": {"edges": chars[:int(v.get("chars") or 25)] if has else []},
+                             "staff": {"edges": staff[:int(v.get("staff") or 25)] if has else []}}})
     auth = headers.get("authorization") or ""
     if auth != "Bearer altoken1":
         return 401, json.dumps({"data": None, "errors": [{"message": "Invalid token", "status": 401}]}).encode(), "application/json"

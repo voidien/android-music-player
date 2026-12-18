@@ -461,6 +461,11 @@ MIGRATIONS = [
     # the owner's Fringe, 2026-12-13): by hash, for everyone, kept 90 days; never picked by itself (tv.removed_marks)
     ("CREATE TABLE IF NOT EXISTS tv_removed_releases (h TEXT PRIMARY KEY, reason TEXT NOT NULL, at REAL NOT NULL)",
      "DROP TABLE IF EXISTS tv_removed_releases"),
+    # the device a session is on (Account → Signed-in devices, 0.2.442: signing a device out also takes the profile off
+    # its Who's watching?, or it would get back in there without the password). Sign-ins on Encore TV's site only
+    ("CREATE TABLE IF NOT EXISTS session_devices (token_hash TEXT PRIMARY KEY REFERENCES sessions(token_hash) ON DELETE CASCADE, "
+     "device_id INTEGER NOT NULL REFERENCES tv_devices(id) ON DELETE CASCADE)",
+     "DROP TABLE IF EXISTS session_devices"),
 ]
 
 
@@ -658,7 +663,8 @@ def session_user(token):
         return None
     th = _th(token)
     row = conn().execute(
-        "SELECT u.*, s.last_seen AS s_seen, s.created AS s_created FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash=?",
+        "SELECT u.*, s.last_seen AS s_seen, s.created AS s_created, sd.device_id AS s_device FROM sessions s "
+        "JOIN users u ON u.id = s.user_id LEFT JOIN session_devices sd ON sd.token_hash = s.token_hash WHERE s.token_hash=?",
         (th,)).fetchone()
     if not row:
         return None
@@ -677,6 +683,47 @@ def prune_sessions():
 
 def end_session(token):
     _tx("DELETE FROM sessions WHERE token_hash=?", (_th(token),))
+
+
+def session_device_set(token, device_id):
+    """The device this session is on (Encore TV's site: devices.py), kept for Account → Signed-in devices."""
+    _tx("INSERT OR REPLACE INTO session_devices (token_hash, device_id) SELECT token_hash, ? FROM sessions WHERE token_hash=?",
+        (device_id, _th(token)))
+
+
+def _session_id(token_hash):
+    """What a page calls a session: not its token, nor the hash the server keeps of it."""
+    return hashlib.sha256(("encore-session-id:" + token_hash).encode()).hexdigest()[:16]
+
+
+def user_sessions(uid, token=None):
+    """A profile's own sessions (Account → Signed-in devices), the newest used first: [{"id", "agent", "device": its
+    name on Who's watching? or None, "created", "last_seen", "current": it's token's}]. Never a token or its hash."""
+    mine = _th(token) if token else None
+    cut = time.time() - SESSION_DAYS * 86400
+    return [{"id": _session_id(r["token_hash"]), "agent": r["agent"] or "", "device": r["name"], "created": r["created"],
+             "last_seen": r["last_seen"], "current": r["token_hash"] == mine}
+            for r in conn().execute(
+                "SELECT s.token_hash, s.created, s.last_seen, s.agent, d.name FROM sessions s "
+                "LEFT JOIN session_devices sd ON sd.token_hash = s.token_hash LEFT JOIN tv_devices d ON d.id = sd.device_id "
+                "WHERE s.user_id=? AND s.last_seen >= ? ORDER BY s.last_seen DESC, s.created DESC", (uid, cut))]
+
+
+def end_user_session(uid, sid, keep_token=None):
+    """Sign one of uid's OWN sessions out by its id (user_sessions), and take the profile off that device's Who's
+    watching?. True when it was there; never keep_token's (this device signs out with Sign out), never another
+    profile's."""
+    keep = _th(keep_token) if keep_token else None
+    c = conn()
+    with c:
+        for r in c.execute("SELECT s.token_hash, sd.device_id FROM sessions s LEFT JOIN session_devices sd "
+                           "ON sd.token_hash = s.token_hash WHERE s.user_id=?", (uid,)).fetchall():
+            if _session_id(r["token_hash"]) == sid and r["token_hash"] != keep:
+                c.execute("DELETE FROM sessions WHERE user_id=? AND token_hash=?", (uid, r["token_hash"]))
+                if r["device_id"]:
+                    c.execute("DELETE FROM tv_device_users WHERE user_id=? AND device_id=?", (uid, r["device_id"]))
+                return True
+    return False
 
 
 def end_user_sessions(uid, keep_token=None, keep_device=None):

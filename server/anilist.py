@@ -272,6 +272,43 @@ def media(anime_id):
     return {**card, "relations": rel[:20], "recommendations": recs, "sites": sites[:12]}
 
 
+def _person(node, role=None):
+    """A character's or a person's name and picture from AniList's node, or None without a name."""
+    if not isinstance(node, dict):
+        return None
+    name = _s((node.get("name") or {}).get("full") if isinstance(node.get("name"), dict) else None, 120)
+    pic = node.get("image") if isinstance(node.get("image"), dict) else {}
+    return {"id": _int(node.get("id")), "name": name, "image": _img(pic.get("large")) or _img(pic.get("medium")), "role": _s(role, 80)} if name else None
+
+
+def people(anime_id, characters=12, staff=8):
+    """An anime's main characters (each with its Japanese voice actor's name) and its main staff (name and job), as
+    AniList orders them: {"characters": [...], "staff": [...]}; empty lists when it has none."""
+    q = """query People($id: Int, $chars: Int, $staff: Int) { Media(id: $id, type: ANIME) { id isAdult
+        characters(sort: [ROLE, RELEVANCE, ID], perPage: $chars) { edges { role node { id name { full } image { large medium } }
+          voiceActors(language: JAPANESE, sort: [RELEVANCE, ID]) { id name { full } } } }
+        staff(sort: [RELEVANCE, ID], perPage: $staff) { edges { role node { id name { full } image { large medium } } } } } }"""
+    d = gql(q, {"id": int(anime_id), "chars": characters, "staff": staff}).get("Media")
+    if not isinstance(d, dict) or _int(d.get("id")) is None or d.get("isAdult"):
+        raise AniListError("AniList doesn't know that anime", 404)
+    edges = lambda k: [e for e in (((d.get(k) or {}).get("edges") or []) if isinstance(d.get(k), dict) else []) if isinstance(e, dict)]  # noqa: E731
+    chars, crew = [], []
+    for e in edges("characters"):
+        c = _person(e.get("node"), {"MAIN": "Main", "SUPPORTING": "Supporting"}.get(e.get("role")))
+        if c and all(x["name"] != c["name"] for x in chars):
+            voice = next((v for v in (_person(x) for x in (e.get("voiceActors") or []) if isinstance(e.get("voiceActors"), list)) if v), None)
+            chars.append({**c, "voice": voice["name"] if voice else ""})
+    for e in edges("staff"):
+        c = _person(e.get("node"), e.get("role"))
+        same = c and next((x for x in crew if x["name"] == c["name"]), None)
+        if same:   # (one person, two jobs: once, with both)
+            if c["role"] and c["role"] not in same["role"].split(", "):
+                same["role"] = ", ".join(x for x in (same["role"], c["role"]) if x)[:120]
+        elif c:
+            crew.append(c)
+    return {"characters": chars[:characters], "staff": crew[:staff]}
+
+
 def related(ids):
     """Several anime's relations at once: {id: [(relation type, card)]} (anime only, 50 to a call)."""
     out = {}
