@@ -1328,6 +1328,8 @@ def main():
         check("a title it may not see: not even its page (R)", tvbox.req("/api/tv/addon/meta/movie/tmdb:102")[0] == 403)
         check("nor play it", tvbox.req("/api/tv/addon/streams/movie/tmdb:102")[0] == 403)
         check("one it may: its page (PG, asked by IMDb id)", tvbox.req("/api/tv/addon/meta/movie/tt0000001")[0] != 403)
+        check("where else it streams: nothing for a kids profile, not even a search on JustWatch (the owner's t1, 0.3.0)",
+              tvbox.j("/api/tv/addon/where/movie/tt0000001?name=Test%20Movie") == {"anywhere": None, "sites": [], "link": None, "region": "US"})
         today = time.strftime("%Y-%m-%d")
         check("its Calendar opens (0.2.274: its own follows, Remind me's and anime list; it was refused, so the page said it couldn't load)",
               tvbox.req(f"/api/tv/addon/calendar?from={today}&to={today}")[0] == 200)

@@ -198,7 +198,10 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
     // ... and an episode's Wrong episode? on the controls themselves (the owner, 2026-12-11: "add the same menu and button
     // to the player for TV shows. The overlay itself"): the page's "which episode was it?" over the video
     private val wrongB = pill("Wrong episode?", ICON_WRONG, "wrongep")
-    private val pills = listOf(audioB, soundB, subsB, pictureB, wrongB)
+    // ... and a Live TV channel's More (Record what's on now, What's on nearby, Sleep timer, Stats): the big controls
+    // had no way to them, only the standard controls' More did (the box test of 0.3.0, 2026-12-18)
+    private val liveMoreB = pill("More", ICON_MORE, "options")
+    private val pills = listOf(audioB, soundB, subsB, pictureB, wrongB, liveMoreB)
     private val added = listOf(channel, like, laterB, playlist, queue, infoB, comments, upNext, more)
     // ... and in the standard controls, by the gear
     private val audioStd = button("Audio", ICON_SOUND, "audio")
@@ -226,6 +229,8 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
      *  "What's on nearby" (the page sends the channels: NearbyCard). The owner's n1, 2026-12-18. */
     private var record = ""
     private var nearby = false
+    /** A Live TV channel playing (not a recording, not YouTube's live): Up and Down change the channel. */
+    val liveChannel get() = addon && live
 
     private val main = Handler(Looper.getMainLooper())
     private val tick = object : Runnable {
@@ -378,7 +383,12 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
         audioOnly.contentDescription = if (activity.player.audioOnlyChosen) "Sound only: on" else "Sound only"
         val tv = activity.isTV
         fun show(b: View, on: Boolean) { b.visibility = if (on) View.VISIBLE else View.GONE }
-        for (b in pills) show(b, if (b === soundB) !live else if (b === wrongB) canWrong() else addon)
+        for (b in pills) show(b, when {
+            b === soundB -> !live
+            b === wrongB -> canWrong()
+            b === liveMoreB -> addon && live && (record.isNotEmpty() || nearby)
+            else -> addon
+        })
         show(channel, hasChannel && !addon)
         show(like, !addon); show(laterB, !addon)
         // the panel over the video (Up next, queue, info, comments, menus) is on TV boxes
@@ -421,6 +431,7 @@ class ControlsStyle(private val activity: MainActivity, private val view: Player
                 android.widget.Toast.makeText(activity, if (activity.player.audioOnlyChosen) "Sound only (the picture isn't downloaded)" else "Picture back on", android.widget.Toast.LENGTH_SHORT).show()
             }
             "shuffle" -> { shuffled = !shuffled; drawButtons(); page() }
+            "nearby" -> { activity.nearby.browse = true; page() }   // (the card from More: the arrows move along it)
             else -> {
                 if (what == "like") liked = !liked
                 if (what == "later") later = !later

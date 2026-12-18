@@ -6,9 +6,9 @@ files). Two milestones, then:
 
 1. **0.3.0, parity:** the release that closes the last gap below. The new look does everything today's page does
    (except what the owner said no to), but `/` is still today's page.
-2. **The switch:** `/` becomes the new look, today's page moves to `/classic/` for a while, then goes. Whether 0.3.0
-   itself also switches is the owner's call (`.claude/solo-questions.md` "Solo 8"); the default taken is no: the
-   switch is its own release, right after 0.3.0, so a problem in one is easy to tell from the other.
+2. **The switch:** `/` becomes the new look, today's page moves to `/classic/` for a while, then goes. The owner's
+   w5 (2026-12-18): the switch is its own release after 0.3.0, so a problem in one is easy to tell from the other;
+   and in the solo-9 briefing, the switch at the end of December.
 
 ## Where it stands (2026-12-18)
 
@@ -25,15 +25,21 @@ on a TV with two profiles), a film's sound alone while a phone's screen is off, 
 browser (Settings → About), and an admin's sign-in in the app telling the server its certificate for passkeys.
 `tests/newlook_parity.json` no longer marks any of today's server calls as left out for sign-in or the app.
 
-What's left is the owner's to answer (`.claude/solo-questions.md` "Solo 8"):
+The last three were the owner's to answer; all answered on the stretch-8 page (2026-12-18), none needs building:
 
-| What | Default taken | If the owner says otherwise |
-|---|---|---|
-| Plays in today's player when the app's "Play in the app's player" is off | the app's player for everyone at the switch: nothing to build | build that player path into the new look (M) |
-| Settings → Your other settings (today's Account) | stays until the switch, goes with today's page | take the row out now (S; two checks change) |
-| p4: Text only's 480p cap in the TV app's own player | browsers only | an app build (S) |
+| What | The owner's answer |
+|---|---|
+| Plays in today's player when the app's "Play in the app's player" is off | w3: the app's own player for everyone, no switch: nothing to build |
+| Settings → Your other settings (today's Account) | w4: stays until the switch, goes with today's page |
+| p4: Text only's 480p cap in the TV app's own player | p1: browsers only |
 
-**0.3.0:** the release that builds the owner's answers to those three. Proposed: by Tuesday 2026-12-22.
+**0.3.0** (built in solo 9, 2026-12-18) holds, besides those answers, the stretch-8 page's t1 and d1:
+- t1: a kids profile doesn't see "Watch on other services" (`/api/tv/addon/where` answers nothing for a kid, in both
+  looks, and the new look's `WhereElse` hides itself).
+- d1, all five design changes: a computer's title page shows Your list, Follow and Remind me as their own buttons
+  (a TV keeps one More); the Compact list shows Home's rows as lists (picture beside the title); the player follows
+  a light theme (light bars, dark buttons, the page's colour around the picture); a TV's settings open their choices
+  full screen; the site lock is kept apart for each look (`encore.next.siteLock`, carried over once from today's).
 
 ## B. The switch itself (its own release, after 0.3.0)
 
@@ -56,12 +62,13 @@ What's left is the owner's to answer (`.claude/solo-questions.md` "Solo 8"):
 8. **On the onn box first:** one full pass as the test profile with the new look at `/`, before the release.
 9. Unaffected: the Roku (it polls the screens API) and the music app (its own site).
 
-About one stretch. **Proposed: the switch on Wednesday 2026-12-23**, the day after 0.3.0.
+About one stretch. **The switch: at the end of December** (the owner, solo-9 briefing), its own release after
+0.3.0 (w5). A candidate may be prepared before then, but it isn't released until that date.
 
 ## C. Then
 
-- Today's page stays at `/classic/` until **Tuesday 2027-01-05** (two weeks; the yearly recap runs to 31 January
-  in both looks), with "Today's page" in the new look's menu. Then it goes: `web-tv/app.js` and the parts of
+- Today's page stays at `/classic/` until **the end of January 2027** (the owner's w1, 2026-12-18; the yearly recap
+  runs to 31 January in both looks too), with "Today's page" in the new look's menu. Then it goes: `web-tv/app.js` and the parts of
   `web-shared/` only it uses, its checks, `test_newlook_parity.py`.
 - `docs/encore-tv.md`'s "The new look" section is out of date (it still says many things "stay on today's page"):
   rewrite it at the switch.
@@ -73,8 +80,8 @@ a frame-rate setting and a lighter copy (a8); Home's Spotlight (the new look's o
 into the profile's queue (q1, leave); sound and caption looks kept per look (s5: after the switch only the new
 look's count).
 
-## E. Not sure yet
+## E. Not sure yet (or settled since)
 
-- The plan's §8 said the app's native controls (`ControlsStyle.kt`) retire; it's still a setting (0.2.432). Keep?
+- The plan's §8 said the app's native controls (`ControlsStyle.kt`) retire; the owner's w6: keep them as a setting.
 - The passkey for the app (`/api/passkey/app-cert`): the new look sends it since 0.2.451 (`registerAppCert`).
 - No full pass of the new look on the onn box yet (step B8).

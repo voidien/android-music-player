@@ -32,6 +32,10 @@ class NearbyCard(private val activity: MainActivity, private val view: PlayerVie
     private class Row(val id: String, val here: Boolean, val view: LinearLayout)
     private var rows: List<Row> = emptyList()
     private var at = -1
+    /** Opened from More → What's on nearby: Up and Down move along it. Shown after a step (CH+/CH−, or Up/Down on a
+     *  channel with the controls hidden), they step on instead, Up the next channel (the owner, 2026-12-18: their
+     *  remote's channel keys seek, so the arrows change the channel). */
+    var browse = false
 
     private val list = LinearLayout(activity).apply {
         orientation = LinearLayout.VERTICAL
@@ -100,6 +104,7 @@ class NearbyCard(private val activity: MainActivity, private val view: PlayerVie
         list.visibility = View.GONE
         rows = emptyList()
         at = -1
+        browse = false
     }
 
     private fun pick(id: String) {
@@ -107,13 +112,15 @@ class NearbyCard(private val activity: MainActivity, private val view: PlayerVie
         activity.toPage(JSONObject().put("type", "nearby").put("id", id))
     }
 
-    /** The remote while it shows: Up and Down along it, OK plays the one picked (not the one playing: then OK is the
+    /** The remote while it shows: Up and Down along it (opened from More; after a step they step on), OK plays the one picked (not the one playing: then OK is the
      *  player's), Back puts it away. */
     fun onKey(e: KeyEvent): Boolean {
         if (!shown || rows.isEmpty()) return false
         val down = e.action == KeyEvent.ACTION_DOWN
         when (e.keyCode) {
+            KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_CHANNEL_DOWN -> { browse = false; return false }   // (a step: the player's)
             KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> {
+                if (!browse) return false   // (after a step: MainActivity steps on)
                 if (down) {
                     at = (at + if (e.keyCode == KeyEvent.KEYCODE_DPAD_UP) -1 else 1).coerceIn(0, rows.size - 1)
                     draw(picked = true)

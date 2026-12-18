@@ -3687,6 +3687,11 @@ class AddonRoutes:
         year = self.q1(qs, "year")
         mine = app.user_settings(self.user).get("tv_services") or []
         out = {"anywhere": watchsites.anywhere(name, tmdb.REGION) if name else None, "sites": [], "link": None, "region": tmdb.REGION}
+        if getattr(self, "kid", None):
+            # (a kids profile is told of no other services, in either look: the owner's t1, 0.3.0)
+            out["anywhere"] = None
+            self.send_json(out)
+            return
         if tmdb.available():
             try:
                 m = re.match(r"^tmdb:(\d{1,9})$", item)

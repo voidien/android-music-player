@@ -571,6 +571,17 @@ class MainActivity : Activity() {
             return true
         }
         val ok = event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || event.keyCode == KeyEvent.KEYCODE_ENTER || event.keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER
+        // A Live TV channel full screen, the controls hidden: Up is the next channel and Down the one before, as CH+
+        // and CH− (the owner, 2026-12-18: their remote's channel keys seek). OK still brings up the controls; inside
+        // them the arrows move as before. One step a press (held, it doesn't race through the list).
+        if (isTV && videoShown && !overlayShown && fullscreen() && !video.isControllerFullyVisible && style.liveChannel &&
+            (event.keyCode == KeyEvent.KEYCODE_DPAD_UP || event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN)) {
+            if (event.action == KeyEvent.ACTION_UP) {
+                nearby.browse = false
+                NativeEvents.command(if (event.keyCode == KeyEvent.KEYCODE_DPAD_UP) "next" else "previous")
+            }
+            return true
+        }
         // TV, while the video plays, like YouTube's app: Down shows the controls; Down goes on through
         // them (play buttons, seek bar, the settings button's row); Down from that bottom row slides up
         // the page's panel (the video's title, buttons and Up next). The settings button is told

@@ -10,6 +10,223 @@ index 43716469f..87d8aad22 100644
  *.tsbuildinfo
  out/
  .next/
+diff --git a/packages/ui/src/select/select.tsx b/packages/ui/src/select/select.tsx
+index 117ad7d0b..cb4ec9714 100644
+--- a/packages/ui/src/select/select.tsx
++++ b/packages/ui/src/select/select.tsx
+@@ -18,6 +18,7 @@ import {
+   InputStyling,
+ } from '../input';
+ import { uiText } from '../core/text';
++import { TvChoices, tvChoicesFor, tvChoicesTitle } from './tv-choices';
+ 
+ /* -------------------------------------------------------------------------------------------------
+  * Anatomy
+@@ -166,13 +167,28 @@ export const Select = React.forwardRef<HTMLButtonElement, SelectProps>(
+     // Radix mounts every item of a closed Select into a detached fragment, so
+     // the content only renders while open and the trigger shows the label.
+     const [open, setOpen] = React.useState(false);
++    // Encore TV: in a TV's settings the choices open full screen instead (./tv-choices, the owner's d1)
++    const [tvSheet, setTvSheet] = React.useState<{
++      title: string;
++      help: string;
++    } | null>(null);
+     const handleOpenChange = React.useCallback(
+       (next: boolean) => {
++        if (next && tvChoicesFor(buttonRef.current)) {
++          setTvSheet(tvChoicesTitle(buttonRef.current, basicFieldProps.label));
++          onOpenChange?.(true);
++          return;
++        }
+         setOpen(next);
+         onOpenChange?.(next);
+       },
+-      [onOpenChange]
++      [onOpenChange, basicFieldProps.label]
+     );
++    const closeTvSheet = React.useCallback(() => {
++      setTvSheet(null);
++      onOpenChange?.(false);
++      requestAnimationFrame(() => buttonRef.current?.focus());
++    }, [onOpenChange]);
+     const selected = options?.find((option) => option.value === _value);
+ 
+     const handleOnValueChange = React.useCallback(
+@@ -362,6 +378,24 @@ export const Select = React.forwardRef<HTMLButtonElement, SelectProps>(
+             )}
+           </SelectPrimitive.Root>
+ 
++          {tvSheet && (
++            <TvChoices
++              title={tvSheet.title}
++              help={tvSheet.help}
++              choices={(options ?? []).map((o) => ({
++                value: o.value,
++                label: o.label ?? o.value,
++                disabled: o.disabled,
++              }))}
++              value={_value}
++              onPick={(v) => {
++                handleOnValueChange(v);
++                closeTvSheet();
++              }}
++              onClose={closeTvSheet}
++            />
++          )}
++
+           <select
+             ref={inputRef}
+             name={basicFieldProps.name}
+diff --git a/packages/ui/src/select/tv-choices.tsx b/packages/ui/src/select/tv-choices.tsx
+new file mode 100644
+index 000000000..a96920446
+--- /dev/null
++++ b/packages/ui/src/select/tv-choices.tsx
+@@ -0,0 +1,144 @@
++/*
++ * Encore TV (the owner's d1, 0.3.0): a list setting on a TV opens its choices full screen, as today's page's
++ * (`TvCards`' `pick` in web-tv/app.js): the setting's name and its line about it, then each choice a big button, the
++ * one set now ticked and the remote on it. Back closes it with nothing changed. Only for a Select in a TV's settings
++ * (`html[data-tv]`, inside `[data-ui=settings-card-item]`); anywhere else a Select opens its menu as before.
++ *
++ * Portalled to the body as an open dialog (`role=dialog`, `data-state=open`), so the remote's focus rules
++ * (lib/input/focus.ts `openDialogs`) keep the remote in it and Back reaches it (0.2.452's lesson).
++ */
++import * as React from 'react';
++import { createPortal } from 'react-dom';
++import { cn } from '../core/styling';
++
++export interface TvChoice {
++  value: string;
++  label: React.ReactNode;
++  disabled?: boolean;
++}
++
++/** A Select's trigger in a TV's settings: open its choices full screen. */
++export function tvChoicesFor(trigger: HTMLElement | null) {
++  return (
++    !!trigger &&
++    document.documentElement.hasAttribute('data-tv') &&
++    !!trigger.closest('[data-ui=settings-card-item]')
++  );
++}
++
++/** What the setting is called and its line about it, from its row (SettingsRow: a bold name, a muted line). */
++export function tvChoicesTitle(trigger: HTMLElement | null, label?: unknown) {
++  const item = trigger?.closest('[data-ui=settings-card-item]');
++  const clean = (s: string | null | undefined) =>
++    (s ?? '').replace(/\s+/g, ' ').trim();
++  const named =
++    typeof label === 'string' && label
++      ? label
++      : clean(
++          item?.querySelector('.font-semibold, label')?.textContent ??
++            trigger?.getAttribute('aria-label')
++        );
++  const help = clean(
++    item?.querySelector('[class*="text-[--muted]"]')?.textContent
++  ).slice(0, 220);
++  return { title: named, help };
++}
++
++export function TvChoices({
++  title,
++  help,
++  choices,
++  value,
++  onPick,
++  onClose,
++}: {
++  title: string;
++  help?: string;
++  choices: TvChoice[];
++  value: string | undefined;
++  onPick: (value: string) => void;
++  onClose: () => void;
++}) {
++  const box = React.useRef<HTMLDivElement>(null);
++  // the remote on the choice set now (else the first), once it's drawn
++  React.useLayoutEffect(() => {
++    const el =
++      box.current?.querySelector<HTMLElement>('[data-current]:not(:disabled)') ??
++      box.current?.querySelector<HTMLElement>('button:not(:disabled)');
++    el?.focus({ preventScroll: true });
++    el?.scrollIntoView({ block: 'center' });
++  }, []);
++  return createPortal(
++    <div
++      role="dialog"
++      aria-modal="true"
++      aria-label={title}
++      data-state="open"
++      data-ui="tv-choices"
++      className="fixed inset-0 z-[200] flex flex-col items-center overflow-hidden bg-[--background] px-12 py-10"
++      onKeyDown={(e) => {
++        if (e.key === 'Escape' || e.key === 'GoBack' || e.key === 'BrowserBack') {
++          e.preventDefault();
++          e.stopPropagation();
++          onClose();
++        }
++      }}
++    >
++      <div className="w-full max-w-3xl flex-none space-y-2 pb-6 text-center">
++        <h2 data-ui="tv-choices-title" className="text-3xl font-semibold">
++          {title}
++        </h2>
++        {help && (
++          <p data-ui="tv-choices-help" className="text-lg text-[--muted]">
++            {help}
++          </p>
++        )}
++      </div>
++      <div
++        ref={box}
++        data-nav-group
++        className="grid min-h-0 w-full max-w-3xl flex-1 auto-rows-max gap-3 overflow-y-auto p-2"
++      >
++        {choices.map((c) => {
++          const current = c.value === value;
++          return (
++            <button
++              key={c.value}
++              type="button"
++              data-ui="tv-choice"
++              data-value={c.value}
++              data-current={current || undefined}
++              disabled={c.disabled}
++              className={cn(
++                'flex w-full items-center justify-between gap-4 rounded-xl border-2 px-6 py-4 text-start text-xl transition-colors',
++                'border-[--border] bg-[--paper] outline-none',
++                'focus-visible:border-[--brand] focus-visible:bg-[--subtle] focus:border-[--brand]',
++                current && 'font-semibold',
++                c.disabled && 'opacity-50'
++              )}
++              onClick={() => onPick(c.value)}
++            >
++              <span className="min-w-0 truncate">{c.label}</span>
++              {current && (
++                <svg
++                  xmlns="http://www.w3.org/2000/svg"
++                  viewBox="0 0 24 24"
++                  fill="none"
++                  stroke="currentColor"
++                  strokeWidth="2.5"
++                  strokeLinecap="round"
++                  strokeLinejoin="round"
++                  className="size-7 flex-none text-[--brand]"
++                  aria-hidden
++                >
++                  <path d="M20 6 9 17l-5-5" />
++                </svg>
++              )}
++            </button>
++          );
++        })}
++      </div>
++    </div>,
++    document.body
++  );
++}
 diff --git a/packages/ui/src/shared/luffy-error.tsx b/packages/ui/src/shared/luffy-error.tsx
 index 55f63b52e..673346ed2 100644
 --- a/packages/ui/src/shared/luffy-error.tsx
@@ -7319,7 +7536,7 @@ index 09af3918c..b3dfeb226 100644
                      >
                        <span className="w-8 flex-none">
 diff --git a/packages/web/src/app/home/page.tsx b/packages/web/src/app/home/page.tsx
-index dbcefdfdb..c8de38540 100644
+index dbcefdfdb..5c7fe20b5 100644
 --- a/packages/web/src/app/home/page.tsx
 +++ b/packages/web/src/app/home/page.tsx
 @@ -18,7 +18,7 @@ import {
@@ -7331,7 +7548,7 @@ index dbcefdfdb..c8de38540 100644
  import {
    dayLabel,
    libraryLabel,
-@@ -31,6 +31,7 @@ import {
+@@ -31,11 +31,13 @@ import {
    untilLabel,
  } from '@/lib/format';
  import { href, itemPath, navigate, to, versionsPath } from '@/lib/paths';
@@ -7339,7 +7556,14 @@ index dbcefdfdb..c8de38540 100644
  import { settings, useSetting, type FeaturedSource } from '@/lib/settings';
  import { useFeature, useServerInfo } from '@/lib/jellyfin/server-info';
  import { FollowHero, Hero } from '@/components/media/hero';
-@@ -46,7 +47,7 @@ import {
+ import { CardPreviewHost } from '@/components/media/card-preview';
+-import { MediaRow } from '@/components/media/media-row';
++import { MediaRow, RowsAsLists } from '@/components/media/media-row';
++import { compactList } from '@/lib/encore/compact';
+ import { ItemsRow, ROW_PAGE } from '@/components/media/items-row';
+ import { ChannelCard } from '@/features/live-tv/channel-card';
+ import {
+@@ -46,7 +48,7 @@ import {
    useNow,
    useSchedules,
  } from '@/features/live-tv/live-tv';
@@ -7348,7 +7572,7 @@ index dbcefdfdb..c8de38540 100644
  import { ItemMenu } from '@/components/media/item-menu';
  import {
    useStraightPlay,
-@@ -56,8 +57,35 @@ import { NoCatalogs } from '@/components/media/no-catalogs';
+@@ -56,8 +58,35 @@ import { NoCatalogs } from '@/components/media/no-catalogs';
  import { FILL_WINDOW, PAGE_TOP } from '@/components/shell/page';
  import type { BaseItemDto } from '@/lib/jellyfin/types';
  import { currentHost } from '@/lib/hosts';
@@ -7384,7 +7608,7 @@ index dbcefdfdb..c8de38540 100644
  const HERO_MAX = 10;
  
  /** The first movie and series catalogs, or the first library without them. */
-@@ -86,7 +114,12 @@ function interleave(lists: BaseItemDto[][], max: number): BaseItemDto[] {
+@@ -86,7 +115,12 @@ function interleave(lists: BaseItemDto[][], max: number): BaseItemDto[] {
    return out;
  }
  
@@ -7397,7 +7621,7 @@ index dbcefdfdb..c8de38540 100644
    const resume = useResume();
    const nextUp = useNextUp();
    const views = useViews();
-@@ -97,16 +130,49 @@ export function HomePage() {
+@@ -97,16 +131,49 @@ export function HomePage() {
        mergeRows(resume.data?.Items, mergeNextUp ? nextUp.data?.Items : null),
      [resume.data, nextUp.data, mergeNextUp]
    );
@@ -7450,7 +7674,7 @@ index dbcefdfdb..c8de38540 100644
    // A removed catalog is skipped, and a list left without any is automatic.
    const live =
      featured === 'auto' || !views.data
-@@ -146,25 +212,31 @@ export function HomePage() {
+@@ -146,25 +213,31 @@ export function HomePage() {
    );
    const canFollow = pointer || !!currentHost().tv;
    const follow = heroMode !== 'rotate' && canFollow;
@@ -7493,7 +7717,7 @@ index dbcefdfdb..c8de38540 100644
          }
        />
        {!mergeNextUp && (
-@@ -176,8 +248,32 @@ export function HomePage() {
+@@ -176,8 +249,32 @@ export function HomePage() {
            nextUp={nextUpIds}
          />
        )}
@@ -7527,7 +7751,7 @@ index dbcefdfdb..c8de38540 100644
        {noCatalogs ? (
          <div className="flex flex-1 flex-col justify-center">
            <NoCatalogs />
-@@ -187,11 +283,13 @@ export function HomePage() {
+@@ -187,11 +284,13 @@ export function HomePage() {
            <LibraryRow key={view.Id} view={view} first={i === 0} />
          ))
        )}
@@ -7542,7 +7766,16 @@ index dbcefdfdb..c8de38540 100644
      return (
        <FollowHero
          items={heroItems.length ? heroItems : continueItems}
-@@ -208,11 +306,11 @@ export function HomePage() {
+@@ -202,29 +301,272 @@ export function HomePage() {
+           data-ui="home-rows"
+           className="space-y-10 px-4 pb-16 pt-8 lg:ps-0 lg:pe-10"
+         >
+-          {rows}
++          <RowsAsLists.Provider value={__ENCORE__ && compactList()}>
++            {rows}
++          </RowsAsLists.Provider>
+         </div>
+       </FollowHero>
      );
    return (
      <div className={cn('pb-16', noCatalogs && ['flex flex-col', FILL_WINDOW])}>
@@ -7556,7 +7789,18 @@ index dbcefdfdb..c8de38540 100644
              ? 'relative z-[1] space-y-10 px-4 pt-2 lg:ps-0 lg:pe-10'
              : ['relative z-[1] space-y-10 px-4 lg:ps-0 lg:pe-10', PAGE_TOP],
            noCatalogs && 'flex flex-1 flex-col'
-@@ -225,6 +323,242 @@ export function HomePage() {
+         )}
+       >
+         {/* A card rested on grows into a preview, as the hero doesn't follow it. */}
+-        <CardPreviewHost>{rows}</CardPreviewHost>
++        <CardPreviewHost>
++          {/* (Encore TV: the Compact list draws Home's rows of videos as lists, the owner's d1) */}
++          <RowsAsLists.Provider value={__ENCORE__ && compactList()}>
++            {rows}
++          </RowsAsLists.Provider>
++        </CardPreviewHost>
+       </div>
+     </div>
    );
  }
  
@@ -7799,7 +8043,7 @@ index dbcefdfdb..c8de38540 100644
  /**
   * Resume points and next episodes play from the row, or list their versions
   * on their own page, which stays behind.
-@@ -258,7 +592,12 @@ function EpisodeRow({
+@@ -258,7 +600,12 @@ function EpisodeRow({
        {items?.map((item) => {
          const left = remainingMs(item);
          return (
@@ -7813,7 +8057,7 @@ index dbcefdfdb..c8de38540 100644
              <WideCard
                onClick={() => {
                  const startMs = ticksToMs(item.UserData?.PlaybackPositionTicks);
-@@ -296,15 +635,18 @@ function UpcomingRow() {
+@@ -296,15 +643,18 @@ function UpcomingRow() {
        shape="wide"
        loading={upcoming.isLoading}
        action={
@@ -8802,15 +9046,15 @@ index 1667a3d0e..6ac56835b 100644
          item.Type === 'Series' ? t`First aired` : t`Released`,
 diff --git a/packages/web/src/app/item/_components/encore-title-actions.tsx b/packages/web/src/app/item/_components/encore-title-actions.tsx
 new file mode 100644
-index 000000000..ce5c87f66
+index 000000000..3603fd2a5
 --- /dev/null
 +++ b/packages/web/src/app/item/_components/encore-title-actions.tsx
 @@ -0,0 +1,324 @@
 +/*
 + * Encore TV: Your list, Follow and Remind me on a movie's or a show's own page (the audit's m2), as today's page has
 + * them as buttons. They were only in a card's menu (components/media/item-menu.tsx). On a phone they are in the
-+ * page's More; on a TV and a computer in a More button of their own in its row (`EncoreTitleMore`, the owner's n3,
-+ * 2026-12-18: three buttons more made the row long).
++ * page's More; on a TV in a More button of their own in its row (`EncoreTitleMore`, the owner's n3, 2026-12-18:
++ * three buttons more made the row long); a computer keeps the three buttons (the owner's d1, 0.3.0).
 + */
 +import React from 'react';
 +import { t } from '@lingui/core/macro';
@@ -9019,7 +9263,7 @@ index 000000000..ce5c87f66
 +  );
 +}
 +
-+/** A TV's and a computer's: one More button in the row, its menu Your list, Follow and Remind me. */
++/** A TV's: one More button in the row, its menu Your list, Follow and Remind me. */
 +function EncoreTitleMore({
 +  item,
 +  caption,
@@ -9120,8 +9364,8 @@ index 000000000..ce5c87f66
 +  caption?: string;
 +}) {
 +  if (!__ENCORE__) return null;
-+  // (a TV's row, captioned, and a computer's, not: one More button)
-+  if (!caption || caption === 'item-tv-action')
++  // (a TV's row, captioned: one More button; a computer's keeps the three buttons, the owner's d1, 0.3.0)
++  if (caption === 'item-tv-action')
 +    return <EncoreTitleMore item={item} caption={caption} />;
 +  return (
 +    <>
@@ -22216,7 +22460,7 @@ index f123bf973..7de055472 100644
        id={id}
        title={
 diff --git a/packages/web/src/components/media/media-row.tsx b/packages/web/src/components/media/media-row.tsx
-index c4bc653b6..2b2bd848b 100644
+index c4bc653b6..ac15b9c8a 100644
 --- a/packages/web/src/components/media/media-row.tsx
 +++ b/packages/web/src/components/media/media-row.tsx
 @@ -21,18 +21,22 @@ import {
@@ -22264,7 +22508,18 @@ index c4bc653b6..2b2bd848b 100644
            )}
          >
            <RowScroller.Provider value={ref}>{children}</RowScroller.Provider>
-@@ -406,8 +413,14 @@ export function MediaRow({
+@@ -393,6 +400,10 @@ function NativeRow({
+ }
+ 
+ /** A titled, draggable row of cards that pages as it nears its end. */
++/** Encore TV: Home's rows of videos drawn as lists, with the Compact list layout on (the owner's d1, 0.3.0; today's
++ * page's Compact list makes every grid of videos a list, Home's included). Set by Home (app/home/page.tsx). */
++export const RowsAsLists = React.createContext(false);
++
+ export function MediaRow({
+   id,
+   title,
+@@ -406,8 +417,14 @@ export function MediaRow({
    startIndex,
    action,
    rowRef,
@@ -22279,7 +22534,7 @@ index c4bc653b6..2b2bd848b 100644
    id?: string;
    title?: React.ReactNode;
    /** Shown as it is in place of a title. */
-@@ -427,6 +440,10 @@ export function MediaRow({
+@@ -427,6 +444,10 @@ export function MediaRow({
    children?: React.ReactNode;
  }) {
    const restoreKey = useEntryKey(id);
@@ -22290,7 +22545,15 @@ index c4bc653b6..2b2bd848b 100644
    const [start] = React.useState(startIndex ?? 0);
    const [lines] = useSetting(settings.interface.posterLines);
    const width = itemClass ?? ITEM_WIDTH[shape];
-@@ -466,7 +483,10 @@ export function MediaRow({
+@@ -437,6 +458,7 @@ export function MediaRow({
+   const { drawn, fades, onView } = useWindow(items.length, start);
+   // A finger scrolls a plain scroller on the compositor; Embla is for a mouse to drag.
+   const touch = useMediaQuery('(pointer: coarse)');
++  const asList = React.useContext(RowsAsLists) && shape === 'wide';
+   if (!loading && !items.length) return null;
+   const native = !!currentHost().tv || touch;
+   const skeletons = (count: number) =>
+@@ -466,7 +488,10 @@ export function MediaRow({
      ...(!loading && loadingMore ? skeletons(4) : []),
    ];
    const head = (
@@ -22302,7 +22565,15 @@ index c4bc653b6..2b2bd848b 100644
        {title ? (
          <h2
            data-ui="media-row-title"
-@@ -492,6 +512,7 @@ export function MediaRow({
+@@ -485,13 +510,14 @@ export function MediaRow({
+             {action}
+           </div>
+         )}
+-        {!native && <RowNav />}
++        {!native && !(asList && !loading) && <RowNav />}
+       </div>
+     </div>
+   );
    return (
      <section
        ref={rowRef}
@@ -22310,7 +22581,29 @@ index c4bc653b6..2b2bd848b 100644
        data-ui="media-row"
        data-row={id}
        data-shape={shape}
-@@ -524,8 +545,8 @@ export function MediaRow({
+@@ -500,7 +526,20 @@ export function MediaRow({
+       data-nav-resume
+       style={{ '--poster-text': posterText(lines) } as React.CSSProperties}
+     >
+-      {native ? (
++      {asList && !loading ? (
++        <>
++          {head}
++          {/* (the Compact list's rows, styles.css `html[data-compact] [data-ui=card-grid][data-shape=wide]`) */}
++          <div
++            data-ui="card-grid"
++            data-shape="wide"
++            data-list-row
++            className="mt-3 grid grid-cols-1 gap-4"
++          >
++            {items}
++          </div>
++        </>
++      ) : native ? (
+         <>
+           {head}
+           <NativeRow
+@@ -524,8 +563,8 @@ export function MediaRow({
            {head}
            {/* Embla counts the last card's margin as the row's end gap. */}
            <CarouselContent
@@ -22321,7 +22614,7 @@ index c4bc653b6..2b2bd848b 100644
            >
              {cards}
            </CarouselContent>
-@@ -555,13 +576,19 @@ const GRID_COLUMNS: Record<PosterSize, { poster: string; wide: string }> = {
+@@ -555,13 +594,19 @@ const GRID_COLUMNS: Record<PosterSize, { poster: string; wide: string }> = {
  
  export function CardGrid({
    shape = 'poster',
@@ -22341,7 +22634,7 @@ index c4bc653b6..2b2bd848b 100644
    // Half a screen past each edge, so the next row down is still weighed.
    useMarkOutOfView(
      grid,
-@@ -574,6 +601,7 @@ export function CardGrid({
+@@ -574,6 +619,7 @@ export function CardGrid({
      <div
        ref={grid}
        data-ui="card-grid"
@@ -33577,10 +33870,10 @@ index 6c161cca9..7727d85cf 100644
          if (
 diff --git a/packages/web/src/features/versions/where-else.tsx b/packages/web/src/features/versions/where-else.tsx
 new file mode 100644
-index 000000000..8744bba52
+index 000000000..218e319e6
 --- /dev/null
 +++ b/packages/web/src/features/versions/where-else.tsx
-@@ -0,0 +1,152 @@
+@@ -0,0 +1,154 @@
 +/*
 + * Encore TV: when your addon finds nothing to play, where else it streams, as today's page says it (`Where` in
 + * web-tv/app.js; the owner's d1 on the gaps page): the services TMDB says have it in your country
@@ -33595,7 +33888,7 @@ index 000000000..8744bba52
 +import { Button } from '@aiostreams/ui/button';
 +import type { BaseItemDto } from '@/lib/jellyfin/types';
 +import { encore } from '@/lib/encore/api';
-+import { splitId } from '@/lib/encore/map';
++import { encoreKid, splitId } from '@/lib/encore/map';
 +import { parseYtLink } from '@/lib/encore/ytlink';
 +import { openYtLink } from '@/app/open/page';
 +import { navigate } from '@/lib/paths';
@@ -33663,8 +33956,10 @@ index 000000000..8744bba52
 +
 +export function WhereElse({ item }: { item: BaseItemDto }) {
 +  const what = whereOf(item);
-+  const q = useWhere(item);
-+  if (!what) return null;
++  // (not on a kids profile, as the title page's Where to watch: the owner's t1, 0.3.0)
++  const kid = encoreKid();
++  const q = useWhere(item, !kid);
++  if (!what || kid) return null;
 +  if (q.isLoading)
 +    return (
 +      <p
@@ -38201,15 +38496,16 @@ index 000000000..ff9f3309b
 +}
 diff --git a/packages/web/src/lib/encore/compact.ts b/packages/web/src/lib/encore/compact.ts
 new file mode 100644
-index 000000000..376cc6dd8
+index 000000000..629def143
 --- /dev/null
 +++ b/packages/web/src/lib/encore/compact.ts
-@@ -0,0 +1,21 @@
+@@ -0,0 +1,22 @@
 +/*
 + * Encore TV (the owner's n3, 2026-12-18): the Compact list layout, today's page's "Compact list" as a setting of this
 + * device: a grid of videos (search, a channel's or playlist's videos, Discover, Favourites…) is rows of a small
 + * picture with the title, channel and the rest beside it, the most on a screen (styles.css `html[data-compact]`).
-+ * Rows of cards (Home's shelves) stay as they are.
++ * Home's rows of videos are lists too (the owner's d1, 0.3.0: `RowsAsLists` in components/media/media-row.tsx);
++ * rows of posters stay rows.
 + */
 +import { storage } from '@/lib/storage';
 +
@@ -40577,10 +40873,10 @@ index 000000000..6f9909ef1
 +}
 diff --git a/packages/web/src/lib/encore/passkeys.ts b/packages/web/src/lib/encore/passkeys.ts
 new file mode 100644
-index 000000000..a29cabda8
+index 000000000..7aa75e935
 --- /dev/null
 +++ b/packages/web/src/lib/encore/passkeys.ts
-@@ -0,0 +1,256 @@
+@@ -0,0 +1,268 @@
 +/*
 + * Encore TV: passkeys (sign in with a fingerprint, face or screen lock), as today's page keeps them
 + * (web-shared/passkey.js): the browser's WebAuthn, or in the Android app the system's sheet through the app's bridge
@@ -40779,12 +41075,21 @@ index 000000000..a29cabda8
 +
 +/*
 + * Encore TV (the owner's n3, 2026-12-18): Lock this site on this device, as today's page has it (web-shared/passkey.js
-+ * `SiteLock`, the same key, so it's on in both): a browser's page is covered until it's unlocked with the passkey, when
-+ * it opens and when you come back after 5 minutes away. A screen lock for someone picking the device up, not a
-+ * security boundary. Not in the Encore TV app (it has its own app lock).
++ * `SiteLock`): a browser's page is covered until it's unlocked with the passkey, when it opens and when you come back
++ * after 5 minutes away. A screen lock for someone picking the device up, not a security boundary. Not in the Encore TV
++ * app (it has its own app lock). Its own key since 0.3.0 (the owner's d1: separate for each look); a device that had
++ * today's on keeps it on here once, when the keys part.
 + */
-+const LOCK_KEY = 'encore.siteLock';
++const LOCK_KEY = 'encore.next.siteLock';
++const TODAYS_KEY = 'encore.siteLock';
++const PARTED_KEY = 'encore.next.siteLockParted';
 +export const SITE_LOCK_AWAY_MS = 5 * 60 * 1000;
++
++function partFromToday() {
++  if (localStorage.getItem(PARTED_KEY)) return;
++  localStorage.setItem(PARTED_KEY, '1');
++  if (localStorage.getItem(TODAYS_KEY) === '1') localStorage.setItem(LOCK_KEY, '1');
++}
 +
 +export const siteLockSupported = () =>
 +  !(window as Win).EncoreTVAndroid &&
@@ -40793,7 +41098,9 @@ index 000000000..a29cabda8
 +
 +export function siteLockOn(): boolean {
 +  try {
-+    return siteLockSupported() && localStorage.getItem(LOCK_KEY) === '1';
++    if (!siteLockSupported()) return false;
++    partFromToday();
++    return localStorage.getItem(LOCK_KEY) === '1';
 +  } catch {
 +    return false;
 +  }
@@ -40801,6 +41108,7 @@ index 000000000..a29cabda8
 +
 +export function setSiteLock(on: boolean) {
 +  try {
++    partFromToday();
 +    if (on) localStorage.setItem(LOCK_KEY, '1');
 +    else localStorage.removeItem(LOCK_KEY);
 +  } catch {
@@ -62237,7 +62545,7 @@ index af1de80da..dc7165c7d 100644
 +  navigate(to.slice(1), { replace: opensInPlace(to) });
  });
 diff --git a/packages/web/src/styles.css b/packages/web/src/styles.css
-index 44d50a362..d78bdaac9 100644
+index 44d50a362..d6d2d6836 100644
 --- a/packages/web/src/styles.css
 +++ b/packages/web/src/styles.css
 @@ -353,6 +353,15 @@ html.dark {
@@ -62285,7 +62593,7 @@ index 44d50a362..d78bdaac9 100644
  }
  /* A card opened in its row draws its opened layer in place of its own parts.
     While it opens, its frame moves to uncover the layer and draws nothing
-@@ -650,3 +681,249 @@ html[data-blur-spoilers]:not([data-tv])
+@@ -650,3 +681,340 @@ html[data-blur-spoilers]:not([data-tv])
      opacity: 0;
    }
  }
@@ -62332,7 +62640,8 @@ index 44d50a362..d78bdaac9 100644
 +/* (Encore TV, the owner's n3: a light theme, Daylight or Paper Mint: html[data-light], components/shell/theme-styles.tsx)
 +   The greys already run the other way (palette.ts). What's left was written for a dark page: white text, see-through
 +   white fills and the white chip that marks what's picked. On a light page they take the ink, except where the page
-+   stays dark: the player, the recap, over pictures (a dark fill or a shadow under them) and anything marked data-dark. */
++   stays dark: the recap, over pictures (a dark fill or a shadow under them) and anything marked data-dark. The player
++   is light too since 0.3.0 (the owner's d1): its bars below, the picture itself on black. */
 +html[data-light] {
 +  --ink: 24 24 27;
 +}
@@ -62341,7 +62650,6 @@ index 44d50a362..d78bdaac9 100644
 +    [class*='bg-red']
 +  ):not([class*='bg-[--brand]']):not([class*='drop-shadow']):not(
 +    :is(
-+        [data-page='player'],
 +        [data-ui='recap'],
 +        [data-dark],
 +        [class*='bg-black'],
@@ -62351,11 +62659,11 @@ index 44d50a362..d78bdaac9 100644
 +  ),
 +html[data-light]
 +  [class*='data-[state=active]:text-white'][data-state='active']:not(
-+    :is([data-page='player'], [data-dark]) *
++    :is([data-dark]) *
 +  ),
 +html[data-light]
 +  [class*='hover:text-white']:hover:not(
-+    :is([data-page='player'], [data-ui='recap'], [data-dark]) *
++    :is([data-ui='recap'], [data-dark]) *
 +  ) {
 +  color: rgb(var(--ink));
 +}
@@ -62368,7 +62676,6 @@ index 44d50a362..d78bdaac9 100644
 +    [class~='text-white/60']
 +  ):not([class*='bg-black']):not([class*='drop-shadow']):not(
 +    :is(
-+        [data-page='player'],
 +        [data-ui='recap'],
 +        [data-dark],
 +        [class*='bg-black'],
@@ -62385,7 +62692,6 @@ index 44d50a362..d78bdaac9 100644
 +    [class~='text-white/20']
 +  ):not(
 +    :is(
-+        [data-page='player'],
 +        [data-ui='recap'],
 +        [data-dark],
 +        [class*='bg-black']
@@ -62396,7 +62702,7 @@ index 44d50a362..d78bdaac9 100644
 +}
 +/* see-through white: a faint ink instead (hovers, pressed and focused ones too) */
 +html[data-light]
-+  :not(:is([data-page='player'], [data-ui='recap'], [data-dark]) *) {
++  :not(:is([data-ui='recap'], [data-dark]) *) {
 +  &:is(
 +    [class~='bg-white/[0.03]'],
 +    [class~='bg-white/[0.04]'],
@@ -62438,8 +62744,71 @@ index 44d50a362..d78bdaac9 100644
 +  }
 +}
 +
++/* (Encore TV, the owner's d1, 0.3.0: a light player in Daylight and Paper Mint) the player's bars and its pause screen
++   fade from the page's colour instead of black, with the ink for writing, buttons and the seek bar; around the picture
++   the page's colour too; the subtitles as they are. */
++html[data-light] [data-page='player'] [data-ui='video'] {
++  background-color: var(--background);
++}
++html[data-light] [data-page='player'] [data-ui='player-top-bar'] {
++  background-image: linear-gradient(
++    to bottom,
++    color-mix(in srgb, var(--background) 92%, transparent),
++    transparent
++  );
++}
++html[data-light] [data-page='player'] [data-ui='player-bottom-bar'] {
++  background-image: linear-gradient(
++    to top,
++    color-mix(in srgb, var(--background) 94%, transparent),
++    color-mix(in srgb, var(--background) 55%, transparent) 60%,
++    transparent
++  );
++}
++html[data-light] [data-page='player'] [data-ui='pause-screen'] {
++  background-color: color-mix(in srgb, var(--background) 25%, transparent);
++}
++html[data-light] [data-page='player'] [data-ui='pause-screen'] > div {
++  background-image: linear-gradient(
++    to right,
++    color-mix(in srgb, var(--background) 92%, transparent),
++    color-mix(in srgb, var(--background) 60%, transparent),
++    transparent
++  );
++}
++html[data-light] [data-page='player'] [data-ui='pause-screen'] *,
++html[data-light] [data-page='player'] [data-ui='player-top-bar'] *,
++html[data-light] [data-page='player'] [data-ui='player-bottom-bar'] :is(p, span, button) {
++  color: rgb(var(--ink));
++}
++html[data-light] [data-page='player'] [data-ui='player-button'] {
++  color: rgb(var(--ink) / 0.85);
++}
++html[data-light] [data-page='player'] [data-ui='player-button']:hover {
++  color: rgb(var(--ink));
++  background-color: rgb(var(--ink) / 0.08);
++}
++html[data-light] [data-page='player'] [data-ui='player-time'] span,
++html[data-light] [data-page='player'] [data-ui='player-ends'] {
++  color: rgb(var(--ink) / 0.65);
++}
++html[data-light] [data-page='player'] :is([data-ui='seek-bar-track'], [data-ui='volume-track']) {
++  background-color: rgb(var(--ink) / 0.15);
++}
++html[data-light] [data-page='player'] [data-ui='seek-bar-buffered'] {
++  background-color: rgb(var(--ink) / 0.25);
++}
++html[data-light] [data-page='player'] :is([data-ui='seek-bar-thumb'], [data-ui='volume-thumb'], [data-ui='volume-level']) {
++  background-color: rgb(var(--ink));
++}
++html[data-light] [data-page='player'] [data-ui='player-middle-button'] {
++  background-color: color-mix(in srgb, var(--background) 80%, transparent);
++  color: rgb(var(--ink));
++}
++
 +/* (Encore TV, the owner's n3: the Compact list layout, lib/encore/compact.ts) a grid of videos as rows: a small picture,
-+   its title (two lines at most), channel and the rest beside it; the most on a screen. Home's shelves stay as they are. */
++   its title (two lines at most), channel and the rest beside it; the most on a screen. Home's rows of videos too (the
++   owner's d1, 0.3.0: drawn as a grid, `RowsAsLists`). */
 +html[data-compact] [data-ui='card-grid'][data-shape='wide'] {
 +  grid-template-columns: repeat(auto-fill, minmax(min(100%, 26rem), 1fr));
 +  gap: 0.375rem 1.5rem;
@@ -62487,6 +62856,36 @@ index 44d50a362..d78bdaac9 100644
 +html[data-compact]
 +  [data-ui='card-grid'][data-shape='wide']
 +  [data-ui='card-corner'] {
++  bottom: 0.25rem;
++  inset-inline-end: 0.25rem;
++  transform: scale(0.85);
++  transform-origin: bottom right;
++}
++
++/* (Encore TV, the owner's d1, 0.3.0) the Compact list on Home: a row of videos drawn as a list (`RowsAsLists`), each
++   video's card a small picture with its title and channel beside it, as a grid of videos' are above. */
++html[data-compact] [data-list-row] [data-ui='wide-card'] > button {
++  display: grid;
++  grid-template-columns: 10rem minmax(0, 1fr);
++  column-gap: 0.75rem;
++  align-items: center;
++  border-radius: 0.5rem;
++  padding: 0.25rem;
++}
++html[data-compact] [data-list-row] [data-ui='wide-card'] > button > * {
++  margin-top: 0 !important;
++}
++html[data-compact] [data-list-row] [data-ui='wide-card'] > button:hover {
++  background: var(--subtle);
++}
++html[data-compact] [data-list-row] [data-ui='wide-card-title'] {
++  white-space: normal;
++  display: -webkit-box;
++  -webkit-box-orient: vertical;
++  -webkit-line-clamp: 2;
++  line-height: 1.3;
++}
++html[data-compact] [data-list-row] [data-ui='card-corner'] {
 +  bottom: 0.25rem;
 +  inset-inline-end: 0.25rem;
 +  transform: scale(0.85);

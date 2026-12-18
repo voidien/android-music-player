@@ -66,7 +66,13 @@ side in `web-shared/admin.js` (`liveStatus`).
 - **Kids profiles**: only the groups listed in the addon's "Groups kids profiles see" (empty: no Live TV for them), and
   a programme rated above the profile's level (`kids.LEVELS`) is marked "Not for this profile" and won't play. A
   programme with no rating plays.
-- Not on a Chromecast (the cast refuses a channel); the TV app's remote channel keys need an app update (next).
+- Not on a Chromecast (the cast refuses a channel).
+- **The TV app's player** (the owner's n1, app 1.0.201; and in chat 2026-12-18, app 1.0.202): CH+ / CH− step the
+  channels, and so do **Up** (the next channel) and **Down** (the one before) while the controls are hidden (their
+  remote's channel keys were remapped to seeking); OK brings up the controls. After a step the channels either side
+  show for 8 s (`NearbyCard.kt`; the arrows step on); More → What's on nearby shows them to pick from (the arrows move
+  along it, OK plays). More → Record what's on now records it (in Recordings). The big controls have a More button on a
+  channel for these (`ControlsStyle.liveMoreB`); the standard controls' ⋮ has them too.
 
 ## How it works
 
@@ -275,4 +281,4 @@ movie/tv has already? With so many channels it's hard to find anything." Their a
   `meta`), and in their own rows on the Live tab.
 - The other extras: Record a series, catch-up (Xtream `tv_archive`, M3U `catchup`), pause live (a longer
   list of pieces), your teams, two channels at once.
-- The TV app: the remote's channel keys and numbers (the player is native).
+- The TV app: channel numbers typed on the remote (its channel keys and Up/Down step since app 1.0.201/1.0.202).

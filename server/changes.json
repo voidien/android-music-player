@@ -1,5 +1,20 @@
 [
  {
+  "version": "0.3.0",
+  "date": "2026-12-18",
+  "title": "The new look reaches today's page, with five design changes; a kids profile no longer sees other services; and in the TV app, Up and Down change a Live TV channel",
+  "notes": [
+   "A kids profile no longer sees \"Watch on other services\" on a film or show, in either look",
+   "On a computer, a title's page in the new look shows Your list, Follow and Remind me as their own buttons again (a TV keeps the one More button)",
+   "With the Compact list on, the new look's Home shows its rows as lists: a small picture with the title beside it",
+   "In a light theme, the new look's player is light too: light bars, dark buttons, and the page's colour around the picture",
+   "On a TV, a setting in the new look opens its choices full screen, the one set now picked; Back closes it without changing anything",
+   "Lock this site on this device is now kept apart for each look, so locking or unlocking one doesn't change the other (a device that had it on stays locked in the new look)",
+   "In the TV app (its update, 1.0.202): on a Live TV channel, Up and Down change the channel while the controls are hidden (Up is the next one); OK still brings up the controls. And the big controls now have a More button on a channel, with Record what's on now and What's on nearby",
+   "Today's page stays until the end of January; the new look takes over at the end of December"
+  ]
+ },
+ {
   "version": "0.2.453",
   "date": "2026-12-18",
   "title": "Who's watching? on a TV works with the remote again, and the site lock keeps the page behind it out of reach",
@@ -498,14 +513,6 @@
   "title": "A TV showing the new look is a screen your phones can play on",
   "notes": [
    "With the new look on, your TV shows up in a phone's Cast to a screen, and plays what you send it"
-  ]
- },
- {
-  "version": "0.2.346",
-  "date": "2026-12-15",
-  "title": "The new look opens a YouTube link shared to the app, as today's page does",
-  "notes": [
-   "The new look opens a YouTube link shared to the app: its video, playlist, channel or search"
   ]
  }
 ]
