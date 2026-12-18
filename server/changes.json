@@ -1,5 +1,16 @@
 [
  {
+  "version": "0.2.413",
+  "date": "2026-12-17",
+  "title": "In the new look, a phone's Back closes an open menu first, and notifications open in the new look",
+  "notes": [
+   "In the Encore TV app on a phone, Back with a menu or a window open now closes it, instead of leaving the app or going back a page",
+   "Tapping a notification (a new episode, a channel's new video, a kid asking) opens its page in the new look when you have the new look on, not today's page",
+   "The remote's Reconnect says \"still trying\" when it can't reach the screen, instead of always \"Back in touch\"",
+   "A kids profile no longer sees Wrong episode? in the new look's Versions, and a TV locked to a kids profile shows its own name"
+  ]
+ },
+ {
   "version": "0.2.412",
   "date": "2026-12-17",
   "title": "In the TV app, Back from a YouTube video goes back to browsing, and the channel's name under a video opens its channel",
@@ -371,16 +382,6 @@
    "Pair with a TV by its code, and a TV's Remote, in the new look's Settings → Account",
    "The server's Downloads in the new look, for admins",
    "Your Real-Debrid in the new look"
-  ]
- },
- {
-  "version": "0.2.334",
-  "date": "2026-12-15",
-  "title": "The new look's Profiles & server adds Live TV and Encore's other addons, Today's page is in its menu, and a browser can open the new look first",
-  "notes": [
-   "The new look's Profiles & server: Live TV and Encore's other addons added from their own forms, with their channels, guide coverage, Read again, Kids' groups and Undo",
-   "Today's page in every one of the new look's menus",
-   "Open the new look first in a browser (today's Account → App & updates)"
   ]
  }
 ]

@@ -8417,6 +8417,41 @@ try {
     await nl.waitForSelector("#topbar:not([hidden])", { timeout: 15000 });
     await nl.waitForTimeout(1500);
     ok(await nl.evaluate(() => location.pathname + location.hash) === "/#/library", "the new look in the app: today's other pages (a link, the player, a remote) still open there");
+    {   // (0.2.413, the audit's likely bugs, b1) a phone in the app
+      // a notification's tap (the app opens its link at today's page, Alerts.kt) goes on to the new look's own page
+      await nl.goto(BASE + "/next/#/");   // (from another page: a goto that changes only the hash keeps today's page as it is)
+      await nl.goto(BASE + "/#/alerts");
+      const noteAt = await nl.waitForURL((u) => u.pathname === "/next/" && u.hash === "#/alerts", { timeout: 15000 }).then(() => true, () => false);
+      ok(noteAt, "(0.2.413) the new look in the app (a phone): a notification's tap opens the new look's New for you, not today's (" + nl.url() + ")");
+      await nl.goto(BASE + "/#/title/series/tt0000002");
+      const showAt = await nl.waitForURL((u) => u.pathname === "/next/" && /item(\/|%2F)series(:|%3A)tt0000002/.test(u.hash), { timeout: 15000 }).then(() => true, () => false);
+      ok(showAt, "(0.2.413) the new look in the app (a phone): a notification for a show opens its page in the new look (" + nl.url() + ")");
+      // (what the new look itself sends to today's page, the player among them, stays there)
+      await nl.goto(BASE + "/next/#/settings?tab=account");
+      await nl.locator("[data-ui=settings-card][data-name=encore-more] button").first().click({ timeout: 15000 });   // (Your other settings: Open)
+      await nl.waitForSelector("#topbar:not([hidden])", { timeout: 15000 }).catch(() => {});
+      await nl.waitForTimeout(1500);
+      ok(await nl.evaluate(() => location.pathname + location.hash) === "/#/account",
+        "(0.2.413) the new look in the app: what the new look itself opens on today's page (Your other settings) stays on today's page (" + nl.url() + ")");
+      // Back with a menu open (a phone): the app is told, and its Back closes the menu (it went back a page, and left the
+      // app from Home)
+      await nl.goto(BASE + "/next/#/search?q=cats&in=youtube");
+      const homeCard = nl.locator('a[href*="video:vvvvvvvvvv"]').first();
+      await homeCard.waitFor({ timeout: 20000 }).catch(() => {});
+      await nl.evaluate(() => { window.__fake.log.length = 0; });
+      await homeCard.click({ button: "right" }).catch(() => {});
+      const hMenu = await nl.waitForSelector("[data-ui=item-menu]", { timeout: 10000 }).then(() => true, () => false);
+      const hAsked = await waitFor(nl, () => window.__fake.log.filter((l) => l[0] === "backWanted").at(-1)?.[1] === true, null, { timeout: 5000 }).catch(() => false);
+      await nl.evaluate(() => window.__encoreTVNative(JSON.stringify({ type: "command", name: "back" })));
+      const hShut = await nl.waitForSelector("[data-ui=item-menu]", { state: "detached", timeout: 5000 }).then(() => true, () => false);
+      const hFreed = await waitFor(nl, () => window.__fake.log.filter((l) => l[0] === "backWanted").at(-1)?.[1] === false, null, { timeout: 5000 }).catch(() => false);
+      ok(hMenu && !!hAsked && hShut && !!hFreed && /^#\/search\?/.test(await nl.evaluate(() => location.hash)),
+        `(0.2.413) the new look in the app (a phone): an open menu asks the app for Back, and Back closes it, staying on the page (${hMenu}, ${!!hAsked}, ${hShut}, ${!!hFreed}, ${nl.url()})`);
+      // (back on today's page, as before these checks: what follows opens the new look afresh at its page; a goto that
+      // changes only the hash would add an entry the new look's router never made, and its Back from the player stops)
+      await nl.goto(BASE + "/#/library");
+      await nl.waitForSelector("#topbar:not([hidden])", { timeout: 15000 });
+    }
     // their player hands a movie to the app's player (the bridge, lib/encore/app-engine.ts): no <video> of its own
     await nl.evaluate(() => { window.__fake.log.length = 0; });
     await nl.goto(BASE + "/next/#/item/movie:tt0000047");
@@ -8898,6 +8933,17 @@ try {
     ok(await rp.waitForFunction(() => window.__tn.at(-1) === null, null, { timeout: 10000 }).then(() => true, () => false),
       "the new look's remote in the app: the notification goes once the screen's box closes");
     await rp.evaluate(() => { delete document.hidden; delete window.EncoreTVAndroid; document.dispatchEvent(new Event("visibilitychange")); });
+    {   // (0.2.413, the audit's b1) Reconnect says whether the screen answered, as today's ("still trying")
+      const said = (re) => rp.waitForFunction((src) => new RegExp(src).test(document.querySelector("[data-sonner-toaster]")?.textContent || ""), re.source, { timeout: 10000 }).then(() => true, () => false);
+      const noScreens = (r) => r.fulfill({ json: { screens: [] } });
+      await rp.route("**/api/tv/screens", noScreens);
+      await remote.locator("[data-name=remote-reconnect]").click();
+      const trying = await said(/Can't reach Remote test TV yet: still trying/);
+      await rp.unroute("**/api/tv/screens", noScreens);
+      await remote.locator("[data-name=remote-reconnect]").click();
+      const found = await said(/Back in touch with Remote test TV/);
+      ok(trying && found, `(0.2.413) the new look's remote: Reconnect says "still trying" while the screen can't be found, and "Back in touch" once it answers (${trying}, ${found})`);
+    }
     await remote.locator("[data-name=remote-leave]").click();
     await remote.waitFor({ state: "detached", timeout: 10000 });
     ok(!(await tv.evaluate(() => window.__fake.log.some((l) => l[0] === "stop" || l[0] === "end"))), "the new look's remote: Leave it playing closes it, the screen plays on");

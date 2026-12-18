@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.2.412";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.2.413";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -8869,7 +8869,16 @@ const NewLook = (() => {
   const stayHere = () => { try { return sessionStorage.getItem("encore.today") === "1"; } catch { return false; } };
   // (at today's Home as the app opens; or, from Who's watching?, at #/who: the new look's Switch profile)
   // (or at a YouTube link another app handed the app, #/open?u=…: the new look opens it, its app/open/page.tsx)
-  const link = () => (/^#\/open\?u=/.test(location.hash) ? location.hash : "");
+  // (0.2.413, the audit's b1: or at a phone notification's link, which the app opens at today's page, Alerts.kt: the new
+  // look opens its own page for it, its `todaysLinkPath`. Not when the new look itself sent this tab here, e.g. to
+  // today's player: it says so first, `encore.fromNext` (the server sends no referrer to tell by). Not on a TV: it has
+  // no notifications, and its Play Next row plays here.)
+  // (kept as "stay" for this tab once read, so a reload of today's page stays too; the new look clears it as it opens)
+  const sent = (() => { try { const v = sessionStorage.getItem("encore.fromNext"); const yes = v === "stay" || (!!v && Date.now() - Number(v) < 30000);
+    if (yes) sessionStorage.setItem("encore.fromNext", "stay"); else if (v) sessionStorage.removeItem("encore.fromNext"); return yes; } catch { return true; } })();
+  const NOTE = /^#\/(alerts|account|stats|admin\/stats|watch\/[\w-]{11}|title\/(movie|series)\/[^?]+|anime\/\d+|play\/[^?]+)$/;
+  const note = () => !!window.EncoreTVAndroid && !tvMode && !sent && NOTE.test(location.hash);
+  const link = () => (/^#\/open\?u=/.test(location.hash) ? location.hash : note() ? "#/open?l=" + encodeURIComponent(location.hash) : "");
   const home = (who) => (who ? /^#?\/?(who)?$/ : /^#?\/?$/).test(location.hash) || !!link();
   async function open(who = false, ask = false) {   // -> true when it's on its way there (ask: with Who's watching? open)
     if (!on() || stayHere() || !home(who)) return false;

@@ -708,6 +708,34 @@
   the rest of the line (subscribers, views, age, likes) after it. New `useVideoChannel(item)` (youtube-related.tsx: the
   watch answer's channel, else the lists' studio), `useVideoLine(item, { channel: false })`. No id known: the plain
   line, as before. Check: tv_web_test "(0.2.412".
+- **The full audit, new look against today's page (the owner, 2026-12-17: "Do a full feature audit vs the new look vs
+  the old look"), and its decisions page:** https://claude.ai/artifact/LxmPgMkSKwK2daF6UotGQZ (memory
+  `audit-page-2026-12-17`: every question id and what it covers). Verdict: not at parity, about 90 behaviour gaps;
+  `tests/test_newlook_parity.py` compares only server routes and app-bridge calls, so it can't see placement, menus,
+  taps, holds or Back. **Answered 2026-12-17 22:02 CST: build everything** (every question's first option; m2 in the
+  page's More, m3 stays playing at once; every idea but DeArrow; i3 a behaviour checklist both looks must pass), **in
+  the page's order (i4):** likely bugs (b1, 0.2.413), YouTube (y1, y2, y3, y5, y6), casting (c1–c3), movies and shows
+  (m1, m2, m4), Live TV (l1–l3), settings (s1, s2), anime (n1), the browser player (p1), then the ideas (i1, i2). One
+  candidate per step, batched when two or more wait. The option texts are on the page (`read_artifact`).
+- **0.2.413 (the audit's b1, likely bugs; fork `encore-tv-ui-413`):** (1) a phone's Back with a menu open: only a TV
+  told the app the page wanted Back (`startTvApp` returned early), so Back left the app from Home and went back a page
+  elsewhere, the menu still up. `startTvApp` now runs on every device in the app: a phone or tablet asks for Back
+  while a menu, a window or Who's watching? is open (`overlayOpen() || whoOpen()`, as today's `BackWant`; the rest of
+  its Back stays the page's history), and a menu over the app's video takes Back before the watch page does
+  (`appBackFirst`, app-engine.ts). The text lock and top tabs' Back stay TV only (`onTv`). (2) Notification taps: the
+  app opens an alert's link at today's page (`Alerts.kt`, `KidAsks.kt`); today's `NewLook` now sends a phone app with
+  the new look on to `/next/#/open?l=<link>` (`NOTE`: alerts, account, stats, a video, a title, an anime, a play
+  link), and the new look opens its own page for it (`todaysLinkPath`, lib/encore/alerts.ts; an anime's Kitsu id and
+  Real-Debrid's notice from the alert itself; nothing here for it: today's page). The server sends no referrer, so the
+  new look marks its own hand-offs to today's page (`toTodays`, `watchTodaysLinks`, sessionStorage `encore.fromNext`:
+  a time, kept as "stay" by today's page until the new look opens again) and those stay. Not on a TV (no
+  notifications; its Play Next row plays on today's page). No app build. (3) Kids: no Wrong episode? in Versions
+  (`canSayWrong`; no browser check). (4) Help texts: PIN lock is "just above"; Your other settings says what today's
+  Account still has. (5) The remote's Reconnect looks the screen up and says "Can't reach … yet: still trying" or
+  "Back in touch". (6) Locking a TV to a kids profile and `/api/tv/profiles/start` send the app's device name
+  (`appDeviceName`; no browser check). Checks: tv_web_test "(0.2.413" (the app block and the remote block). A test's
+  `goto` that changes only the hash adds a history entry the new look's router never made: its Back from the player
+  then stops the video, so those checks end back on today's page.
 - **The briefing (memory `briefing-2026-12-13-solo5`):** first one batch, n5 (the new look built in GitHub's Checks,
   the Omen runs only git) + n4 (TV-size side-by-side pictures) + release.sh's batched-line fix; s1 (SSH to iota, this
   stretch only, read-only: Live now's log); then the gaps between today's page and the new look, YouTube first, found
@@ -1515,6 +1543,7 @@
 - **0.2.410:** in the Encore TV app's new look, holding a video in Related opens its menu (Play on another device, Watch later, Save to playlist, Go to channel), and every YouTube video's menu has Watch later and Save to playlist (the owner: hold a related video for its menu).
 - **0.2.412:** (built as 0.2.411) in the Encore TV app's new look and on a TV, a video opened from another video takes its place, so Back goes back to browsing (the owner: Back went to the last video, not back to browse).
 - **0.2.412:** (built as 0.2.412) in the Encore TV app's new look, the channel's name under a YouTube video's title opens its channel (the owner: tap the channel whose video you're watching).
+- **0.2.413:** the audit's likely bugs (b1) in the new look: a phone's Back closes an open menu or window first (it left the app from Home); a notification's tap opens the new look's page for it (today's page sends it on); no Wrong episode? for kids; Reconnect says whether the screen answered; a locked TV sends its name; two help texts brought up to date.
 - **Where it stands (20:05, the end of the stretch):** released 0.2.161 – 0.2.174 (apps 1.0.187 – 1.0.189), each after a
   full local cycle (0.2.174: pytest 174, every suite, 711 page checks). Held: Xtream movies and series (main checkout,
   `roadie/still-watching-and-more`, until the owner has tried the new guide). Not tried on the box: the remote's arrows
