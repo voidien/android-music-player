@@ -97,6 +97,19 @@ def main():
         p = a.j("/api/tv/anime/1001")
         check("an anime's streaming pages (AniList's: streaming only, https only)", [(x["name"], x["url"]) for x in p["sites"]] ==
               [("Crunchyroll", "https://www.crunchyroll.com/series/test-anime"), ("HIDIVE", "https://www.hidive.com/tv/test-anime")])
+        calls()
+        who = a.j("/api/tv/anime/1001/people")
+        check("an anime's characters (each once, with its first voice; no nameless one, no odd picture) " + json.dumps(who["characters"][:4]),
+              [(c["name"], c["voice"], c["role"], bool(c["image"])) for c in who["characters"][:4]] ==
+              [("Hero Test", "Voice One", "Main", True), ("Rival Test", "", "Main", True), ("Friend Test", "Voice Three", "Supporting", False), ("Bad Picture", "", "", False)]
+              and len(who["characters"]) == 11)
+        check("its staff: the main 8 at most, one person's two jobs together " + json.dumps(who["staff"][:3]),
+              [(c["name"], c["role"]) for c in who["staff"][:3]] == [("Director Test", "Director, Series Composition"), ("Creator Test", "Original Creator"), ("Composer Test", "Music")]
+              and len(who["staff"]) <= 8)
+        a.j("/api/tv/anime/1001/people")
+        check("asked of AniList once, then kept", [c["op"] for c in calls()] == ["People"])
+        check("an anime without any: empty lists; one AniList doesn't know: 404",
+              a.j("/api/tv/anime/1002/people") == {"characters": [], "staff": []} and a.req("/api/tv/anime/999999/people")[0] == 404)
         a.j("/api/me/settings", method="POST", body={"tv_services": [430]})
         check("yours first (My streaming services)", [(x["name"], x["mine"]) for x in a.j("/api/tv/anime/1001")["sites"]] == [("HIDIVE", True), ("Crunchyroll", False)])
         a.j("/api/me/settings", method="POST", body={"tv_services": []})
