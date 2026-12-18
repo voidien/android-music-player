@@ -8883,6 +8883,8 @@ const NewLook = (() => {
   const link = () => (/^#\/open\?u=/.test(location.hash) ? location.hash : note() || pairing() ? "#/open?l=" + encodeURIComponent(location.hash) : "");
   const home = (who) => (who ? /^#?\/?(who)?$/ : /^#?\/?$/).test(location.hash) || !!link();
   async function open(who = false, ask = false) {   // -> true when it's on its way there (ask: with Who's watching? open)
+    // (since the switch, docs/new-look-switch-plan.md §B6: today's page at /classic/ is where you chose to be; it stays)
+    if (location.pathname.startsWith("/classic")) return false;
     if (!on() || stayHere() || !home(who)) return false;
     const lock = await api("/api/lock/state", { timeout: 4000 }).catch(() => null);
     if (lock?.locked || !home(who)) return false;

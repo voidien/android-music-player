@@ -5199,9 +5199,16 @@ class TVRoutes(anime.AnimeRoutes, alerts.AlertsRoutes, introdb.IntroRoutes, Addo
 
     # -- the TV web page, at / on Encore TV's own address
     def serve_tv_static(self, path):
-        rel = path.lstrip("/") or "index.html"
-        if rel in ("next", "next/"):   # the new look (web-tv/next, built by tools/build_next.sh): its own page
+        rel = path.lstrip("/")
+        next_page = os.path.isfile(os.path.join(NEXT_DIR, "index.html"))
+        # The switch (docs/new-look-switch-plan.md §B): the new look is the site's page, at / (and still at /next/, as
+        # shared links have it); today's page stays at /classic/ until the end of January (the owner's w1). A server
+        # with no new look built (a checkout without web-tv/next) keeps today's page at /.
+        if rel in ("classic", "classic/", "classic/index.html"):
+            return self.serve_page(os.path.join(WEB_TV_DIR, "index.html"))
+        if rel in ("", "index.html", "next", "next/") and next_page:
             rel = "next/index.html"   # (its files' addresses are whole: /next/static/…)
+        rel = rel or "index.html"
         full = os.path.abspath(os.path.join(WEB_TV_DIR, rel))
         if rel.startswith("next/"):
             # its files are named by their contents, so a device may keep them; a file it doesn't have is a 404 (its
@@ -5213,6 +5220,8 @@ class TVRoutes(anime.AnimeRoutes, alerts.AlertsRoutes, introdb.IntroRoutes, Addo
             hashed = os.sep + "static" + os.sep in full
             return self.serve_file(full, cache="public, max-age=31536000, immutable" if hashed else "no-cache")
         if not full.startswith(WEB_TV_DIR + os.sep) or not os.path.isfile(full):
+            if next_page:   # (an address with no file: the site's page, the new look)
+                return self.serve_file(os.path.join(NEXT_DIR, "index.html"), cache="no-cache")
             full = os.path.join(WEB_TV_DIR, "index.html")  # SPA fallback
         if full.endswith(os.sep + "index.html"):
             return self.serve_page(full)   # (its scripts under this version: app.serve_page)
