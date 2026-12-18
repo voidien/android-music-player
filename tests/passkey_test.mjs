@@ -90,7 +90,7 @@ async function main() {
 
   // Encore TV's page: the passkey signs in there too (one address here; a real server has one passkey per site)
   await ctx.clearCookies();
-  await page.goto(TVURL + "/");
+  await page.goto(TVURL + "/classic/");   // (today's page, at /classic/ since the switch)
   await page.waitForSelector("#gate-form");
   ok(await page.isVisible("#gate-pk"), "Encore TV's sign-in offers it too");
   await page.click("#gate-pk");
