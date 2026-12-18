@@ -874,15 +874,82 @@
   from a tap in the phone Guide, a hold/right-click on a programme in the wide Guide (`onHold`; a channel's name still
   opens the channel's menu) and a later programme's card in Discover (`onPick`; it set a reminder at once before).
   Checks: tv_web_test "(0.2.427" (five; the older Discover reminder check goes through the menu now).
-- **Still to build of Live TV:** l2 (planned/series/failed recordings listed, a Recordings button on Live, a
-  recording's page: Watch that channel now and back to Recordings, a "being recorded" mark in the Guide) and the rest
-  of l3 (Discover: Country, Language, search, Show more past 120, See in the Guide; search finds programmes; Guide
-  Kind and Country chips; a channel playing in a browser: Favourite, Guide, next programme, More in its group, Last
-  channel; CH+/CH− following favourites then every channel by number). Then settings s1, s2, anime n1, the browser
-  player p1, ideas i1, i2.
-- **Batches:** 0.2.418 released (414–418); 0.2.422 released (419–422, run 50230713726). 423–427 are candidates
-  (`../encore-wt-423` … `-427`, branches `roadie/ui-423` … `-427`, release texts `rel/msg4NN.txt`, `rel/line4NN.txt`)
-  going into Checks as one batch.
+- **0.2.428 candidate (the audit's l2; fork `encore-tv-ui-428`):** Recordings as a fourth tab on the Live page
+  (`LiveRecordings`, app/live-tv/_components/recordings.tsx, `#/live?view=recordings`, not remembered as the view to
+  open): recording and planned (Stop/Cancel), series (Stop), recorded (opens its page), didn't record with why
+  (Remove); asked afresh when opened and every 15 s. `useRecordingMarks` gives the Guide its red mark
+  (`data-recording` on `guide-cell` and `phone-guide-programme`). A recording's page (`RecordingActions`) has Watch
+  that channel now (`/play/channel:<id>`) and All recordings. Discover's Recordings library is as it was (only with
+  something finished). Checks: tv_web_test "(0.2.428" (four; the planned one is made through the API, since near
+  midnight today's wide Guide has nothing later).
+- **0.2.429 candidate (more of the audit's l3; fork `encore-tv-ui-429`):** Discover
+  (`app/live-tv/_components/discover.tsx`): a search box (`data-ui="live-discover-search"`; typed words ask
+  `when=any&q=`, the When pills hide, channels matching by name show as buttons in `live-discover-channels` and play),
+  Country and Language Selects (`live-discover-filter`, `data-name` country/lang, shown with two or more), Show more
+  past 120 (`live-discover-more`, `live-discover-count`, `useInfiniteQuery` by `offset`; `liveDiscover`'s 4th argument
+  `DiscoverMore`). See in the Guide (`live-see-guide` in `ProgrammeSheet`, only from Discover; `seeInGuide` in
+  page.tsx: All channels, the Guide on that channel, day and time; the phone Guide scrolls to `placed`). The Guide's
+  Kind and Country chips (`PillTabs` `live-guide-kind`, `live-guide-country`; `liveGuideFilter` in lib/encore/live.ts
+  asks `discover?show=channels`, up to 2,000 channels, and the page filters `channels` by the ids). Checks:
+  tv_web_test "(0.2.429" (six; Country, Language and Show more pad Discover's answers with `page.route`, since the
+  test's list has no countries and five channels).
+- **0.2.430 candidate (the last of the audit's l3; fork `encore-tv-ui-430`):** a channel playing in a browser.
+  `liveAround(id)` in lib/encore/live.ts gives the order CH+ and CH− follow (your favourites when you're on one of two
+  or more, else every channel by its number, as today's `Live.order`), the favourites, its group and every channel;
+  `useZap` (features/player/live.tsx) uses it under `__ENCORE__`, so a channel opened by its address or from a search
+  steps too, and the last channel is the one played before (`recentChannels`), named on its button. `ChannelsSheet`
+  has `data-ui="player-channel-extras"`: what's next, Favourite, Guide, and pills `player-channels-show` (More in
+  its group, Favourites, All channels). Checks: tv_web_test "(0.2.430" (four; the Channels button is pressed in the
+  page, since a test's click waits on the sliding controls).
+- **0.2.431 candidate (the audit's s1, first half; fork `encore-tv-ui-431`):** Settings → Account in the new look
+  has what today's Account still held (app/settings/encore-account.tsx, cards by `data-name`): `SignInTv`
+  (`encore-sign-in-tv`: `POST /api/tv/link`, the code, what's asking, then Sign it in; not on a TV), `SpeedTest`
+  (`encore-speed-test`: `/api/connection`, `/api/speedtest?mb=200` for up to 10 s, `/api/speedtest/result`),
+  `Passkeys` (`encore-passkeys`; lib/encore/passkeys.ts is today's web-shared/passkey.js: WebAuthn, or the app's
+  `passkeyCreate`; not on a TV) and `AniList` (`encore-anilist`: `/api/tv/anilist`, a QR and short link, asked every
+  3 s while the link is out). Not for a kids profile. **Not carried over:** the passkey card's "Lock this site on this
+  device" (today's `SiteLock`, which only today's page enforces; in .claude/solo-questions.md). Checks: tv_web_test
+  "(0.2.431" (four; passkeys on `localhost` with a pretend fingerprint reader).
+- **0.2.432 candidate (the audit's s1, second half; fork `encore-tv-ui-432`):** the rest of today's Account in the new
+  look's Settings:
+  - `EncoreDefaultSound` (app/settings/encore.tsx; card `encore-default-sound` at the top of Settings → Audio:
+    `tv_sound` through `/api/me/settings`).
+  - app/settings/encore-device.tsx: `EncoreCaptionLook` (card `encore-caption-look` in Settings → Subtitles, only where
+    the app has `setCaptionStyle`: today's `tv.cc` on the device, eight Selects by `data-name` pos/size/font/color/edge/
+    edgeColor/bg/bgOpacity, `sample`, `reset`) and `EncoreAppOwn` (under Settings → Encore TV app: card `app-server`
+    with `change-server`; card `app-own` with `app-lock` (`__appLockDone`), `alerts`, `type-notify` (phones),
+    `controls-style`, `controls-dim`, `frame-rate`, `pause-tv-off` (TVs), each shown only when the app's bridge has it).
+  - Settings → Account's "Your other settings" stays (first in More of Encore TV), now saying what's left on today's
+    Account: a TV's Size, Encore's themes, HDR on or off, the list layouts (the audit's s2).
+  - Checks: tv_web_test "(0.2.432" (four, after the "(0.2.408" app block; the pretend bridge gets the app's own
+    settings in an init script). Not looked at on the phone or the box.
+- **0.2.435 candidate (the audit's s2, five of its eight; fork `encore-tv-ui-435`, on 432):** app/settings/
+  encore-more.tsx: `EncoreSize` (a TV's Size, `tv.uiSize`, card `encore-size` in Interface; lib/tv.ts sizes again on
+  a resize event), `EncoreHdr` (card `encore-hdr` in Playback, only where the app's `decoders()` has `hdr:`; `tv.hdr`),
+  `EncoreUpdates` (card `encore-updates` in About: `whats-new`, and `whats-coming` for an admin, dialog
+  `server-notes`), `EncoreYoutubeRow` (Account's first card; `open-music-account` off a TV). The dot:
+  features/updates/ready.ts `useUpdateReady` → `update-dot` in components/shell/nav/account.tsx `YouIcon`. Server
+  stats: `YourDebrid` (panel `your-debrid`, `/api/tv/debrid?active=1`). **A playback change:** where the app's own
+  player plays, a YouTube video is now asked for with the app's decoders (`appPlayerCaps` in lib/encore/playback.ts,
+  as today's `Caps.get`), not the web view's; without `hdr:` when HDR is off. The app's player's HDR switch (a
+  message with no video id) is taken in lib/encore/app-engine.ts: it saves `tv.hdr` and says "from the next video"
+  (today's plays the video again at once: not done). Checks: tv_web_test "(0.2.435" (five). Not looked at on the box.
+  Left of s2: Encore's 12 themes, a TV's settings as big cards, Text only and Compact layouts.
+- **Helpers building in parallel (started 06:15 UTC 18 Dec, to report by 09:15):** the audit's n1 (anime) as 0.2.433
+  in `../encore-wt-433` with fork copy `../encore-web-433` (branch `encore-tv-ui-433`), and p1 (the browser player) as
+  0.2.434 in `../encore-wt-434` with `../encore-web-434`; both branch from 430, so each needs replaying onto the step
+  before it (fork: cherry-pick, take either `en-GB.po` and run `lingui extract` again; build with `ENCORE_WEB=<copy>`).
+- **0.2.433 candidate (the audit's n1; fork `encore-tv-ui-433`, on 430):** anime in the new look, as today's Anime page.
+  - Long seasons (over 50 episodes, any show; `LONG_EPISODES`): new `app/item/_components/long-episodes.tsx`, `LongEpisodes` (used by `Seasons` in place of the row or list): `data-ui="long-episodes"`, headings `episode-block` (`data-block` = its first episode, `data-arc`, `aria-expanded`; parts `episode-block-name`, `episode-block-state`), one open at a time, the one with your next episode first; an anime's arcs (`/api/tv/anime/<aid>` `arcs`) as the blocks, blocks of 50 for the rest; watched = the episode's mark or the anime list's progress. `long-episodes-option` `hide` / `newest` (localStorage `encore-long-eps:hide|newest`, per device), `long-episodes-jump` (Go to episode; hidden on a TV), the number keys (`long-episodes-number`; not while the page is kept behind another: `usePageShown`). `AnimeArcs`' links call `openEpisodeBlock` (event `OPEN_BLOCK`), which opens the arc's block; with no long list they still open the first episode's page.
+  - `app/item/_components/anime.tsx`: `useAnimePage(aid)`, `anilistOf(item)` (the parts take `aid` now); `AnimeEntry`'s `anime-start-over` (`{status: CURRENT, progress: 0, reset: true}`); `AnimeFacts` (`anime-facts`: `anime-names` romaji and native, `anime-studio`, `anime-next` "Episode N comes out…", `anime-remind` through `POST /api/tv/reminders {kind: "anime"}` unless Watching/Rewatching or a kids profile); `AnimeRecommendations` (row `anime-recommendations`, "Recommended on AniList"); `AnimeCards`, `AnimeOthers`, `AnimeOthersOf` ("Can't play here yet", `anime-others`, `anime-others-note`).
+  - An anime without a Kitsu id: new route `/anime/$animeId` (`to.anime`), `app/anime/page.tsx` `AnimePage` (`anime-page`, `anime-unplayable`, `anime-sites`; it moves on to `series|movie:kitsu:<id>` once the answer has `kitsu`). `lib/encore/anime.ts`: `animeLink` (`AnimeLink`), `animeOthers({genre | search})`, `cardsFor`; `animeSeason` returns `others`. Shown under Seasons (in place of the old "N more aren't shown" line), Discover's Anime lists and Search's Anime; Seasons and more's tabs without Kitsu open `/anime/<id>` instead of today's page.
+  - Mocks: `mock_media.py` AniList 1005 "Unmapped Anime" (no Kitsu id; in Search, in Season only under genre Mystery, in 1100's recommendations), the addon's `meta/series/kitsu:100|101` (120 episodes, so the long anime open as shows).
+  - Checks: tv_web_test "(0.2.433" (19, own page `np`, after Home's Anime: plan to watch); today's long-anime block and `tests/tv_anime_test.py` rerun against the changed mocks. Not built: Skip filler as a switch on the list (the new look has Skip fillers in Playback); the item page's Play still follows watched marks, not the anime list's progress ("Play S01E01" with Ep 60 on the list): a gap for later. Not checked: a TV remote on the block headings.
+- **Live TV, left as it is:** the global search page still finds only channels (Discover's box finds programmes). Next:
+  settings s1, s2, anime n1, the browser player p1, ideas i1, i2.
+- **Batches:** 0.2.418 released (414–418); 0.2.422 released (419–422, run 50230713726); 0.2.427 released (423–427, run
+  50234177661). 428–430 are candidates (`../encore-wt-428` … `-430`, branches `roadie/ui-428` … `-430`, release texts
+  `.claude/rel/msg4NN.txt`, `line4NN.txt` in the main checkout, not in git) going into Checks as one batch.
 - **The briefing (memory `briefing-2026-12-13-solo5`):** first one batch, n5 (the new look built in GitHub's Checks,
   the Omen runs only git) + n4 (TV-size side-by-side pictures) + release.sh's batched-line fix; s1 (SSH to iota, this
   stretch only, read-only: Live now's log); then the gaps between today's page and the new look, YouTube first, found
@@ -1705,6 +1772,13 @@
 - **0.2.427:** (built as 0.2.425) the new look, the rest of the audit's m4 but Discover's summary and a computer's extras: card notes (`noted` in lib/encore/router.ts: "Next: S2 E3", a person's part, "from Trakt"), a person's department and Known for (`personExtras`), search's didn't-answer note with Try again (`SearchMissed`), and a More like this card after a show's last episode out (`last-episode-card` in next-episode.tsx; the app's through `appUpNext` with `button`/`dismiss`). Checks: tv_web_test "(0.2.425".
 - **0.2.427:** (built as 0.2.426) the new look, the last of the audit's m4: Discover's one-line summary (`data-ui="tmdb-summary"`) and decades joining into a range (`pickDecade` in features/discover/tmdb-discover.tsx); on a computer a ⋮ on the card under the mouse (`CardMore` in components/media/item-menu.tsx, cards marked `data-item-menu`) and Ctrl/middle-click an episode for a new tab (`newTab` in components/media/episodes.tsx). Checks: tv_web_test "(0.2.426".
 - **0.2.427:** the new look's Live TV (the audit's l1, and l3's programme menu): a phone's Guide (`PhoneGuide` in app/live-tv/_components/phone-guide.tsx: rows of programmes, today = the next 24 hours from now, only rows near the screen drawn) and a programme's own menu (`ProgrammeSheet`, `data-name="live-programme"`: `ProgrammeDetails` plus the channel's heart), opened by a tap there, a hold in the wide Guide (`onHold`) and Discover's later cards (`onPick`). A phone still opens on Channels. Checks: tv_web_test "(0.2.427".
+- **0.2.435:** (built as 0.2.428) the new look's Live TV recordings (the audit's l2): a Recordings tab on the Live page (`LiveRecordings` in app/live-tv/_components/recordings.tsx, `#/live?view=recordings`: recording and planned, series, recorded, didn't record), the Guide's being-recorded mark (`useRecordingMarks`, `data-recording` on wide cells and the phone's), and a recording's page's Watch that channel now / All recordings (`RecordingActions`). Checks: tv_web_test "(0.2.428".
+- **0.2.435:** (built as 0.2.429) the new look's Live TV, more of the audit's l3: Discover's search (`live-discover-search`, `when=any&q=`, channels by name in `live-discover-channels`), Country and Language Selects (`live-discover-filter`), Show more (`live-discover-more`, `useInfiniteQuery`), See in the Guide (`live-see-guide`, `seeInGuide` in app/live-tv/page.tsx), and the Guide's Kind and Country chips (`live-guide-kind`, `live-guide-country`, `liveGuideFilter` in lib/encore/live.ts). Checks: tv_web_test "(0.2.429".
+- **0.2.435:** (built as 0.2.430) the new look's Live TV, the last of the audit's l3: `liveAround` (lib/encore/live.ts: the order CH+/CH− follow, favourites then every channel by number, and a channel's group) used by `useZap` in features/player/live.tsx wherever the channel was opened from; the last channel from `recentChannels`; `ChannelsSheet`'s `player-channel-extras` (next, Favourite, Guide, pills `player-channels-show`). Checks: tv_web_test "(0.2.430".
+- **0.2.435:** (built as 0.2.431) the new look's Settings → Account, the first half of the audit's s1 (app/settings/encore-account.tsx): `SignInTv` (`POST /api/tv/link`), `SpeedTest` (`/api/speedtest`), `Passkeys` (lib/encore/passkeys.ts, today's passkey.js) and `AniList` (`/api/tv/anilist`, the QR from features/screens/pair-phone.tsx). Site lock isn't carried over. Checks: tv_web_test "(0.2.431".
+- **0.2.435:** (built as 0.2.432) the new look's Settings, the second half of the audit's s1: `EncoreDefaultSound` (app/settings/encore.tsx, `tv_sound`, at the top of Audio), and app/settings/encore-device.tsx: `EncoreCaptionLook` (today's `tv.cc` and `setCaptionStyle`, in Subtitles, only in the app) and `EncoreAppOwn` (cards `app-server` and `app-own` under Encore TV app: each row only when the app's bridge has it). Left on today's Account for s2: a TV's Size, the themes, HDR, the list layouts. Checks: tv_web_test "(0.2.432".
+- **0.2.435:** (built as 0.2.433) the new look's anime, the audit's n1: `LongEpisodes` (app/item/_components/long-episodes.tsx: a season over 50 episodes in folding blocks, an anime's arcs as blocks, Hide watched, Newest first, Go to episode, number keys; `openEpisodeBlock` from `AnimeArcs`); `AnimeEntry`'s `anime-start-over`; `AnimeFacts` (Japanese name, studio, "Episode N comes out…", `anime-remind`), `AnimeRecommendations`; an anime without a Kitsu id on `/anime/<AniList id>` (`AnimePage`, `to.anime`, `animeLink`), listed by `AnimeOthers` under Seasons, Discover's Anime and Search's Anime (`animeOthers`). Mocks: AniList 1005 (no Kitsu id), the addon's `kitsu:100|101`. Checks: tv_web_test "(0.2.433".
+- **0.2.435:** the new look, five of the audit's s2 (app/settings/encore-more.tsx): `EncoreSize` (`tv.uiSize`), `EncoreHdr` (`tv.hdr`; `appPlayerCaps` in lib/encore/playback.ts asks YouTube by the app's decoders where its player plays; the app's HDR switch in app-engine.ts, from the next video), `EncoreUpdates` (What's new, What's coming), the update dot (features/updates/ready.ts), `EncoreYoutubeRow`, and Server stats' `YourDebrid`. Left of s2: themes, big cards on a TV, Text only and Compact. Checks: tv_web_test "(0.2.435".
 - **Where it stands (20:05, the end of the stretch):** released 0.2.161 – 0.2.174 (apps 1.0.187 – 1.0.189), each after a
   full local cycle (0.2.174: pytest 174, every suite, 711 page checks). Held: Xtream movies and series (main checkout,
   `roadie/still-watching-and-more`, until the owner has tried the new guide). Not tried on the box: the remote's arrows

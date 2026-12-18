@@ -1,5 +1,32 @@
 [
  {
+  "version": "0.2.435",
+  "date": "2026-12-18",
+  "title": "In the new look, Live TV's Recordings, search and filters, the rest of today's Account settings, a TV's Size, HDR, and anime's long lists",
+  "notes": [
+   "Discover has a search box: type a programme's name to find when it's on, at any time the guide covers; channels matching by name show above and play with a tap",
+   "Discover has Country and Language when your lists have more than one, each saying how many it would find",
+   "Past the first 120 programmes, Discover says how many of how many and has Show more",
+   "A programme's menu in Discover has See in the Guide, which opens the Guide on that channel, day and time",
+   "The Guide has Kind chips (News, Films, Kids…) showing only the channels with that on now, and Country chips when your lists have more than one",
+   "While a channel plays in a browser, channel up and down go through your favourites when you're on one of two or more, otherwise through every channel by number",
+   "That works wherever the channel was opened from: its address, a search, or a reminder, not only the Live page",
+   "The player's Channels panel says what's next, and has Favourite, Guide and a button back to the last channel, by its name",
+   "The panel lists More in the channel's group, your Favourites, or All channels",
+   "Live TV has a Recordings tab beside Guide, Channels and Discover, there even before anything is recorded",
+   "It lists what's recording and planned (Stop, Cancel), the series being recorded (Stop), what's recorded, and what didn't record and why (Remove)",
+   "In the Guide, a programme being recorded or planned has a red mark",
+   "A recording's page has Watch that channel now and All recordings",
+   "Sign in a TV: type the code a TV shows on its sign-in screen, see what's asking, and sign it in as you",
+   "Connection to your server: Test connection says the speed, which way this device connects and what that's enough for",
+   "Passkeys: add one on this device, see the ones you have, remove one",
+   "AniList: connect from your phone with a QR code or a short link, Read again, Disconnect",
+   "Settings → Audio has Sound for videos, movies and shows: Off, Even volume, Clear dialogue or Night, where you haven't picked one for a title",
+   "In the Encore TV app, Settings → Subtitles has how the app's player shows them: where, size, font, colours, outline and background, with a sample and Back to the defaults",
+   "In the app, Settings → Encore TV app has Change server, app lock, alerts and the typing notification on a phone, the player's controls and how dark the video goes under them, matching the TV's frame rate, and Pause when the TV is switched off"
+  ]
+ },
+ {
   "version": "0.2.427",
   "date": "2026-12-18",
   "title": "In the new look, your list and reminders on a title's page, filter chips in Versions, fuller cards, search and Discover, and Live TV's Guide on a phone",
@@ -403,16 +430,6 @@
   "title": "The new look's Anime can sort your list by Last changed, Score or Title",
   "notes": [
    "Anime in the new look: your list sorted by Last changed, Score or Title"
-  ]
- },
- {
-  "version": "0.2.338",
-  "date": "2026-12-15",
-  "title": "The new look's Anime has Seasons, and YouTube has For you with Refresh",
-  "notes": [
-   "Anime → Seasons in the new look: by season, format, genre and sort",
-   "YouTube's For you in Discover, with Refresh, why each was picked, and Hidden; See all on Home's For you row",
-   "Your addons buttons open Settings → Movies & shows in the new look"
   ]
  }
 ]

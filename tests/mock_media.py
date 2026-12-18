@@ -197,6 +197,11 @@ def addon(path, host):
     if rest == "meta/series/kitsu:1":
         return ok({"meta": {**anime[0], "description": "An anime for testing.",
                             "videos": [{"id": f"kitsu:1:{e}", "episode": e, "title": f"Anime episode {e}", "released": f"2020-01-0{e}"} for e in (1, 2, 3)]}})
+    if rest in ("meta/series/kitsu:100", "meta/series/kitsu:101"):   # the long anime (AniList 1100, 1101) as the addon's shows: 120 episodes
+        k = rest.rsplit(":", 1)[1]
+        return ok({"meta": {"id": f"kitsu:{k}", "type": "series", "name": "Long Anime" if k == "100" else "Arc Anime", "poster": f"{base}/img/a{k}.jpg",
+                            "releaseInfo": "2020", "description": "A long anime for testing.",
+                            "videos": [{"id": f"kitsu:{k}:{e}", "episode": e, "title": f"Long episode {e}", "released": "2020-01-01"} for e in range(1, 121)]}})
     if re.match(r"^subtitles/(movie|series)/", rest):   # the addon's subtitles resource
         return ok({"subtitles": [{"id": "s3", "url": f"{base}/subs/fr.vtt", "lang": "fre"}, {"id": "s1", "url": f"{base}/subs/en.srt", "lang": "eng"}]})
     if rest == "meta/movie/tmdb:777":   # like AIOStreams' TMDB catalogs: a movie by its TMDB id, its versions under its IMDb id
@@ -459,6 +464,7 @@ def _al_media(i, host):
          1002: ("Test Anime Season 2", "TV", "RELEASING", 12, {"episode": 5, "airingAt": now + 2 * 86400}, ["Action"]),
          1003: ("Anime Film", "MOVIE", "FINISHED", 1, None, ["Drama"]),
          1004: ("Trending Anime", "TV", "RELEASING", None, {"episode": 3, "airingAt": now + 5 * 86400}, ["Comedy"]),
+         1005: ("Unmapped Anime", "TV", "RELEASING", None, {"episode": 7, "airingAt": now + 3 * 86400}, ["Mystery"]),   # (no Kitsu id anywhere: nothing plays it)
          1006: ("Test Show (anime)", "TV", "FINISHED", 4, None, ["Drama"]),
          1066: ("Trakt Anime", "TV", "FINISHED", 12, None, ["Action"]),
          1100: ("Long Anime", "TV", "FINISHED", 120, None, ["Adventure"]),   # (a long list: blocks of 50)
@@ -488,7 +494,7 @@ def anilist_api(body, headers, host):
     ok = lambda d: (200, json.dumps({"data": d}).encode(), "application/json")  # noqa: E731
     page = lambda ids: ok({"Page": {"pageInfo": {"hasNextPage": False}, "media": [x for x in (_al_media(i, host) for i in ids) if x]}})  # noqa: E731
     if op == "Season":
-        ids = [1001, 1002, 1003]
+        ids = [1001, 1002, 1003] + ([1005] if v.get("genre") == "Mystery" else [])   # (1005: only under its genre, so the charts stay as they were)
         if v.get("genre"):
             ids = [i for i in ids if v["genre"] in _al_media(i, host)["genres"]]
         if v.get("format"):
@@ -497,7 +503,7 @@ def anilist_api(body, headers, host):
     if op == "Trending":
         return page([1004, 1001])
     if op == "Search":
-        return page([i for i in (1001, 1002, 1003, 1004) if (v.get("q") or "").lower() in _al_media(i, host)["title"]["english"].lower()])
+        return page([i for i in (1001, 1002, 1003, 1004, 1005) if (v.get("q") or "").lower() in _al_media(i, host)["title"]["english"].lower()])
     if op == "Many":
         return page(v.get("ids") or [])
     if op == "Related":
@@ -509,7 +515,7 @@ def anilist_api(body, headers, host):
             return 404, json.dumps({"data": {"Media": None}, "errors": [{"message": "Not Found.", "status": 404}]}).encode(), "application/json"
         rel = AL_RELATIONS.get(d["id"], [])
         d["relations"] = {"edges": [{"relationType": t, "node": _al_media(i, host)} for t, i in rel]}
-        d["recommendations"] = {"nodes": [{"mediaRecommendation": _al_media(1004, host)}]}
+        d["recommendations"] = {"nodes": [{"mediaRecommendation": _al_media(i, host)} for i in ((1004, 1005) if d["id"] == 1100 else (1004,))]}
         if d["id"] == 1001:   # where it streams (and links that aren't: left out)
             d["externalLinks"] = [{"site": "Crunchyroll", "url": "https://www.crunchyroll.com/series/test-anime", "type": "STREAMING"},
                                   {"site": "HIDIVE", "url": "https://www.hidive.com/tv/test-anime", "type": "STREAMING"},
