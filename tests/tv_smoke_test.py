@@ -53,7 +53,7 @@ def main():
         # hours, the apps kept running the old page after an update, Reload or not): a new version is a new address
         import re as _re
         ver = _re.search(r'const APP_VERSION = "([^"]+)"', page(st.BASE, "/app.js")).group(1)
-        home = page(st.BASE, "/")
+        home = page(st.BASE, "/classic/")   # (today's page, at /classic/ since the switch: docs/new-look-switch-plan.md §B)
         check("the page's scripts under its version", f'src="/app.js?v={ver}"' in home and f'src="/shared/account.js?v={ver}"' in home
               and f'href="/style.css?v={ver}"' in home and not _re.search(r'(?:src|href)="/[^"?]+\.(?:js|css)"', home))
         check("and they're served under it", "const APP_VERSION" in page(st.BASE, f"/app.js?v={ver}")
@@ -86,6 +86,16 @@ def main():
         check("nothing else under /next/", code("/next/nope.js") == 404 and code("/next/%2e%2e/app.js") == 404
               and code("/next/..%2f..%2fserver/app.py") == 404)
         check("the old page's worker leaves /next/ alone", 'p.startsWith("/next/")' in page(st.BASE, "/sw.js"))
+        # the switch (docs/new-look-switch-plan.md §B): the new look is the site's page at / (and at /next/, and at an
+        # address with no file); today's page at /classic/ until the end of January; the old worker no longer answers
+        # a page load (it gave every load its cached copy of today's page)
+        check("the new look at / since the switch", page(st.BASE, "/") == nxt and page(st.BASE, "/index.html") == nxt
+              and page(st.BASE, "/watch/anything") == nxt)
+        check("today's page at /classic/", f'src="/app.js?v={ver}"' in page(st.BASE, "/classic/")
+              and page(st.BASE, "/classic") == page(st.BASE, "/classic/"))
+        sw = page(st.BASE, "/sw.js")
+        check("the old worker leaves page loads to the server", 'req.mode === "navigate") return;' in sw
+              and 'new Request("/")' not in sw and 'const SHELL_FILES = ["/",' not in sw)
         # Encore's source (its licence, the AGPL-3.0): for anyone signed in, never the built copy, data or .env
         check("the source needs a session", anon.req("/api/source")[0] == 401)
         me.j("/api/auth/setup", method="POST", body={"username": "viewer", "password": "long enough pw"})
