@@ -40736,10 +40736,10 @@ index 000000000..798f08186
 +}
 diff --git a/packages/web/src/lib/encore/new-look.ts b/packages/web/src/lib/encore/new-look.ts
 new file mode 100644
-index 000000000..a9eb3e74e
+index 000000000..ee98bcb21
 --- /dev/null
 +++ b/packages/web/src/lib/encore/new-look.ts
-@@ -0,0 +1,145 @@
+@@ -0,0 +1,156 @@
 +/**
 + * Encore TV: the new look on this device (0.2.278, the owner's N48: "a test mode first", then a toggle). In the
 + * Encore TV app, today's Account → App & updates turns it on for this device (`localStorage["encore.newLook"]`), and
@@ -40750,6 +40750,7 @@ index 000000000..a9eb3e74e
 + * (the owner's i2) goes back for this tab only, the switch left on (`TODAY_KEY`, read by today's `NewLook`).
 + */
 +import { APP_PLAYER_KEY } from './app-engine';
++import { navigate } from '@/lib/paths';
 +
 +export const NEW_LOOK_KEY = 'encore.newLook';
 +/** The app's starts sent here that haven't reached its pages yet (today's page gives up after two: web-tv/app.js). */
@@ -40797,27 +40798,37 @@ index 000000000..a9eb3e74e
 +const todaysPlayKey = (key: string) =>
 +  /^(a|lt|rec):/.test(key) || /^[\w-]{11}$/.test(key);
 +
-+/** As the page starts at one of today's links: on to the new look's page for it (`#/open?l=`, app/open/page.tsx). */
-+export function todaysLinkAtStart(): void {
-+  const h = window.location.hash;
++/** Where one of today's links (`#/…`) opens in the new look, or null where it's already the new look's own. */
++function todaysLinkTarget(h: string): string | null {
 +  // (the TV home screen's Play Next row's link into the new look, `/#/next/<path>`, made while today's page was at `/`:
 +  // web-tv/app.js sent it on to `/next/#/<path>`)
-+  if (h.startsWith('#/next/')) {
-+    history.replaceState(history.state, '', `#/${h.slice(7)}`);
-+    return;
-+  }
-+  if (!TODAYS_LINK.test(h)) return;
++  if (h.startsWith('#/next/')) return `/${h.slice(7)}`;
++  if (!TODAYS_LINK.test(h)) return null;
 +  const play = /^#\/play\/([^?]+)$/.exec(h);
 +  if (play) {
 +    let key = '';
 +    try {
 +      key = decodeURIComponent(play[1]);
 +    } catch {
-+      return;
++      return null;
 +    }
-+    if (!todaysPlayKey(key)) return;
++    if (!todaysPlayKey(key)) return null;
 +  }
-+  history.replaceState(history.state, '', `#/open?l=${encodeURIComponent(h)}`);
++  return `/open?l=${encodeURIComponent(h)}`;
++}
++
++/**
++ * As the page starts at one of today's links: on to the new look's page for it (`#/open?l=`, app/open/page.tsx). And
++ * one the app hands over while the page is up (a notification's tap, the Play Next row's): at `/` that's only a new
++ * hash, so the router has it first, then this sends it on.
++ */
++export function todaysLinkAtStart(): void {
++  const at = todaysLinkTarget(window.location.hash);
++  if (at) history.replaceState(history.state, '', `#${at}`);
++  window.addEventListener('hashchange', () => {
++    const next = todaysLinkTarget(window.location.hash);
++    if (next) navigate(next, { replace: true });
++  });
 +}
 +
 +/** The new look turned on for this device: the Encore TV app, or a browser (0.2.334). */
