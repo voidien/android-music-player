@@ -138,6 +138,16 @@ def test_sessions_and_password():
         # ...and the kid's session isn't on its adult's list
         assert len(a_tv.ok("/api/me/sessions")["sessions"]) == 2
 
+        # --- Sign out everywhere else (the owner's i1, 2026-12-18): every other of the profile's own, this one kept
+        extra = Client(tvp, PHONE).login("Alex", "alexpass99")
+        assert box.call("/api/me/sessions", "DELETE")[0] == 403, "not from a kids profile"
+        assert bea.ok("/api/me/sessions", "DELETE")["ended"] == 0
+        got = a_tv.ok("/api/me/sessions", "DELETE")
+        assert got["ended"] == 2 and extra.call("/api/me")[0] == 401 and a_music.call("/api/me")[0] == 401
+        assert a_tv.call("/api/me")[0] == 200 and bea.call("/api/me")[0] == 200 and box.ok("/api/me")["kid"], "this one, another profile's, and the kid's stay"
+        assert [r["current"] for r in a_tv.ok("/api/me/sessions")["sessions"]] == [True]
+        a_music = Client(music, PHONE).login("Alex", "alexpass99")   # (for the password's check below)
+
         # --- Change password on Encore TV's site: the music app's route, as it was
         assert a_tv.call("/api/me/password", "POST", {"current": "wrong", "new": "newpass1234"})[0] == 403
         status, obj, _ = a_tv.call("/api/me/password", "POST", {"current": "alexpass99", "new": "short"})

@@ -1,5 +1,30 @@
 [
  {
+  "version": "0.2.448",
+  "date": "2026-12-18",
+  "title": "Your decisions-page answers and five ideas: kids' next episode waits at bedtime, only real TVs offered, anime Play follows your list, Sign out everywhere else, and Up next names its list",
+  "notes": [
+   "At bedtime, or once a kid's screen time for the day is used up, only the episode that's playing finishes: the next episode of the same show no longer starts by itself",
+   "\"Watch this on the TV?\" now offers only a real TV, not a phone or computer you set up as a screen",
+   "On a kids profile, an anime's Characters and Staff and a title's Where to watch line aren't shown",
+   "Play on an anime's page goes on from your AniList list: with 60 episodes marked, it plays episode 61",
+   "Only anime fold a long season into blocks of episodes; other long shows stay one list",
+   "The \"Can't play here yet\" row is gone from Seasons, Search's Anime and your anime list",
+   "While your watch history is paused, an admin's Server stats show that you're watching a YouTube video, not which one",
+   "Clear history also takes off the watched marks you put on videos from a card's menu",
+   "A kids profile has no Mark as watched in a video's menu",
+   "A YouTube channel's page has Shuffle, like a playlist's",
+   "Up next's Hide watched is kept for your profile, the same on every device",
+   "With Text only on, YouTube's Auto quality stays at 480p or less, as on today's page",
+   "Settings → Account → Signed-in devices has Sign out everywhere else: every other device at once, this one stays signed in",
+   "When a kid's screen time for the day is used up, their grown-up gets an alert, once that day",
+   "A video tapped on a channel's page, in search results or in a row plays on through that list, and Up next now names it (\"Search: cats\", the channel's name, the row's title) instead of just \"List\"",
+   "Close \"Watch this on the TV?\" twice in a row and it asks whether to stop offering on this device",
+   "After CH+ or CH−, the remote's Up and Down move along the strip of nearby channels and OK plays the one picked",
+   "A channel's Shuffle leaves out a live stream or one yet to start (a shuffle would stop there for good)"
+  ]
+ },
+ {
   "version": "0.2.446",
   "date": "2026-12-18",
   "title": "In the new look, one Up next list for YouTube that shows exactly what will play, and \"Watch this on the TV?\" when a TV is idle",
@@ -467,15 +492,6 @@
   "title": "The new look shows a movie's collection under its page, as today's",
   "notes": [
    "The new look: a movie's collection under its page, in release or story order"
-  ]
- },
- {
-  "version": "0.2.342",
-  "date": "2026-12-15",
-  "title": "The new look has AIOStreams' newest web app fixes, and Server stats knows your AIOStreams is on v2.39.2",
-  "notes": [
-   "The new look: AIOStreams' web app v2.39.2 (search, TV, gamepad and subtitle fixes)",
-   "Server stats → AIOStreams: your AIOStreams and the new look both on v2.39.2"
   ]
  }
 ]

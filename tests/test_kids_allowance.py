@@ -157,3 +157,41 @@ def test_the_setting_is_minutes_or_nothing():
 
 def test_plain_words():
     assert [kids.hm(m) for m in (1, 45, 60, 90, 120)] == ["1 min", "45 min", "1 h", "1 h 30 min", "2 h"]
+
+
+def test_only_the_playing_episode_finishes(store):
+    """The owner's k2 (2026-12-18): a series' next episode doesn't start at bedtime or with the time used up; the
+    episode playing does go on, and asking for the next one's versions ahead of time doesn't make it the one playing."""
+    store.kid_row["settings"]["allowance"] = 1
+    today = day(time.time())
+    start("/api/tv/addon/streams/series/tt0000002:1:1")
+    start("/api/tv/addon/play/series/tt0000002:1:1")
+    start("/api/tv/addon/streams/series/tt0000002:1:2")   # (the player's look-ahead, before the time is up)
+    assert kids._PLAYING[7][0] == "tt0000002:1:1"
+    store.kids_time_add(7, today, 61)
+    start("/api/tv/addon/play/series/tt0000002:1:1")   # (the one playing: another version, a reload)
+    start("/api/tv/addon/streams/series/tt0000002:1:1")
+    for path in ("/api/tv/addon/play/series/tt0000002:1:2", "/api/tv/addon/streams/series/tt0000002:1:2",
+                 "/api/tv/addon/play/series/kitsu:12:2"):
+        with pytest.raises(HTTPError) as e:
+            start(path)
+        assert e.value.status == 403, path
+
+
+def test_its_adult_is_told_once_a_day_when_it_is_used_up(store, monkeypatch):
+    """The owner's i1 (2026-12-18): a kid's screen time used up is an alert for its adult (their phone tells them, as any
+    alert), keyed by the day, so once; none while it isn't, nor for more time given."""
+    store.kids_of = lambda uid: [store.kid_row] if uid == 1 else []
+    store.kids_asks = lambda *a, **kw: []
+    store.title_watches = lambda *a: []
+    store.kid_row["settings"]["allowance"] = 60
+    today = day(time.time())
+    kinds = lambda: [a for a in kids.alerts_for({"id": 1}) if a["kind"] == "kidtime"]  # noqa: E731
+    store.kids_time_add(7, today, 30 * 60)
+    assert kinds() == []
+    store.kids_time_add(7, today, 31 * 60)
+    got = kinds()
+    assert [(a["key"], a["title"], a["sub"]) for a in got] == [(f"kidtime:7:{today}", "Kiddo", "Kiddo's screen time is used up for today (1 h)")]
+    store.kid_row["settings"]["extra_until"] = time.time() + 900
+    assert kinds() == [], "more time given: not used up"
+    assert kids.alerts_for({"id": 2}) == []
