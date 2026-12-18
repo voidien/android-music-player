@@ -1039,10 +1039,10 @@ class Stats:
                 p["video_at"] = time.time()
                 self.totals["stream_requests"] += 1
 
-    def started(self, vid, title, lookup, manifest, codec, height):
+    def started(self, vid, title, lookup, manifest, codec, height, uid=None):
         with self.lock:
             self.starts.appendleft({"at": time.time(), "video": vid, "title": _s(title, 200), "lookup": lookup,
-                                    "manifest": manifest, "codec": codec, "height": height})
+                                    "manifest": manifest, "codec": codec, "height": height, "user": uid})
 
     def problem(self, kind, uid, vid, title, message, **extra):
         with self.lock:
@@ -1054,6 +1054,7 @@ class Stats:
 
     def snapshot(self, names):
         now = time.time()
+        hidden = _history_hidden(set(self.people) | {k[0] for k in self.players} | {x["user"] for x in self.health.values()})
         with self.lock:
             # watching = a device whose player said "playing" in the last 75 s (it says so every 30 s);
             # paused ones are listed apart. Older pages that don't say: their stream requests count.
@@ -1072,11 +1073,14 @@ class Stats:
                 paused += sum(not x["playing"] for x in players)
                 online.append({"user": names.get(uid, f"#{uid}"), "seen": max([p["seen"]] + [x["at"] for x in players]),
                                "devices": sorted((d for d, t in p["devices"].items() if now - t < 300), key=lambda d: -p["devices"][d]),
-                               "players": [{"device": x["device"], "video": x["video"], "pos": x["pos"], "playing": x["playing"]} for x in players],
-                               "watching": p["video"] if old else None, "pos": p["pos"] if old else None,
+                               # (Pause watch history: an admin sees that a profile plays something on YouTube, not what)
+                               "players": [{"device": x["device"], "video": _veiled(x["video"]) if uid in hidden else x["video"], "pos": x["pos"],
+                                            "playing": x["playing"]} for x in players],
+                               "watching": (_veiled(p["video"]) if uid in hidden else p["video"]) if old else None, "pos": p["pos"] if old else None,
                                "quality": p.get("quality") if (old or players) else None, "streams": p["streams"]})
-            starts = list(self.starts)
-            health = [{**x, "user": names.get(x["user"], f"#{x['user']}")} for x in reversed(self.health.values())]
+            starts = [{k: v for k, v in x.items() if k != "user"} for x in self.starts if x.get("user") not in hidden]
+            health = [{**x, "user": names.get(x["user"], f"#{x['user']}"), **({"video": _veiled(x["video"])} if x["user"] in hidden else {})}
+                      for x in reversed(self.health.values())]
             problems = [{**x, "user": names.get(x["user"], f"#{x['user']}")} for x in list(self.problems)[:60]]
             totals = dict(self.totals)
             t0, c0 = self.cpu_mark
@@ -1521,7 +1525,8 @@ class Screens:
         """The profile's open screens of one app (Encore TV's, or the music app's), and its kids profiles' TVs."""
         kids_here = {k["id"]: k["name"] for k in app.store.kids_of(uid)} if which == "tv" else {}
         with self.lock:
-            got = [(v["uid"], {"id": k, "name": v["name"], "since": v["since"], "state": v["state"], "now": v.get("now"), "text": v.get("text")})
+            got = [(v["uid"], {"id": k, "name": v["name"], "since": v["since"], "state": v["state"], "now": v.get("now"), "text": v.get("text"),
+                            "tv": bool(v.get("tv"))})
                    for k, v in self.screens.items() if _alive(v) and v.get("app", "tv") == which
                    and (v["uid"] == uid or v["uid"] in kids_here or self.paired_with(uid, k, v))]
         for owner, sc in got:
@@ -1739,6 +1744,26 @@ def seen_ids(uid):
     deep = {vid for vid, p in stopped.items() if p["dur"] > 0 and p["pos"] >= WATCHED_AT * p["dur"]}
     marked = app.store.marks(uid)   # (marked watched, or not: the new look's tick)
     return (deep | {vid for vid in started if vid not in stopped} | {i for i, on in marked.items() if on}) - {i for i, on in marked.items() if not on}
+
+
+def _history_hidden(uids):
+    """The profiles among these with Pause watch history on (the owner's p2, 2026-12-18: what they play on YouTube is
+    hidden from an admin's Server stats too)."""
+    out = set()
+    for uid in uids:
+        try:
+            if history_paused(app.store.get_user(uid)):
+                out.add(uid)
+        except Exception:
+            pass
+    return out
+
+
+def _veiled(v):
+    """A YouTube video as Server stats show it while its profile's watch history is paused: that it's YouTube, not what."""
+    if not v or v.get("type") in ("addon", "livetv") or str(v.get("id", "")).startswith(("a:", "lt:", "rec:")):
+        return v
+    return {"id": "", "title": "A YouTube video (watch history paused)", "channel": "", "thumb": ""}
 
 
 def history_paused(user):
@@ -4124,7 +4149,7 @@ class TVRoutes(anime.AnimeRoutes, alerts.AlertsRoutes, introdb.IntroRoutes, Addo
         if fresh_plan:   # how long a video takes to start, on this server (the log, and the admin's Server stats)
             took = round(time.time() - t0, 2)
             app.log(f"tv start {vid}: YouTube lookup {s.get('lookup_s', 0)}s, manifest {took}s")
-            STATS.started(vid, s["details"].get("title"), s.get("lookup_s", 0), took, plan.get("codec"), max(plan.get("heights") or [0]))
+            STATS.started(vid, s["details"].get("title"), s.get("lookup_s", 0), took, plan.get("codec"), max(plan.get("heights") or [0]), self.uid)
         return plan, s
 
     def api_tv_playing(self, qs):
@@ -4419,6 +4444,7 @@ class TVRoutes(anime.AnimeRoutes, alerts.AlertsRoutes, introdb.IntroRoutes, Addo
     def api_tv_history_clear(self, qs):
         app.store.clear_history(self.uid, app="tv")
         app.store.clear_positions(self.uid)   # and where you stopped (Continue watching)
+        app.store.clear_video_marks(self.uid)   # and a video's own watched marks (the owner's p2)
         self.send_json({"ok": True})
 
     def api_tv_likes(self, qs):
@@ -4827,7 +4853,8 @@ class TVRoutes(anime.AnimeRoutes, alerts.AlertsRoutes, introdb.IntroRoutes, Addo
             if prev:
                 prev["conn"] = 0   # its old connection (and any remote watching it) end and reconnect
             SCREENS.screens[sid] = sc = {"uid": uid, "name": name, "since": time.time(), "seen": time.time(), "commands": [],
-                                         "state": (prev or {}).get("state", {}), "gen": 0, "conn": 1, "app": self.screens_app(), "device": dev}
+                                         "state": (prev or {}).get("state", {}), "gen": 0, "conn": 1, "app": self.screens_app(), "device": dev,
+                                         "tv": self.q1(qs, "tv") == "1"}   # (a TV says so: the owner's w2, 2026-12-18)
             SCREENS.lock.notify_all()   # an older connection for this screen ends itself
         try:
             self.sse()
@@ -4880,7 +4907,7 @@ class TVRoutes(anime.AnimeRoutes, alerts.AlertsRoutes, introdb.IntroRoutes, Addo
                 if len(mine) >= MAX_SCREENS:
                     raise ValueError(f"up to {MAX_SCREENS} screens per profile")
                 SCREENS.screens[sid] = sc = {"uid": uid, "name": name, "since": now, "seen": now, "commands": [], "state": (sc or {}).get("state", {}),
-                                             "gen": (sc or {}).get("gen", 0) + 1, "conn": 1, "app": "tv", "device": None, "poll": True}
+                                             "gen": (sc or {}).get("gen", 0) + 1, "conn": 1, "app": "tv", "device": None, "poll": True, "tv": True}
                 SCREENS.lock.notify_all()
             sc["seen"], sc["name"] = now, name
             SCREENS.lock.wait_for(lambda: sc["commands"] or SCREENS.screens.get(sid) is not sc, timeout=POLL_WAIT)

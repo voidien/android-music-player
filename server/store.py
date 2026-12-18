@@ -1529,6 +1529,12 @@ def drop_mark(uid, item, watched):
     _tx("DELETE FROM tv_marks WHERE user_id=? AND item=? AND watched=?", (uid, item, int(bool(watched))))
 
 
+def clear_video_marks(uid):
+    """Every YouTube video's mark (a card's Mark as watched or not; movies' and episodes' ticks, "a:…", stay): Clear
+    history takes them too (the owner's p2, 2026-12-18)."""
+    _tx("DELETE FROM tv_marks WHERE user_id=? AND item NOT LIKE 'a:%' AND item NOT LIKE '%:%'", (uid,))
+
+
 def marks(uid):
     """{item: True (marked watched) or False (marked not)}."""
     return {r["item"]: bool(r["watched"]) for r in conn().execute("SELECT item, watched FROM tv_marks WHERE user_id=?", (uid,))}

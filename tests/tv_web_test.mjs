@@ -3222,6 +3222,8 @@ try {
           await b.click({ timeout: 10000 }).catch(() => {});
           const went = await page.waitForFunction((id) => location.hash.startsWith("#/play/video:" + id), first, { timeout: 15000 }).then(() => true, () => false);
           const q = await i1Queue();
+          // (Shuffle and its list stay on in this tab: put away, or a video played later goes on through this list)
+          await page.evaluate(() => Object.keys(sessionStorage).filter((k) => k.startsWith("encore.yt")).forEach((k) => sessionStorage.removeItem(k)));
           await page.goto("about:blank");
           return { went, ...q };
         };
@@ -3269,6 +3271,27 @@ try {
         await page.goto(BASE + "/next/#/item/ytlist:PLfakeplaylist01");
         const i1Yt = await i1Shuffle("[data-ui=youtube-playlist-actions] [data-name=play-all] + [data-name=shuffle]:not([disabled])", "vvvvvvvvvv2");
         ok(i1Yt.went && i1Yt.ids === "vvvvvvvvvv2,vvvvvvvvvv1", `(0.2.437) the new look: a YouTube playlist's page has Shuffle beside Play all (${i1Yt.went}, ${i1Yt.ids})`);
+        // (0.2.447, the owner's p2) a channel's page has Shuffle too: its videos, mixed
+        await page.goto(BASE + "/next/#/item/ytchannel:UCfakechannel00000000001");
+        const i1Ch = await i1Shuffle("[data-name=channel-shuffle]:not([disabled])", "");
+        ok(i1Ch.went && i1Ch.ids.split(",").length >= 3, `(0.2.447) the new look: a YouTube channel's page has Shuffle, its videos in a mixed order (the owner's p2) (${i1Ch.went}, ${i1Ch.ids})`);
+        {   // (0.2.448, the owner's i1) a video tapped in a list: Up next calls the list by its name (the channel's, the search), not "List"
+          const listNamed = async (url, grid) => {
+            await page.goto(BASE + url);
+            const card = page.locator(`${grid} a[href*="video%3A"], ${grid} a[href*="video:"]`).first();
+            await card.waitFor({ timeout: 20000 });
+            await page.evaluate(() => sessionStorage.removeItem("encore.ytQueueName"));
+            await card.click();
+            await page.waitForFunction(() => /^#\/play\//.test(location.hash), null, { timeout: 15000 }).catch(() => {});
+            return page.evaluate(() => sessionStorage.getItem("encore.ytQueueName"));
+          };
+          await page.goto(BASE + "/next/#/item/ytchannel:UCfakechannel00000000001");
+          const chName = (await page.locator("h1").first().innerText({ timeout: 20000 }).catch(() => "")).trim();
+          const fromCh = await listNamed("/next/#/item/ytchannel:UCfakechannel00000000001", "[data-name=collection] [data-ui=card-grid]");
+          const fromSearch = await listNamed("/next/#/search?q=cats&in=youtube", "[data-ui=youtube-results] [data-ui=card-grid]");
+          ok(!!chName && fromCh === chName && fromSearch === "Search: cats",
+            `(0.2.448) the new look: a video tapped on a channel's page or in search results: Up next names that list ("${chName}", "Search: cats"), not just "List" (the owner's i1) (${fromCh}, ${fromSearch})`);
+        }
         // Watch later (the newest saved is first: Second, First) and Liked; History and the feed have no Shuffle
         await page.goto(BASE + "/next/#/");
         await page.waitForFunction(() => !!document.querySelector("[data-ui]"), null, { timeout: 20000 }).catch(() => {});
@@ -3447,6 +3470,9 @@ try {
         await openMenu("speed");
         await page.locator("[role=menu][data-state=open] [data-ui=player-menu-item]", { hasText: /^1[.,]5×$/ }).click();
         const p1Kept = await waitFor(page, () => Object.keys(localStorage).filter((k) => /^tv\.u\d+:speed$/.test(k)).map((k) => localStorage.getItem(k))[0] || false, null, { timeout: 5000 }).catch(() => "");
+        // (no list or Shuffle left over from the checks before: vvvvvvvvvv2 alone; on 18 Dec, after 0.2.447's channel
+        // Shuffle, it went on through the channel's videos to its live stream, at 1×)
+        await page.evaluate(() => Object.keys(sessionStorage).filter((k) => k.startsWith("encore.yt")).forEach((k) => sessionStorage.removeItem(k)));
         await page.goto("about:blank");
         await page.goto(BASE + "/next/#/play/video:vvvvvvvvvv2?source=");
         // (paused the moment it's seen: at 1.5× the six-second clip ends in four, and the player would move on to the next)
@@ -4555,7 +4581,8 @@ try {
       await lp.goto(BASE + "/next/#/settings?tab=account");
       const card = lp.locator('[data-ui=settings-card][data-name="encore-devices"]');
       await card.locator('[data-name="sign-out-device"]').first().waitFor({ timeout: 20000 });
-      const items = card.locator("[data-ui=settings-card-item]:not(:empty)");
+      // (0.2.448: the card's Sign out everywhere else is a part of its own, not a device)
+      const items = card.locator("[data-ui=settings-card-item]:not(:empty):not(:has([data-name=sign-out-others]))");
       const first = (await items.nth(0).innerText()).replace(/\s+/g, " "), second = (await items.nth(1).innerText()).replace(/\s+/g, " ");
       const raw = await lp.evaluate(() => fetch("/api/me/sessions").then((r) => r.text()));
       const tokens = [...await lctx.cookies(), ...await pctx.cookies()].filter((c) => !/device/.test(c.name) && c.value.length > 30).map((c) => c.value);
@@ -4610,6 +4637,28 @@ try {
       const after = [await me(lp), await signIn(pp, "first pw 442"), await signIn(pp, "second pw 442")];
       ok(back === 200 && before[0] === 200 && before[1] === 401 && after[0] === 200 && after[1] === 401 && after[2] === 200,
         `(0.2.442) Change password in the new look's Account: the two new ones must match, the server's own rules and words, then the other devices are signed out, this one stays, and only the new password signs in (${before}; ${after})`);
+      {   // (0.2.448, the owner's i1) Sign out everywhere else: asks first, then every other device at once, this one kept
+        const tctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+        const tp = await tctx.newPage();
+        await tp.goto(BASE + "/");
+        const in3 = await signIn(tp, "second pw 442");
+        await lp.reload();
+        const everyBtn = card.locator('[data-name="sign-out-others"]');
+        await everyBtn.waitFor({ timeout: 20000 });
+        await lp.waitForFunction(() => document.querySelectorAll('[data-name="encore-devices"] [data-name="sign-out-device"]').length === 2, null, { timeout: 15000 });
+        await everyBtn.click();
+        const askAll = lp.locator('[data-ui=dialog][data-name="sign-out-others"]');
+        await askAll.waitFor({ timeout: 10000 });
+        const askedAll = (await askAll.innerText()).replace(/\s+/g, " ");
+        await askAll.getByRole("button", { name: "Sign out everywhere else" }).click();
+        const said = await lp.getByText("2 other devices are signed out").first().waitFor({ timeout: 10000 }).then(() => true, () => false);
+        const gone = [await me(pp), await me(tp), await me(lp)];
+        await lp.waitForFunction(() => !document.querySelector('[data-name="encore-devices"] [data-name="sign-out-others"]'), null, { timeout: 15000 });
+        ok(in3 === 200 && /This one stays signed in/.test(askedAll) && said && gone[0] === 401 && gone[1] === 401 && gone[2] === 200,
+          `(0.2.448) the new look's Signed-in devices: Sign out everywhere else asks first, then signs out both other devices and keeps this one, and goes away with none left (the owner's i1) (${in3}, ${said}, ${gone})`);
+        await tctx.close();
+        await signIn(pp, "second pw 442");
+      }
       // a kids profile gets neither card, and the server refuses it both
       await lp.evaluate((h) => fetch("/api/lock/pin", { method: "POST", headers: h, body: JSON.stringify({ pin: "2468" }) }), J);
       const kid = await lp.evaluate((h) => fetch("/api/kids", { method: "POST", headers: h, body: JSON.stringify({ name: "Kid442", level: "kids" }) }).then((r) => r.json()).then((d) => d.kid), J);
@@ -7464,6 +7513,25 @@ try {
       const again = await page.waitForSelector("[data-ui=live-nearby]", { state: "attached", timeout: 15000 }).then(() => true, () => false);
       const leaves = again && await page.waitForFunction(() => !document.querySelector("[data-ui=live-nearby]"), null, { timeout: 14000 }).then(() => true, () => false);
       ok(!!otherId && went && gone && again && leaves, `(0.2.443) the new look: a tap on a channel in the strip plays it, and the strip goes away by itself after a few seconds ("${other?.name}", ${went}, ${gone}, ${again}, ${leaves})`);
+      {   // (0.2.448, the owner's i1) while the strip shows, the remote's Up and Down move along it and OK plays the one picked
+        await playing();
+        const left = await at();
+        const leftName = d.channels.find((c) => c.id === left)?.name || "";
+        // (back the way it came: to the tapped channel, which plays; the one just left is beside it in the strip)
+        await page.keyboard.press(other?.name === "Test News" ? "PageDown" : "PageUp");
+        await page.waitForFunction((was) => !decodeURIComponent(location.hash).includes("channel:" + was), left, { timeout: 15000 }).catch(() => {});
+        await page.waitForSelector("[data-ui=live-nearby]", { state: "attached", timeout: 15000 }).catch(() => {});
+        const kRows = await strip();
+        const kHere = kRows.findIndex((r) => r.here), kWant = kRows.findIndex((r) => r.name === leftName);
+        const key = kWant < kHere ? "ArrowUp" : "ArrowDown";
+        for (let i = 0; i < Math.abs(kWant - kHere); i++) await page.keyboard.press(key);
+        const picked = await page.evaluate(() => document.querySelector("[data-ui=live-nearby-row][data-picked] [data-name=channel]")?.innerText.trim() || "");
+        await page.keyboard.press("Enter");
+        const kWent = await page.waitForFunction((want) => decodeURIComponent(location.hash).includes("channel:" + want), left, { timeout: 15000 }).then(() => true, () => false);
+        ok(kHere >= 0 && kWant >= 0 && kWant !== kHere && picked === leftName && kWent,
+          `(0.2.448) the new look: the remote's Up and Down move along the now and next strip and OK plays the one picked (the owner's i1) (${kHere}→${kWant}, "${picked}", ${kWent})`);
+        await playing();
+      }
       await page.evaluate(() => { for (const v of document.querySelectorAll("video")) v.pause(); });
       await page.goto("about:blank");
     }
@@ -9795,6 +9863,17 @@ try {
     ok(await ap.evaluate(() => fetch("/api/kids/status").then((r) => r.json()).then((d) => d.allowance.now === false && d.allowance.until > Date.now() / 1000 + 1500))
       && await ap.evaluate(() => fetch("/api/tv/play/vvvvvvvvvv1").then((r) => r.status)) === 200,
       "(0.2.444) its grown-up's PIN on the cover: 30 more minutes, and the video starts");
+    {   // (0.2.447, the owner's p2) a video card's menu on a kids profile has no Mark as watched (its grown-up sees what it watched)
+      await ap.goto("about:blank");
+      await ap.goto(BASE + "/next/#/item/video:vvvvvvvvvv1");
+      const card = ap.locator("[data-ui=youtube-related] [data-card-of^='video:'] a").first();
+      await card.waitFor({ timeout: 20000 }).catch(() => {});
+      await card.click({ button: "right", timeout: 10000 }).catch(() => {});
+      const menu = await ap.locator("[data-ui=item-menu]").waitFor({ timeout: 10000 }).then(() => true, () => false);
+      const marks = await ap.locator("[data-ui=item-menu] [data-name=mark-watched], [data-ui=item-menu] [data-name=mark-unwatched]").count();
+      ok(menu && marks === 0, `(0.2.447) the new look on a kids profile: a video card's menu has no Mark as watched (the owner's p2) (${menu}, ${marks})`);
+      await ap.keyboard.press("Escape").catch(() => {});
+    }
     // as found: back to the grown-up, the kids profile and the PIN gone
     ok(await post("/api/kids/leave", { pin: "2468" }) === 200, "(0.2.444) and back to the grown-up with their PIN");
     await ap.evaluate(async (id) => {
@@ -10402,7 +10481,10 @@ try {
       try { localStorage.setItem("encore.newLook", "1"); localStorage.setItem("encore.next.appPlayer", "1"); } catch { /* none */ }
     });
     // (0.2.416: the panel's Up next leaves watched videos out, as today's; these checks look at all of them)
-    await yc.addInitScript(() => { try { if (!sessionStorage.getItem("y3")) { sessionStorage.setItem("y3", "1"); localStorage.setItem("encore.ytShowWatched", "1"); } } catch { /* none */ } });
+    // (0.2.448: since 0.2.447 Hide watched is the profile's, and a device's old setting is brought along only once per
+    // device; this context's storage is the shared one's, where an earlier check of the new look had already done that
+    // (`aiostreams-web-prefs-moved:<user>`), so it never came and Up next stayed hiding them: GitHub's Checks timed out here)
+    await yc.addInitScript(() => { try { if (!sessionStorage.getItem("y3")) { sessionStorage.setItem("y3", "1"); localStorage.setItem("encore.ytShowWatched", "1"); for (const k of Object.keys(localStorage)) if (k.startsWith("aiostreams-web-prefs-moved:")) localStorage.removeItem(k); } } catch { /* none */ } });
     const yp = await yc.newPage();
     const errs = []; yp.on("pageerror", (e) => errs.push(String(e)));
     const send = (m) => yp.evaluate((m) => window.__encoreTVNative(JSON.stringify(m)), m);
@@ -10435,6 +10517,21 @@ try {
         `(0.2.416) the new look's panel: Up next has Shuffle and Hide watched; Hide watched leaves the watched ones out and says how many (${chips}; ${shown}/${all}, ${hid}/${unwatched}, "${note}")`);
       await yp.locator("[data-ui=tv-panel-chips] [data-name=upnext-hide-watched]").click();
       await waitFor(yp, () => document.querySelector("[data-name=upnext-hide-watched]")?.getAttribute("aria-pressed") === "false", null, { timeout: 10000 }).catch(() => {});
+      // (0.2.447, the owner's p2: Hide watched is the profile's now, not this device's: back on, its default, for what comes after)
+      // (a setting is sent to the server half a second after it changes: asked again for up to 5 s)
+      const profNow = () => yp.evaluate(() => fetch("/api/me").then((r) => r.json()).then((d) => JSON.stringify(d.settings || {})));
+      let prof = await profNow();
+      for (let i = 0; i < 20 && !/ytUpNextHideWatched/.test(prof); i++) { await yp.waitForTimeout(250); prof = await profNow(); }
+      await yp.locator("[data-ui=tv-panel-chips] [data-name=upnext-hide-watched]").click();
+      await waitFor(yp, () => document.querySelector("[data-name=upnext-hide-watched]")?.getAttribute("aria-pressed") === "true", null, { timeout: 10000 }).catch(() => {});
+      let profAfter = await profNow();
+      for (let i = 0; i < 20 && /ytUpNextHideWatched/.test(profAfter); i++) { await yp.waitForTimeout(250); profAfter = await profNow(); }
+      ok(/ytUpNextHideWatched/.test(prof) && !/ytUpNextHideWatched/.test(profAfter),
+        `(0.2.447) the new look: Up next's Hide watched is kept on the profile (off: kept; on again: its default) (the owner's p2) (${prof.length}, ${profAfter.length})`);
+      // (off again, as it started: on, every related video here is watched and Up next is empty for the checks after)
+      await yp.locator("[data-ui=tv-panel-chips] [data-name=upnext-hide-watched]").click();
+      await waitFor(yp, () => document.querySelector("[data-name=upnext-hide-watched]")?.getAttribute("aria-pressed") === "false"
+        && document.querySelectorAll("[data-ui=tv-panel-video]").length > 0, null, { timeout: 10000 }).catch(() => {});
     }
     ok(await yp.evaluate(() => getComputedStyle(document.body).backgroundColor === "rgba(0, 0, 0, 0)" && document.documentElement.hasAttribute("data-tv-panel")),
       "the new look's panel over the TV app's video: the page see-through around it (the video shows)");
@@ -10781,11 +10878,23 @@ try {
     await tc.addInitScript(FAKE);
     await tc.addInitScript(() => { try { localStorage.setItem("tv.screenId", JSON.stringify("idletesttv000001")); } catch { /* fine */ }
       window.__isTV = true; const b = window.EncoreTVAndroid; b.isTV = () => true; b.deviceName = () => "Idle test TV"; });
-    const tv = await tc.newPage();
-    await tv.goto(BASE + "/#/");
     const rc = await browser.newContext({ viewport: { width: 1280, height: 800 }, storageState: await ctx.storageState() });
     const rp = await rc.newPage();
     const errs = []; rp.on("pageerror", (e) => errs.push(String(e)));
+    {   // (the owner's w2, 2026-12-18) only a TV is offered: a computer used as a screen, idle, isn't (no &tv=1)
+      const desk = await rc.newPage();
+      await desk.goto(BASE + "/api/tv/screens");
+      await desk.evaluate(() => { window.__es = new EventSource("/api/tv/screens/events?id=idledeskscr0001&name=Desk%20screen"); });
+      const listed = await waitFor(rp, () => fetch("/api/tv/screens").then((r) => r.json()).then((d) => d.screens.some((x) => x.id === "idledeskscr0001" && !x.tv)),
+        undefined, { timeout: 15000 }).then(() => true, () => false);
+      await rp.goto(BASE + "/next/#/"); await rp.locator("[data-name=screens]:not([data-ui=dialog]):visible").first().waitFor({ timeout: 20000 });
+      await rp.goto(BASE + "/next/#/play/video:vvvvvvvvvv1?source="); await rp.locator("[data-page=player]").waitFor({ timeout: 20000 });
+      const offeredDesk = await rp.locator("[data-ui=idle-tv-offer]").waitFor({ timeout: 6000 }).then(() => true, () => false);
+      ok(listed && !offeredDesk, `(0.2.447) the new look: a computer used as a screen, idle, isn't offered: only a TV is (the owner's w2) (${listed}, ${offeredDesk})`);
+      await desk.evaluate(() => window.__es.close()); await desk.close();
+    }
+    const tv = await tc.newPage();
+    await tv.goto(BASE + "/#/");
     await rp.goto(BASE + "/next/#/");
     const tvIs = (idle) => waitFor(rp, (idle) => fetch("/api/tv/screens").then((r) => r.json()).then((d) => { const s = d.screens.find((x) => x.id === "idletesttv000001");
       return !!s && (!(s.now?.video || s.state?.video)) === idle; }), idle, { timeout: 20000 }).then(() => true, () => false);
@@ -10847,6 +10956,20 @@ try {
     const askedAgain = await offered(6000);
     ok(keptOn && again && closed && playsOn && !askedAgain && !sentPlays.some((b) => b.video?.id === "vvvvvvvvvv2"),
       `(0.2.445) the new look: on again it's offered; its ✕ closes it, the video plays on here, and that title isn't asked again (${keptOn}, ${again}, ${closed}, ${playsOn}, ${askedAgain})`);
+    {   // (0.2.448, the owner's i1) the second ✕ in a row asks whether to stop offering; Stop offering turns the switch off
+      const nos = await rp.evaluate(() => localStorage.getItem("encore.offerIdleTv.nos"));
+      await rp.evaluate(() => localStorage.removeItem("encore.offerIdleTv.no"));   // (that title may be asked again: this check's own)
+      await open("vvvvvvvvvv2");
+      const third = await offered(15000);
+      await offer.locator("[data-name=idle-tv-close]").click({ timeout: 5000 }).catch(() => {});
+      const stopAsk = rp.locator("[data-sonner-toast]", { hasText: "Stop offering to watch on your TV?" });
+      const askedStop = await stopAsk.waitFor({ timeout: 8000 }).then(() => true, () => false);
+      await stopAsk.getByRole("button", { name: "Stop offering" }).click({ timeout: 5000 }).catch(() => {});
+      const offNow = await waitFor(rp, () => localStorage.getItem("encore.offerIdleTv") === "false", null, { timeout: 8000 }).then(() => true, () => false);
+      ok(nos === "1" && third && askedStop && offNow,
+        `(0.2.448) the new look: a second ✕ in a row on "Watch this on the TV?" asks whether to stop offering, and Stop offering turns it off on this device (the owner's i1) (${nos}, ${third}, ${askedStop}, ${offNow})`);
+      await rp.evaluate(() => { localStorage.removeItem("encore.offerIdleTv"); localStorage.removeItem("encore.offerIdleTv.nos"); });
+    }
     ok(!errs.length, "(0.2.445) the new look's offer of an idle TV: no page errors (" + errs.slice(0, 3).join(" | ") + ")");
     await rc.close(); await tc.close();
   }
@@ -11152,6 +11275,9 @@ try {
     await np.locator('[data-ui=episode-block][data-block="51"][aria-expanded=true]').waitFor({ timeout: 30000 });
     hs = await heads();
     ok(hs[0].endsWith("|false|✓ All watched") && hs[1].endsWith("|true|10 of 50 watched"), "(0.2.433) the new look's long list: the block with your next episode open, how far you are on each " + JSON.stringify(hs));
+    await np.waitForFunction(() => /E61$/.test((document.querySelector("[data-ui=item-action][data-name=play]")?.textContent || "").trim()), null, { timeout: 15000 }).catch(() => {});
+    const playSays = (await np.locator("[data-ui=item-action][data-name=play]").innerText({ timeout: 5000 }).catch(() => "")).trim();
+    ok(/E61$/.test(playSays), "(0.2.447) the new look: Play on an anime's page follows your AniList list's progress, its 61st episode after 60 (the owner's t3) (" + playSays + ")");
     await np.click('[data-ui=episode-block][data-block="101"]');
     await np.locator('[data-ui=episode-block][data-block="101"][aria-expanded=true]').waitFor({ timeout: 10000 });
     ok(await np.locator("[data-ui=episode-block][aria-expanded=true]").count() === 1 && await drawn() === 20, "(0.2.433) the new look's long list: a heading opens its block, the open one folds (" + await drawn() + ")");
@@ -11235,23 +11361,23 @@ try {
     ok(unreminded && !!listed && !(await un5.locator("[data-name=anime-remind]").count()),
       "(0.2.433) the new look's anime page: the reminder comes off; kept on your list from its page (" + listed + "), and no Remind me once you're Watching it");
     await api("/api/tv/anime/list", { id: 1005, remove: true });
+    // (the owner's t3, 2026-12-18: no "Can't play here yet" row: an anime the addons can't play isn't listed in Seasons,
+    // Search's Anime or your anime list; its own page is still there, as above)
     await open("/anime/seasons?genre=Mystery");
-    const other = np.locator('[data-ui=anime-seasons] [data-ui=anime-others] [data-anime="1005"] a');
-    await other.waitFor({ timeout: 30000 });
-    const leftSays = (await np.locator("[data-ui=anime-seasons] [data-ui=anime-others-note]").innerText()).trim();
-    await other.click();
-    await un5.waitFor({ timeout: 20000 });
-    ok(/doesn't know a Kitsu id for these \(1\)/.test(leftSays), "(0.2.433) the new look's Seasons: an anime that can't play yet is listed and opens its page (" + leftSays + ")");
-    // …and the lists that left such anime out without saying: Search's Anime, and Discover's Anime (your list)
+    await np.locator("[data-ui=anime-seasons]").waitFor({ timeout: 30000 });
+    await np.waitForTimeout(1500);
+    const seasonsOther = await np.locator("[data-ui=anime-others]").count();
     await open("/search?in=anime&q=Unmapped");
-    const foundOther = await np.locator('[data-ui=search-results] [data-ui=anime-others] [data-anime="1005"] a').getAttribute("href", { timeout: 30000 }).catch(() => "");
+    await np.locator("[data-ui=search-results]").waitFor({ timeout: 30000 }).catch(() => {});
+    await np.waitForTimeout(1500);
+    const foundOther = await np.locator("[data-ui=anime-others]").count();
     await api("/api/tv/anime/list", { id: 1005, status: "PLANNING" });
     await open("/discover/view:anime:all?genre=" + encodeURIComponent("Plan to watch"));
-    const listedOther = await np.locator('[data-ui=anime-others] [data-anime="1005"] a').getAttribute("href", { timeout: 30000 }).catch(() => "");
-    const listedLine = (await np.locator('[data-ui=anime-others] [data-anime="1005"]').innerText().catch(() => "")).replace(/\s+/g, " ").trim();
+    await np.waitForTimeout(2500);
+    const listedOther = await np.locator("[data-ui=anime-others]").count();
     await api("/api/tv/anime/list", { id: 1005, remove: true });
-    ok(foundOther === "#/anime/1005" && listedOther === "#/anime/1005" && /Plan to watch/.test(listedLine),
-      "(0.2.433) the new look: Search's Anime and your anime list show the ones that can't play yet, each opening its page (" + foundOther + "; " + listedLine + ")");
+    ok(!seasonsOther && !foundOther && !listedOther,
+      `(0.2.447) the new look: no "Can't play here yet" row in Seasons, Search's Anime or your anime list (the owner's t3) (${seasonsOther}, ${foundOther}, ${listedOther})`);
     // an anime whose Kitsu id the server then finds (Kitsu's own mappings: the fake's 1004): its page moves on to its show
     await open("/anime/1004");
     const moved = await np.waitForFunction(() => /series(:|%3A)kitsu(:|%3A)4$/.test(location.hash.split("?")[0]), null, { timeout: 20000 }).then(() => true, () => false);
