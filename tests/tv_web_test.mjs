@@ -2792,6 +2792,15 @@ try {
       await page.waitForFunction((on) => document.querySelector("[data-ui=youtube-channel] [data-name=bell]")?.getAttribute("aria-pressed") === String(on), !bellWas, { timeout: 10000 });
       await bell.click();
       await waitFor(page, ([ch, on]) => fetch("/api/me").then((r) => r.json()).then((d) => (d.settings?.tv_bells || []).includes(ch) === on), [CH, bellWas]);
+      // (0.3.2, the owner from the TV: Popular, Shorts, Live… couldn't be read over a light banner) the row's see-through
+      // buttons have a fill of the page's colour, the picture blurred behind, and a shadow under their words
+      const legible = await page.evaluate(() => [...document.querySelectorAll("[data-ui=youtube-channel] button[data-name^=channel-], [data-ui=youtube-channel] [data-name=bell]")].map((b) => {
+        const cs = getComputedStyle(b), a = /rgba?\(([^)]+)\)/.exec(cs.backgroundColor)?.[1].split(/[ ,/]+/).filter(Boolean);
+        const alpha = a ? (a.length > 3 ? Number(a[3]) : 1) : /color\(srgb [^)]* \/ ([\d.]+)\)/.exec(cs.backgroundColor)?.[1] ?? 0;
+        return { name: b.dataset.name, alpha: Number(alpha), shadow: cs.textShadow !== "none", blur: /blur/.test(cs.backdropFilter || cs.webkitBackdropFilter || "") };
+      }));
+      ok(legible.length >= 3 && legible.every((x) => x.alpha >= 0.5 && x.shadow && x.blur),
+        "(0.3.2) the new look's channel page: its buttons can be read over any banner (a fill of the page's colour, the picture blurred, a shadow under the words) " + JSON.stringify(legible));
       await noError("a YouTube channel's page");
       // (0.2.271) its playlists as a row on its page, and its Shorts as a page of its own
       const plRow = await page.waitForFunction(() => /Fake Playlist/.test(document.querySelector("[data-row='sub-collections']")?.textContent || ""), null, { timeout: 20000 }).then(() => true, () => false);
