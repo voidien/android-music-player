@@ -34244,10 +34244,10 @@ index 000000000..332e9fd23
 +}
 diff --git a/packages/web/src/features/who/who.tsx b/packages/web/src/features/who/who.tsx
 new file mode 100644
-index 000000000..5cc16e46d
+index 000000000..a0c5400f7
 --- /dev/null
 +++ b/packages/web/src/features/who/who.tsx
-@@ -0,0 +1,478 @@
+@@ -0,0 +1,479 @@
 +/*
 + * Encore TV: Who's watching? in the new look (0.2.279, the owner's N46: "I like Encore's, just change the appearance").
 + * Today's page's (web-tv/app.js `Who`, server/devices.py), drawn in the new look's style: the profiles signed in on this
@@ -34324,8 +34324,9 @@ index 000000000..5cc16e46d
 +  }
 +};
 +
-+/** Back to the new look's start, as whoever is in now (a full load: everything the last profile had goes). */
-+const startAgain = () => window.location.replace('/next/');
++/** Back to the new look's start, as whoever is in now (a full load: everything the last profile had goes): at `/`
++ * since the switch, or at `/next/` when that's where it was opened. */
++const startAgain = () => window.location.replace(window.location.pathname.startsWith('/next') ? '/next/' : '/');
 +
 +/** Today's page's mark that this tab has started (web-tv/app.js `Who.boot`'s `tv.run`). */
 +const RUN_KEY = 'tv.run';
