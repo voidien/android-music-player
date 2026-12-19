@@ -410,7 +410,10 @@ Not for playback, casting or the remote (Android leaves media out), nor alerts o
    ntfy"), by UnifiedPush: the app registers with the phone's ntfy app, which gives it an address; the app hands that
    to the Encore server (per phone, per profile); when a job starts, the server POSTs a bare nudge there (no title, no
    Real-Debrid details: only "ask me"), ntfy wakes the app, and the app asks the server what's running and follows it
-   live. Encore never needs the ntfy server's address (the phone's ntfy app has it), only to be able to reach it. A
+   live. Encore never needs the ntfy server's address (the phone's ntfy app has it), only to be able to reach it. The
+   owner's ntfy is public (Funnel) and signed-in only, so anyone may not post to push topics: Encore posts as the
+   `encore-push` account (write-only to `up*`, made 2026-12-19), its token a server-wide setting (`settings.py`,
+   Profiles & server), sent as `Authorization: Bearer`. A
    phone without ntfy notices at its next check, every 15 minutes (Android's shortest repeat, as `KidAsks.kt`); a job
    done before that is told as Ready.
 2. **Maybe, second.** **A recording** (Record in the Guide, or Record what's on now): a chip "● REC, 23 min left" for
