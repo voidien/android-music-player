@@ -401,10 +401,14 @@ so while a job runs the phone asks it every few seconds and stops when it ends (
 slow). Before Android 16 it's an ordinary progress notification. Needs a TV app build, published only with the owner's OK.
 Not for playback, casting or the remote (Android leaves media out), nor alerts or Remind me (they aren't ongoing).
 
-1. **Planned, first.** **Get it ready (Real-Debrid)** as a Live Update on the phone that asked: Asked, then On
-   Real-Debrid with its % and time left (`server/debrid.py` has both, and Waiting for a slot), then Ready with Play (it
-   opens the title's page at that version), or Failed saying why. Titles and progress only: no links or Real-Debrid
-   details reach the notification ("Streams only from the server").
+1. **Planned, first.** **Get it ready (Real-Debrid)** as a Live Update on every phone signed in to the profile that
+   asked, wherever it was asked (the TV, a computer or the phone; the owner, 2026-12-19: "even when asked … from my
+   TV"): Asked, then On Real-Debrid with its % and time left (`server/debrid.py` has both, and Waiting for a slot), then
+   Ready with Play (it opens the title's page at that version), or Failed saying why. Titles and progress only: no
+   links or Real-Debrid details reach the notification ("Streams only from the server"). Asked on the phone, it shows
+   at once; asked elsewhere, the phone notices at its next check, every 15 minutes (Android's shortest repeat, as
+   `KidAsks.kt`), then follows it live; a job done before that is told as Ready. Instant from the TV would need a push
+   service (Firebase, through Google, or a self-hosted one such as ntfy): not planned unless the wait bothers the owner.
 2. **Maybe, second.** **A recording** (Record in the Guide, or Record what's on now): a chip "● REC, 23 min left" for
    its programme's time, a tap opens Library → Recordings. Not for Record a series (many airings, not one job).
 
