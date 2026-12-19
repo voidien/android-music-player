@@ -74,8 +74,8 @@ blocks rewritten, the TV's pairing QR opening the new look at `/`, the app start
 GitHub's Checks green on it (runs so far fixed what they found: today's sign-in, a phone's Play in the app, the remote's
 reach checks); B8 the box pass.
 
-About one stretch. **The switch: at the end of December** (the owner, solo-9 briefing), its own release after
-0.3.0 (w5). A candidate may be prepared before then, but it isn't released until that date.
+About one stretch. **The switch: Wednesday 30 December** (the owner: the end of December in the solo-9 briefing,
+the day on the solo-9 page's s9a, 2026-12-19), its own release after 0.3.0 (w5). A candidate may be prepared before then, but it isn't released until that date.
 
 ## C. Then
 
