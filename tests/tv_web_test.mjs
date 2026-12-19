@@ -6396,6 +6396,7 @@ try {
       };
       // (the row as drawn: in the full run it was read before the page had drawn it)
       await act("your-list").waitFor({ timeout: 20000 }).catch(() => {});
+      await act("follow").waitFor({ timeout: 10000 }).catch(() => {});   // (drawn a moment after Your list: a GitHub run read the row between them)
       const rowNames = await tp.evaluate(() => [...document.querySelectorAll("main [data-ui=item-action]")].map((b) => b.getAttribute("data-name")).join());
       await act("your-list").click({ timeout: 20000 }).catch(() => {});
       const added = await until(() => listed(tp), "want");
