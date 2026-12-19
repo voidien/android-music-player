@@ -10648,6 +10648,11 @@ try {
       await nl.goto(BASE + "/#/title/series/tt0000002");
       const showAt = await nl.waitForURL((u) => u.pathname === "/" && /item(\/|%2F)series(:|%3A)tt0000002/.test(u.hash), { timeout: 15000 }).then(() => true, () => false);
       ok(showAt, "(0.2.413) the new look in the app (a phone): a notification for a show opens its page in the new look (" + nl.url() + ")");
+      // (the switch) an installed page's Library shortcut (web-tv/manifest.webmanifest, `/#/library`): the new look has no
+      // page for it, so today's Library at /classic/
+      await nl.goto(BASE + "/#/library");
+      const libAt = await nl.waitForURL((u) => u.pathname === "/classic/" && u.hash === "#/library", { timeout: 15000 }).then(() => true, () => false);
+      ok(libAt, "(the switch) the installed page's Library shortcut at / opens today's Library at /classic/, not a page the new look doesn't have (" + nl.url() + ")");
       // (what the new look itself sends to today's page, the player among them, stays there)
       await nl.goto(BASE + "/next/#/settings?tab=account");
       await nl.locator("[data-ui=settings-card][data-name=encore-more] button").first().click({ timeout: 15000 });   // (Your other settings: Open)
