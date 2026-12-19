@@ -10281,7 +10281,7 @@ try {
     await wp.waitForFunction(() => /Hi, Kiddo/.test(document.querySelector("#view h1")?.textContent || ""), null, { timeout: 20000 });
     ok(!(await wp.$("#who")), "a locked TV: the app starting again goes back into the kids profile (no Who's watching?)");
     // (a page load, not just its address: a full run's page is often on Account already, drawn before the PIN and the lock)
-    await page.goto(BASE + `/?fresh=${Date.now()}#/account`);
+    await page.goto(BASE + `/classic/?fresh=${Date.now()}#/account`);
     try { await page.waitForSelector('#kids-panel [data-act="unlock"]', { timeout: 15000 }); }
     catch (e) {   // (what the page showed instead: a full run once got here differently from a short one)
       console.log("DIAG unlock", JSON.stringify(await page.evaluate(async () => ({ hash: location.hash, h1: document.querySelector("#view h1")?.textContent,
@@ -10422,7 +10422,7 @@ try {
     f.on("pageerror", (e) => console.log("PAGEERROR (pair phone)", e.message));
     await f.goto(BASE + "/classic/");
     await f.evaluate(() => fetch("/api/auth/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username: "pal", password: "password99" }) }));
-    await f.goto(BASE + "/?fresh=1#/");   // (signed in now: the page as it loads)
+    await f.goto(BASE + "/classic/?fresh=1#/");   // (signed in now: the page as it loads)
     await f.waitForSelector("#topbar:not([hidden])", { timeout: 15000 });
     f.evaluate(() => pickScreen());
     await f.waitForFunction(() => /No screen found/.test(document.querySelector("#menu .menu-title")?.textContent || "") && /Pair with a TV's code/.test(document.querySelector("#menu")?.textContent || ""), null, { timeout: 10000 });
@@ -10464,12 +10464,11 @@ try {
       const fromPicker = await dlg.waitFor({ timeout: 10000 }).then(() => true, () => false);
       ok(fromPicker, "(0.2.421) the new look: the screen picker has Pair with a TV's code…, which opens Pair with a TV");
       await f.keyboard.press("Escape");
-      // the TV's QR (today's page's link), on a device with the new look on: the new look pairs, and it's the TV's remote
-      await f.evaluate(() => localStorage.setItem("encore.newLook", "1"));
+      // the TV's QR (`${location.origin}/#/pair/<code>`, since the switch the new look's own address): the new look pairs, and it's the TV's remote
       await f.goto("about:blank");
-      await f.goto(BASE + `/classic/#/pair/${code}`);
+      await f.goto(BASE + `/#/pair/${code}`);
       const paired = await remoteSays();
-      ok(paired && new URL(f.url()).pathname === "/next/", `(0.2.421) the new look: the TV's pairing QR opens the new look, which pairs at once and opens the TV's remote (${paired}, ${f.url().replace(BASE, "")})`);
+      ok(paired && new URL(f.url()).pathname === "/", `(0.2.421) the new look: the TV's pairing QR opens the new look at /, which pairs at once and opens the TV's remote (${paired}, ${f.url().replace(BASE, "")})`);
       await f.locator("[data-ui=screen-remote] [data-name=remote-leave]").click({ timeout: 10000 }).catch(() => {});
       // Settings → Account: Use this device as a screen, and its name
       await f.goto(BASE + "/next/#/settings?tab=account");
@@ -11047,8 +11046,8 @@ try {
     await wp.close();
     wp = await wc.newPage();   // (the app starting: a new page, so a new run)
     wp.on("pageerror", (e) => errs.push(e.message));
-    await wp.goto(BASE + "/classic/#/");
-    await wp.waitForURL((u) => u.pathname === "/next/", { timeout: 15000 });
+    await wp.goto(BASE + "/");   // (since the switch the app opens at its server's address, the new look)
+    await wp.waitForURL((u) => u.pathname === "/", { timeout: 15000 });
     const cover = wp.locator("[data-ui=whos-watching]");
     await cover.waitFor({ timeout: 15000 });
     const names = await cover.locator("[data-ui=who-name]").allInnerTexts();
