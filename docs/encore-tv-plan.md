@@ -394,6 +394,20 @@ picks, in the order they're built (small first; each a release of its own):
 Held: Xtream movies and series, until the owner has tried the new guide. Box checks: when the owner has signed the box
 into the test profile before a stretch (no password kept).
 
+**Live Updates on a phone (the owner, 2026-12-19: "Yes please" to adding them to the plan).** Android 16's promoted
+ongoing notifications (the status bar's chip, `Notification.ProgressStyle`'s segmented bar) for a job a person started
+that has an end. Phones only (a TV has no status bar); both apps already build for SDK 36. The work runs on the server,
+so while a job runs the phone asks it every few seconds and stops when it ends (today's `Alerts.kt` asks hourly: far too
+slow). Before Android 16 it's an ordinary progress notification. Needs a TV app build, published only with the owner's OK.
+Not for playback, casting or the remote (Android leaves media out), nor alerts or Remind me (they aren't ongoing).
+
+1. **Planned, first.** **Get it ready (Real-Debrid)** as a Live Update on the phone that asked: Asked, then On
+   Real-Debrid with its % and time left (`server/debrid.py` has both, and Waiting for a slot), then Ready with Play (it
+   opens the title's page at that version), or Failed saying why. Titles and progress only: no links or Real-Debrid
+   details reach the notification ("Streams only from the server").
+2. **Maybe, second.** **A recording** (Record in the Guide, or Record what's on now): a chip "● REC, 23 min left" for
+   its programme's time, a tap opens Library → Recordings. Not for Record a series (many airings, not one job).
+
 ## Later / not planned now
 HDR (VP9.2/AV1 HDR on HDR TVs: needs per-display HDR checks); auto frame rate;
 captions; Return YouTube Dislike / DeArrow; Android TV home-screen rows; Google TV global search;
