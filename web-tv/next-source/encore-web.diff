@@ -62594,7 +62594,7 @@ index af1de80da..7c9d208bd 100644
 +  navigate(to.slice(1), { replace: opensInPlace(to) });
  });
 diff --git a/packages/web/src/styles.css b/packages/web/src/styles.css
-index 44d50a362..d6d2d6836 100644
+index 44d50a362..91806d20e 100644
 --- a/packages/web/src/styles.css
 +++ b/packages/web/src/styles.css
 @@ -353,6 +353,15 @@ html.dark {
@@ -62642,7 +62642,7 @@ index 44d50a362..d6d2d6836 100644
  }
  /* A card opened in its row draws its opened layer in place of its own parts.
     While it opens, its frame moves to uncover the layer and draws nothing
-@@ -650,3 +681,340 @@ html[data-blur-spoilers]:not([data-tv])
+@@ -650,3 +681,346 @@ html[data-blur-spoilers]:not([data-tv])
      opacity: 0;
    }
  }
@@ -62966,6 +62966,12 @@ index 44d50a362..d6d2d6836 100644
 +  transition:
 +    background-color 150ms,
 +    border-color 150ms;
++}
++/* (the box test, solo 9) a setting this device doesn't have (the app lock on a TV) leaves its card empty, and one a
++   search filters out is [hidden]: the card's display above would still draw them, as an empty card first under This app */
++html[data-tv] [data-ui='settings-card-body'] > [data-ui='settings-card-item']:empty,
++html[data-tv] [data-ui='settings-card-body'] > [data-ui='settings-card-item'][hidden] {
++  display: none;
 +}
 +html[data-tv]
 +  [data-ui='settings-card-body']
