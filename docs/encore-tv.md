@@ -1167,6 +1167,30 @@ ffprobe). Asked of every idea there: the subtitle timing check (next), the Roku 
   `TV_PROBE_ITEMS` limits probing in tests to titles whose files are what their names say); the page test's Dual Sound
   Film in Versions….
 
+## Get it ready on the phone, as it happens (0.3.3, app 1.0.203; the owner, 2026-12-19)
+
+- What: each version a profile asked Real-Debrid for (Get it ready), wherever it was asked (the TV, a computer, the
+  phone), shows on every phone signed in to that profile while it's on its way: its % and speed and time left, Waiting
+  for room, Nobody sharing it. On Android 16 and later it's a Live Update (`Notification.ProgressStyle`, the status bar's
+  chip with its %: the extra `android.requestPromotedOngoing`, as SDK 36 has no `setRequestPromotedOngoing`, and the
+  permission `POST_PROMOTED_NOTIFICATIONS`); before that an ordinary notification with a progress bar. When it ends:
+  Ready to play (Alerts' channel, silent 22:00-08:00; a tap opens its page), Real-Debrid couldn't get it, or Still on its
+  way once Encore stops looking (an hour). The bell's "Ready on Real-Debrid" for one told here isn't told again.
+  App: `ReadyNotes.kt`. Account → Alerts switches it off with the alerts; a TV box never shows it.
+- How the phone knows: a **nudge through the owner's ntfy** (UnifiedPush; server `push.py`, app `PushNudges.kt`, the
+  connector 3.0.10, the last for Kotlin 2.0). The phone's ntfy app gives Encore TV an address (`…/up<random>`); the app
+  hands it to the server (`POST /api/tv/push`, at each start, on resume and hourly: the profile signed in now), kept in
+  `tv_push`, one profile per address. The server posts `{"k": "debrid"}` there and nothing else: the app wakes and asks
+  `GET /api/tv/debrid` itself, with its sign-in. Encore posts as the ntfy account `encore-push` (write-only to `up*`);
+  the address and token are Profiles & server → Push to phones (`push_url`, `push_token`, a secret), whose Test nudges
+  the admin's own phones (they say "Encore can reach this phone"). Only addresses on that ntfy of UnifiedPush's shape
+  are kept and posted to, redirects never followed, one ntfy calls gone (404/410) dropped.
+- When: on asking, each time a job comes 5 points further (since the last nudge), changes state, or ends; at most one
+  nudge each 20 s a profile, except the endings. A profile with a phone to nudge has its jobs looked at every minute
+  (`FOLLOW_EVERY`) instead of every 10 (only for the hour Encore looks). Without ntfy: the app looks when it's put
+  away (a version just asked for there) and every 15 minutes while one is on its way.
+- Not: titles or anything about Real-Debrid through ntfy; links to a notification ("Streams only from the server").
+
 ## Damaged Matroska files play on (0.2.407, app build; the owner's Fringe on the onn box, 2026-12-17)
 
 Media3's Matroska reader gives up on a whole file at the first thing it can't read ("No valid varint length mask

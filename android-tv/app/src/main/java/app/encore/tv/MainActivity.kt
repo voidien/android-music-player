@@ -197,6 +197,7 @@ class MainActivity : Activity() {
     override fun onPause() {
         super.onPause()
         CookieManager.getInstance().flush()
+        ReadyNotes.look(this, 5)   // (a version just asked for here: on its way, shown once the app is put away)
     }
 
     /** Android's share sheet for what the page shares (not offering Encore TV itself, which also takes shared links). */
@@ -276,6 +277,7 @@ class MainActivity : Activity() {
         refreshBack()
         super.onResume()
         if (web != null) Updater.maybeCheck(this)
+        if (web != null && !isTV) PushNudges.handSoon(this)   // (the profile may have changed: the nudges follow it)
         // auto-rotate was turned on meanwhile: a turn the button held goes back to following the phone
         if (!isTV && turning == null && autoRotate() && requestedOrientation != ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED) {
             requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
@@ -1346,6 +1348,7 @@ class MainActivity : Activity() {
         Updater.maybeCheck(this)
         Alerts.schedule(this)   // (phones: new episodes and videos, about hourly)
         KidAsks.schedule(this)   // (phones of profiles with kids profiles: their asks, every 15 minutes or so)
+        PushNudges.start(this)   // (phones: Get it ready as it happens, through the ntfy app)
         appLock.restack()
         root.requestApplyInsets()
     }
