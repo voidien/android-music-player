@@ -39,7 +39,11 @@
   was lost: the controls come up then, and CH± was only handled with them hidden (SeekExtras); `MainActivity`
   now steps on a Live TV channel with the controls up too. The app part reaches the box with the next app build.
 - **The switch, prepared, not released** (branch `roadie/switch` in `../encore-wt-switch`, fork `encore-switch`;
-  `docs/new-look-switch-plan.md` §B lists what's done): GitHub's Checks on it not green yet. Found so far: tests that
+  `docs/new-look-switch-plan.md` §B lists what's done; the fork branch is on the forge): **GitHub's Checks green**
+  (run 50419973727, 2026-12-19, rebased onto 0.3.1). **The owner's day: Wednesday 30 December** (s9a); before it, B8
+  (a pass on the onn box as the test profile). Release it then with `tools/release.sh gh 0.3.1 <0.3.N> …` after
+  rebasing onto whatever's out by then (`web-tv/next` as that release built it; regenerate `next-source` from
+  `encore-switch` rebased onto the fork's `encore`). Found on the way: tests that
   open today's page at `/` (moved to `/classic/`), and since the app's player is on by default, a phone's Play in the
   app plays in the new look itself (`play.ts` `inEncoreApp` is false with the app player on); the screen block's
   hand-over checks now turn it off ("0") to test the path that remains for that setting.
