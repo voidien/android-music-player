@@ -8229,6 +8229,15 @@ try {
   await waitFor(page, () => fetch("/api/admin/settings").then((r) => r.json()).then((d) => d.settings.tmdb_region === "CA"));
   await page.waitForFunction(() => document.querySelector('#set-tmdb input[name="tmdb_region"]')?.value === "CA");
   ok(await page.$("#admin-page"), "and its changes are saved from Encore TV too (the page stays, redrawn in place)");
+  {   // Push to phones (push.py, 0.3.3): its group, the token a secret, and Test says what's missing
+    await page.click('#set-push [data-test="push"]');
+    await page.waitForFunction(() => /✗ Set the ntfy address and token/.test(document.querySelector("#set-push .set-msg")?.textContent || ""));
+    ok(await page.$('#set-push input[name="push_url"]') && await page.$('#set-push input[name="push_token"][type="password"]'),
+      "Profiles & server: Push to phones (your ntfy, its token a secret), and Test says what's missing");
+    const off = await page.evaluate(() => fetch("/api/tv/push", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ endpoint: "http://127.0.0.1:9/upX" }) }).then((r) => r.json()));
+    ok(off.ok === false && off.on === false, "a phone's push address isn't kept while push isn't set up");
+  }
   ok(!(await page.$("#bw-panel")) && !(await page.$("#speed-panel")) && await page.getAttribute("#to-stats", "href") === "#/admin/stats",
     "Profiles & server: Health, Bandwidth, Speed and errors moved to Server stats (a link there)");
   {   // yt-dlp's Check now when the server refuses: it says so and the button comes back (it threw, silently: the audit's change 27)

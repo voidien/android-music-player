@@ -466,6 +466,11 @@ MIGRATIONS = [
     ("CREATE TABLE IF NOT EXISTS session_devices (token_hash TEXT PRIMARY KEY REFERENCES sessions(token_hash) ON DELETE CASCADE, "
      "device_id INTEGER NOT NULL REFERENCES tv_devices(id) ON DELETE CASCADE)",
      "DROP TABLE IF EXISTS session_devices"),
+    # push to phones (push.py): each phone's UnifiedPush address on the server's ntfy, for the profile it's signed in
+    # to (one profile per address); never shown or logged
+    ("CREATE TABLE IF NOT EXISTS tv_push (endpoint TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, "
+     "at REAL NOT NULL)",
+     "DROP TABLE IF EXISTS tv_push"),
 ]
 
 
@@ -2863,10 +2868,37 @@ def debrid_jobs(uid, since=0):
                                             (uid, since))]
 
 
-def debrid_jobs_due(now, every, within):
-    """Jobs not done yet, asked for within the last `within` seconds, not looked at for `every`."""
-    return [dict(r) for r in conn().execute(
+def debrid_jobs_due(now, every, within, uids=None):
+    """Jobs not done yet, asked for within the last `within` seconds, not looked at for `every` (uids: only these
+    profiles')."""
+    rows = [dict(r) for r in conn().execute(
         "SELECT * FROM tv_debrid_jobs WHERE done IS NULL AND torrent!='' AND started >= ? AND checked <= ?", (now - within, now - every))]
+    return rows if uids is None else [j for j in rows if j["user_id"] in uids]
+
+
+def push_put(uid, endpoint, keep):
+    """A phone's push address, for this profile (only: one profile per address); the profile's oldest past `keep` go."""
+    c = conn()
+    with c:
+        c.execute("INSERT INTO tv_push (endpoint, user_id, at) VALUES (?,?,?) ON CONFLICT(endpoint) DO UPDATE SET "
+                  "user_id=excluded.user_id, at=excluded.at", (endpoint, uid, time.time()))
+        c.execute("DELETE FROM tv_push WHERE user_id=? AND endpoint NOT IN (SELECT endpoint FROM tv_push WHERE user_id=? "
+                  "ORDER BY at DESC LIMIT ?)", (uid, uid, keep))
+
+
+def push_drop(endpoint, uid=None):
+    if uid is None:
+        _tx("DELETE FROM tv_push WHERE endpoint=?", (endpoint,))
+    else:
+        _tx("DELETE FROM tv_push WHERE endpoint=? AND user_id=?", (endpoint, uid))
+
+
+def push_endpoints(uid):
+    return [r[0] for r in conn().execute("SELECT endpoint FROM tv_push WHERE user_id=? ORDER BY at DESC", (uid,))]
+
+
+def push_users():
+    return {r[0] for r in conn().execute("SELECT DISTINCT user_id FROM tv_push")}
 
 
 def seen_put(uid, kind, item, rows, now, keep=30):

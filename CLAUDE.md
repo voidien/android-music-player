@@ -36,6 +36,7 @@ A stretch (`/solo 3h`, "go autonomous for 3 hours") opens with a briefing: inter
 - Encore TV alerts (new episodes, anime, bell channels, Remind me; phone notifications) and Home's Coming this week: `server/alerts.py` · app `android-tv/.../Alerts.kt` · page `Alerts`, `comingCard`, `Remind` in `web-tv/app.js`
 - PIN lock for browsers and phone apps (both sites): `server/pinlock.py` (enforced per session) · `web-shared/pinlock.js`
 - Encore TV Real-Debrid (a profile's own key: Get it ready, the next episode ahead, its checks and alert): `server/debrid.py` · page `debridPanel`, `readyItem`
+- Encore TV Get it ready on the phone as it happens (a Live Update on Android 16; nudges through the owner's ntfy by UnifiedPush, Profiles & server → Push to phones): `server/push.py` (store `tv_push`, `POST /api/tv/push`) · app `ReadyNotes.kt`, `PushNudges.kt`: docs/encore-tv.md "Get it ready on the phone, as it happens"
 - Encore TV kids profiles: `server/kids.py` (the gate, ratings, bedtime, asks) · Who's watching? and TVs locked to a kids profile: `server/devices.py` · page `Kids`, `Who` · app `KidAsks.kt` · plan: `docs/kids-profile-plan.md`
 - Tests: `tests/` (fake providers `fake_provider.py`, `fake_tv.py`; fake media host `mock_media.py`)
 - Encore TV design, decisions and TODOs: `docs/encore-tv.md`; next features, planned: `docs/encore-tv-plan.md`

@@ -84,7 +84,8 @@ object Alerts {
         if (quiet(Calendar.getInstance().get(Calendar.HOUR_OF_DAY))) return reminded
         val since = Prefs.alertsSince(c)
         if (since <= 0.0) { Prefs.setAlertsSince(c, now); return reminded }   // (the first check here: from now on)
-        val fresh = all.filter { it.optDouble("at", 0.0) > since && it.optString("kind") != "kidask" && it.optString("kind") != "programme" }   // (a kid's ask: KidAsks, sooner)
+        val fresh = all.filter { it.optDouble("at", 0.0) > since && it.optString("kind") != "kidask" && it.optString("kind") != "programme" &&
+            !(it.optString("kind") == "debrid" && ReadyNotes.toldReady(c, it.optString("key").removePrefix("debrid:"))) }   // (a kid's ask: KidAsks, sooner; a version ReadyNotes told as ready)
         if (fresh.isEmpty()) return reminded
         Prefs.setAlertsSince(c, fresh.maxOf { it.optDouble("at", 0.0) })
         if (!nm.areNotificationsEnabled()) return reminded
@@ -176,6 +177,7 @@ object Alerts {
 class AlertsWorker(context: Context, params: WorkerParameters) : Worker(context, params) {
     override fun doWork(): Result {
         try { Alerts.check(applicationContext) } catch (e: Exception) { /* next hour */ }
+        try { PushNudges.hand(applicationContext) } catch (e: Exception) { /* (the push address, for the profile signed in now) */ }
         return Result.success()
     }
 }

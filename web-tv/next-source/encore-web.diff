@@ -2885,10 +2885,10 @@ index 000000000..4cd2d2d62
 +}
 diff --git a/packages/web/src/app/admin/settings.tsx b/packages/web/src/app/admin/settings.tsx
 new file mode 100644
-index 000000000..37057cb62
+index 000000000..8aa9778d4
 --- /dev/null
 +++ b/packages/web/src/app/admin/settings.tsx
-@@ -0,0 +1,427 @@
+@@ -0,0 +1,447 @@
 +import React from 'react';
 +import { t } from '@lingui/core/macro';
 +import { Trans } from '@lingui/react/macro';
@@ -2935,7 +2935,7 @@ index 000000000..37057cb62
 +  title: string;
 +  intro?: string;
 +  fields: Field[];
-+  test?: 'tmdb' | 'trakt' | 'anilist';
++  test?: 'tmdb' | 'trakt' | 'anilist' | 'push';
 +}
 +
 +export const SETTINGS = ['encore-admin-settings'];
@@ -3047,6 +3047,26 @@ index 000000000..37057cb62
 +          placeholder: 'https://zileanfortheweebs.midnightignite.me',
 +        },
 +      ],
++    },
++    {
++      id: 'push',
++      title: t`Push to phones (optional)`,
++      intro: t`Your own ntfy, so Get it ready shows on each phone of the profile as it happens, wherever it was asked. Encore posts there as an ntfy account that may only write to up* topics; each phone needs the ntfy app with this server as its default. Test sends a nudge to your own phones.`,
++      fields: [
++        {
++          key: 'push_url',
++          label: t`Your ntfy`,
++          help: t`Its address as this server reaches it, the same one the phones' ntfy app uses.`,
++          placeholder: 'https://ntfy.example.ts.net',
++        },
++        {
++          key: 'push_token',
++          label: t`Its token`,
++          help: t`Of the account Encore posts as (ntfy token add …): write-only to up*.`,
++          secret: true,
++        },
++      ],
++      test: 'push',
 +    },
 +    {
 +      id: 'proxy',
