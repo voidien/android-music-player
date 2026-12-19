@@ -62596,7 +62596,7 @@ index af1de80da..7c9d208bd 100644
 +  navigate(to.slice(1), { replace: opensInPlace(to) });
  });
 diff --git a/packages/web/src/styles.css b/packages/web/src/styles.css
-index 44d50a362..91806d20e 100644
+index 44d50a362..045cbcf7f 100644
 --- a/packages/web/src/styles.css
 +++ b/packages/web/src/styles.css
 @@ -353,6 +353,15 @@ html.dark {
@@ -62644,7 +62644,7 @@ index 44d50a362..91806d20e 100644
  }
  /* A card opened in its row draws its opened layer in place of its own parts.
     While it opens, its frame moves to uncover the layer and draws nothing
-@@ -650,3 +681,346 @@ html[data-blur-spoilers]:not([data-tv])
+@@ -650,3 +681,378 @@ html[data-blur-spoilers]:not([data-tv])
      opacity: 0;
    }
  }
@@ -62990,6 +62990,38 @@ index 44d50a362..91806d20e 100644
 +html[data-tv] [data-ui='settings-card-item'] > .sm\:flex-row > .flex-none {
 +  align-self: flex-start;
 +  max-width: 100%;
++}
++
++/* (Encore TV, the owner from the TV, 2026-12-19: a channel's Popular, Shorts, Live… couldn't be read over its light
++   banner) A title's and a channel's see-through buttons sit over its picture, which can be any colour, and the side
++   shade fades out before the row's right end: a fill of the page's own colour, the picture blurred behind it, and a
++   shadow under the words. In a light theme the page's colour is light, so dark words on a pale pill. */
++:is([data-ui='item-header'], [data-ui='youtube-channel'])
++  button:is([class*='bg-gray-100'], [class*='bg-brand-50']):is(
++    [class*='bg-opacity-10']
++  ) {
++  background-color: rgb(0 0 0 / 0.55);
++  background-color: color-mix(
++    in srgb,
++    var(--background, #000) 72%,
++    transparent
++  );
++  -webkit-backdrop-filter: blur(10px);
++  backdrop-filter: blur(10px);
++  text-shadow: 0 1px 3px rgb(0 0 0 / 0.6);
++  text-shadow: 0 1px 3px
++    color-mix(in srgb, var(--background, #000) 85%, transparent);
++}
++:is([data-ui='item-header'], [data-ui='youtube-channel'])
++  button:is([class*='bg-gray-100'], [class*='bg-brand-50']):is(
++    [class*='bg-opacity-10']
++  ):is(:hover, :active):not(:disabled) {
++  background-color: rgb(0 0 0 / 0.7);
++  background-color: color-mix(
++    in srgb,
++    var(--background, #000) 88%,
++    transparent
++  );
 +}
 diff --git a/packages/web/tsconfig.json b/packages/web/tsconfig.json
 index 7c9ed622a..a373fdfa3 100644
