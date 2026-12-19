@@ -2912,6 +2912,9 @@ try {
         await page.evaluate(() => fetch("/api/tv/queue", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ op: "remove", id: "vvvvvvvvvv2" }) }));
         const sctx = await browser.newContext({ storageState: await ctx.storageState() });
         if (inApp) await sctx.addInitScript(FAKE);
+        // (since the switch the app's player is on unless turned off, and the new look then plays a phone's Play itself:
+        // the checks below are the hand-over through today's page, which is what plays with it off)
+        if (inApp) await sctx.addInitScript(() => localStorage.setItem("encore.next.appPlayer", "0"));
         await sctx.addInitScript(() => { localStorage.setItem("tv.screen", "true"); localStorage.setItem("tv.screenName", JSON.stringify("New look screen")); });
         const np = await sctx.newPage();
         const nerrs = [];
@@ -9872,7 +9875,7 @@ try {
   await auditCtx.addInitScript(() => { window.EncoreTVAndroid.isTV = () => true; });
   const auditPg = await auditCtx.newPage();
   const reach = async (hash) => {
-    await auditPg.goto(BASE + "/" + hash);
+    await auditPg.goto(BASE + "/classic/" + hash);
     await auditPg.waitForSelector("#view h1, #view .panel", { timeout: 15000 });
     await sleep(800);
     return auditPg.evaluate(async (hash) => {
