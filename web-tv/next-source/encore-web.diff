@@ -40737,10 +40737,10 @@ index 000000000..798f08186
 +}
 diff --git a/packages/web/src/lib/encore/new-look.ts b/packages/web/src/lib/encore/new-look.ts
 new file mode 100644
-index 000000000..ee98bcb21
+index 000000000..b96302bd9
 --- /dev/null
 +++ b/packages/web/src/lib/encore/new-look.ts
-@@ -0,0 +1,156 @@
+@@ -0,0 +1,157 @@
 +/**
 + * Encore TV: the new look on this device (0.2.278, the owner's N48: "a test mode first", then a toggle). In the
 + * Encore TV app, today's Account → App & updates turns it on for this device (`localStorage["encore.newLook"]`), and
@@ -40789,11 +40789,12 @@ index 000000000..ee98bcb21
 +export const todaysHref = (link = '') => `${TODAYS}${link}`;
 +
 +// Today's links that now open at `/`: a phone notification's (android-tv Alerts.kt), the Play Next row's (WatchNext.kt),
-+// a kids ask's (KidAsks.kt, `#/account`). The new look's own routes at the same address (`#/alerts`, `#/stats`,
++// a kids ask's (KidAsks.kt, `#/account`), an installed page's Library shortcut (web-tv/manifest.webmanifest,
++// `#/library`: no page here, so today's Library at `/classic/`). The new look's own routes at the same address (`#/alerts`, `#/stats`,
 +// `#/admin/stats`, `#/pair/<code>`, `#/anime/<AniList id>`) stay as they are. (today's `NewLook` sent the same ones to
 +// `/next/#/open?l=` before the switch)
 +const TODAYS_LINK =
-+  /^#\/(account|watch\/[\w-]{11}|title\/(movie|series)\/[^?]+|play\/[^?]+)$/;
++  /^#\/(account|library|watch\/[\w-]{11}|title\/(movie|series)\/[^?]+|play\/[^?]+)$/;
 +// (today's player keys: an addon's `a:…`, a channel's `lt:…`, a recording's `rec:…`, a YouTube video's own id; the
 +// new look's ids all start with their kind, `movie:`, `video:`, `channel:`…)
 +const todaysPlayKey = (key: string) =>
