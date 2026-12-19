@@ -238,6 +238,9 @@ window.AdminKit = (cfg) => {
       ${group("zilean", "Zilean (optional)", "Your own Zilean (DMM's hashlists, the search AIOStreams asks for cached torrents), measured against the public one on Server stats until it answers the same.",
         text("zilean_url", "Your Zilean", "Its address as this server reaches it, e.g. http://iota:8181. Empty: not measured.", "http://iota:8181") +
         text("zilean_public_url", "The public one", "What it's measured against; empty: none.", "https://zileanfortheweebs.midnightignite.me"))}
+      ${group("push", "Push to phones (optional)", "Your own ntfy, so Get it ready shows on each phone of the profile as it happens, wherever it was asked. Encore posts there as an ntfy account that may only write to up* topics; each phone needs the ntfy app with this server as its default. Test sends a nudge to your own phones.",
+        text("push_url", "Your ntfy", "Its address as this server reaches it, the same one the phones' ntfy app uses.", "https://ntfy.example.ts.net") +
+        secret("push_token", "Its token", "Of the account Encore posts as (ntfy token add …): write-only to up*."), "push")}
       ${group("proxy", "Your own reverse proxy (optional)", "Caddy (or another proxy) on your own server in front of Encore, e.g. a VPS reaching it over Tailscale: docs/bandwidth.md. Without this, everyone coming through it looks like one visitor (sign-in lockouts, Bandwidth).",
         text("trusted_proxies", "Its address", "As Encore sees it: the VPS's Tailscale address (100.x.y.z), comma-separated if more than one.", "100.101.102.103"))}`;
   }

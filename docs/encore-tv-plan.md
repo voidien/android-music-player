@@ -394,6 +394,31 @@ picks, in the order they're built (small first; each a release of its own):
 Held: Xtream movies and series, until the owner has tried the new guide. Box checks: when the owner has signed the box
 into the test profile before a stretch (no password kept).
 
+**Live Updates on a phone (the owner, 2026-12-19: "Yes please" to adding them to the plan).** Android 16's promoted
+ongoing notifications (the status bar's chip, `Notification.ProgressStyle`'s segmented bar) for a job a person started
+that has an end. Phones only (a TV has no status bar); both apps already build for SDK 36. The work runs on the server,
+so while a job runs the phone asks it every few seconds and stops when it ends (today's `Alerts.kt` asks hourly: far too
+slow). Before Android 16 it's an ordinary progress notification. Needs a TV app build, published only with the owner's OK.
+Not for playback, casting or the remote (Android leaves media out), nor alerts or Remind me (they aren't ongoing).
+
+1. **Built in 0.3.3 (app 1.0.203): docs/encore-tv.md "Get it ready on the phone, as it happens".** **Get it ready (Real-Debrid)** as a Live Update on every phone signed in to the profile that
+   asked, wherever it was asked (the TV, a computer or the phone; the owner, 2026-12-19: "even when asked … from my
+   TV"): Asked, then On Real-Debrid with its % and time left (`server/debrid.py` has both, and Waiting for a slot), then
+   Ready with Play (it opens the title's page at that version), or Failed saying why. Titles and progress only: no
+   links or Real-Debrid details reach the notification ("Streams only from the server"). Asked on the phone, it shows
+   at once. **Asked elsewhere: a push through the owner's ntfy** (the owner, 2026-12-19: "I do have a push service,
+   ntfy"), by UnifiedPush: the app registers with the phone's ntfy app, which gives it an address; the app hands that
+   to the Encore server (per phone, per profile); when a job starts, the server POSTs a bare nudge there (no title, no
+   Real-Debrid details: only "ask me"), ntfy wakes the app, and the app asks the server what's running and follows it
+   live. Encore never needs the ntfy server's address (the phone's ntfy app has it), only to be able to reach it. The
+   owner's ntfy is public (Funnel) and signed-in only, so anyone may not post to push topics: Encore posts as the
+   `encore-push` account (write-only to `up*`, made 2026-12-19), its token a server-wide setting (`settings.py`,
+   Profiles & server), sent as `Authorization: Bearer`. A
+   phone without ntfy notices at its next check, every 15 minutes (Android's shortest repeat, as `KidAsks.kt`); a job
+   done before that is told as Ready.
+2. **Maybe, second.** **A recording** (Record in the Guide, or Record what's on now): a chip "● REC, 23 min left" for
+   its programme's time, a tap opens Library → Recordings. Not for Record a series (many airings, not one job).
+
 ## Later / not planned now
 HDR (VP9.2/AV1 HDR on HDR TVs: needs per-display HDR checks); auto frame rate;
 captions; Return YouTube Dislike / DeArrow; Android TV home-screen rows; Google TV global search;

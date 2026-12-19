@@ -55,13 +55,14 @@ import problems  # noqa: E402
 import cathealth  # noqa: E402
 import aioreleases  # noqa: E402
 import zilean  # noqa: E402
+import push  # noqa: E402
 import addons  # noqa: E402
 import anilist  # noqa: E402
 import settings  # noqa: E402
 import tmdb  # noqa: E402
 import trakt  # noqa: E402
 
-APP_VERSION = "0.3.2"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
+APP_VERSION = "0.3.3"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
 
 # ---------------------------------------------------------------- config
 DATA_DIR = os.path.abspath(os.environ.get("DATA_DIR", "./data"))
@@ -135,6 +136,7 @@ def apply_settings():
     anilist.CLIENT_ID, anilist.CLIENT_SECRET, anilist.REDIRECT = v["anilist_client_id"], v["anilist_client_secret"], v["anilist_redirect_url"]
     addons.ALLOW, addons.META_FALLBACK, addons.OPENSUBS = tuple(v["addon_hosts"]), v["addon_meta_url"], v["opensubtitles_url"]
     zilean.URL, zilean.PUBLIC_URL = v["zilean_url"], v["zilean_public_url"]
+    push.URL, push.TOKEN = v["push_url"], v["push_token"]
     global TRUSTED_PROXIES
     TRUSTED_PROXIES = tuple(ipaddress.ip_network(x) for x in v["trusted_proxies"])
     return v
@@ -1329,7 +1331,7 @@ def source_archive():
     return buf.getvalue()
 
 
-class Handler(tv.TVRoutes, pinlock.PinRoutes, kids.KidsRoutes, devices.DeviceRoutes, debrid.DebridRoutes, stats.StatsRoutes, recap.RecapRoutes, borrow.BorrowRoutes, webaudio.SoundRoutes, livetv.LiveRoutes, record.RecordRoutes, problems.ProblemRoutes, cathealth.CatalogHealthRoutes, aioreleases.UpstreamRoutes, zilean.ZileanRoutes, BaseHTTPRequestHandler):
+class Handler(tv.TVRoutes, pinlock.PinRoutes, kids.KidsRoutes, devices.DeviceRoutes, debrid.DebridRoutes, push.PushRoutes, stats.StatsRoutes, recap.RecapRoutes, borrow.BorrowRoutes, webaudio.SoundRoutes, livetv.LiveRoutes, record.RecordRoutes, problems.ProblemRoutes, cathealth.CatalogHealthRoutes, aioreleases.UpstreamRoutes, zilean.ZileanRoutes, BaseHTTPRequestHandler):
     site = "music"   # TVSiteHandler (Encore TV's own address) says "tv"
     server_version = "Encore"
     sys_version = ""
@@ -2707,7 +2709,7 @@ class Handler(tv.TVRoutes, pinlock.PinRoutes, kids.KidsRoutes, devices.DeviceRou
         self.send_json(self.admin_settings())
 
     def api_admin_settings_test(self, qs):
-        """{"service": "tmdb" | "trakt" | "anilist"}: does it work with what's set?"""
+        """{"service": "tmdb" | "trakt" | "anilist" | "push"}: does it work with what's set?"""
         service = self.read_body().get("service")
         try:
             if service == "tmdb":
@@ -2730,7 +2732,17 @@ class Handler(tv.TVRoutes, pinlock.PinRoutes, kids.KidsRoutes, devices.DeviceRou
                 return self.send_json({"ok": True, "message": "AniList answers. The ID and secret are checked when a profile connects; the redirect must match the AniList app's exactly"})
         except (tmdb.TmdbError, trakt.TraktError, anilist.AniListError) as e:
             return self.send_json({"ok": False, "message": str(e)})
-        raise ValueError("service is tmdb, trakt or anilist")
+        if service == "push":   # (a nudge to the admin's own phones: their app says it got it)
+            if not push.on():
+                return self.send_json({"ok": False, "message": "Set the ntfy address and token, then Save"})
+            phones = len(store.push_endpoints(self.uid))
+            if not phones:
+                return self.send_json({"ok": False, "message": f"None of your phones has signed up yet: open Encore TV on your phone with the ntfy app pointed at {push.URL}"})
+            n = push.send(self.uid, "test")
+            if not n:
+                return self.send_json({"ok": False, "message": "ntfy didn't take the nudge: is the token right, and may it write to up* topics?"})
+            return self.send_json({"ok": True, "message": f"Sent to {n} of your phone{'s' if n != 1 else ''}: each says so in a notification"})
+        raise ValueError("service is tmdb, trakt, anilist or push")
 
     def admin_users(self):
         """The profiles, and (Encore TV's movies and shows / Anime switched on) who may use them, with each one's addon."""
@@ -2978,6 +2990,7 @@ pinlock.setup(sys.modules[__name__])
 kids.setup(sys.modules[__name__])
 devices.setup(sys.modules[__name__])
 debrid.setup(sys.modules[__name__])
+push.setup(sys.modules[__name__])
 stats.setup(sys.modules[__name__])
 recap.setup(sys.modules[__name__])
 borrow.setup(sys.modules[__name__])
@@ -3087,7 +3100,7 @@ ROUTES = [(m, re.compile(p), fn, admin) for m, p, fn, admin in [
     ("GET", r"^/api/admin/storage$", Handler.api_admin_storage, A),
     ("DELETE", r"^/api/admin/errors$", Handler.api_admin_errors_clear, A),
     ("POST", r"^/api/errors$", Handler.api_client_error, False),
-] + tv.ROUTES + pinlock.ROUTES + kids.ROUTES + devices.ROUTES + debrid.ROUTES + stats.ROUTES + recap.ROUTES + borrow.ROUTES + webaudio.ROUTES + livetv.ROUTES + record.ROUTES + problems.ROUTES + cathealth.ROUTES + aioreleases.ROUTES + zilean.ROUTES]
+] + tv.ROUTES + pinlock.ROUTES + kids.ROUTES + devices.ROUTES + debrid.ROUTES + push.ROUTES + stats.ROUTES + recap.ROUTES + borrow.ROUTES + webaudio.ROUTES + livetv.ROUTES + record.ROUTES + problems.ROUTES + cathealth.ROUTES + aioreleases.ROUTES + zilean.ROUTES]
 
 
 class BoundedServer(ThreadingHTTPServer):

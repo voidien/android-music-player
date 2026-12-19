@@ -1,5 +1,14 @@
 [
  {
+  "version": "0.3.3",
+  "date": "2026-12-19",
+  "title": "Get it ready shows on your phone as it happens, wherever it was asked",
+  "notes": [
+   "Get it ready shows on each phone of the profile while it's on its way, even when it was asked on the TV: its progress, speed and time left, as a Live Update on Android 16. Then Ready to play, with a tap to open it (needs the Encore TV app's next update)",
+   "Profiles & server has Push to phones: your ntfy and the token Encore posts with, and a Test that reaches your own phones"
+  ]
+ },
+ {
   "version": "0.3.2",
   "date": "2026-12-19",
   "title": "In the new look, a title's and a channel's buttons can be read over a light picture",
@@ -506,14 +515,6 @@
   "title": "The new look's remote has the phone's typing notification",
   "notes": [
    "The new look's remote: the typing notification when the TV opens a text box"
-  ]
- },
- {
-  "version": "0.2.349",
-  "date": "2026-12-15",
-  "title": "AniList isn't sent the same anime list over and over",
-  "notes": [
-   "AniList is only sent what changed, not your whole list at every look"
   ]
  }
 ]
