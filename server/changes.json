@@ -1,5 +1,13 @@
 [
  {
+  "version": "0.3.2",
+  "date": "2026-12-19",
+  "title": "In the new look, a title's and a channel's buttons can be read over a light picture",
+  "notes": [
+   "A channel's Popular, Oldest first, Shorts, Live, Related channels and the other buttons on a title's page can be read over any picture behind them"
+  ]
+ },
+ {
   "version": "0.3.1",
   "date": "2026-12-18",
   "title": "Two fixes from the box test: no empty card in a TV's settings, and in the TV app CH+ and CH− work on a channel while its controls are up",
@@ -506,14 +514,6 @@
   "title": "AniList isn't sent the same anime list over and over",
   "notes": [
    "AniList is only sent what changed, not your whole list at every look"
-  ]
- },
- {
-  "version": "0.2.348",
-  "date": "2026-12-15",
-  "title": "Type on your phone into the new look on your TV",
-  "notes": [
-   "Type with your phone works with the new look on your TV"
   ]
  }
 ]
