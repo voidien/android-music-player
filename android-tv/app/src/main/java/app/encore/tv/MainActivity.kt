@@ -582,6 +582,16 @@ class MainActivity : Activity() {
             }
             return true
         }
+        // CH+ and CH− on a Live TV channel whatever is on screen: with its controls up too (they come up when a channel
+        // fails to start, and the box test lost a press there, solo 9). With the controls hidden SeekExtras has them.
+        if (isTV && videoShown && !overlayShown && style.liveChannel && video.isControllerFullyVisible &&
+            (event.keyCode == KeyEvent.KEYCODE_CHANNEL_UP || event.keyCode == KeyEvent.KEYCODE_CHANNEL_DOWN)) {
+            if (event.action == KeyEvent.ACTION_UP) {
+                nearby.browse = false
+                NativeEvents.command(if (event.keyCode == KeyEvent.KEYCODE_CHANNEL_UP) "next" else "previous")
+            }
+            return true
+        }
         // TV, while the video plays, like YouTube's app: Down shows the controls; Down goes on through
         // them (play buttons, seek bar, the settings button's row); Down from that bottom row slides up
         // the page's panel (the video's title, buttons and Up next). The settings button is told

@@ -1,5 +1,14 @@
 [
  {
+  "version": "0.3.1",
+  "date": "2026-12-18",
+  "title": "Two fixes from the box test: no empty card in a TV's settings, and in the TV app CH+ and CH− work on a channel while its controls are up",
+  "notes": [
+   "A TV's settings no longer show an empty card first under This app",
+   "In the TV app, CH+ and CH− change a Live TV channel with the player's controls up too, as when a channel is failing to start (the app's next build)"
+  ]
+ },
+ {
   "version": "0.3.0",
   "date": "2026-12-18",
   "title": "The new look reaches today's page, with five design changes; a kids profile no longer sees other services; and in the TV app, Up and Down change a Live TV channel",
@@ -505,14 +514,6 @@
   "title": "Type on your phone into the new look on your TV",
   "notes": [
    "Type with your phone works with the new look on your TV"
-  ]
- },
- {
-  "version": "0.2.347",
-  "date": "2026-12-15",
-  "title": "A TV showing the new look is a screen your phones can play on",
-  "notes": [
-   "With the new look on, your TV shows up in a phone's Cast to a screen, and plays what you send it"
   ]
  }
 ]
