@@ -406,9 +406,13 @@ Not for playback, casting or the remote (Android leaves media out), nor alerts o
    TV"): Asked, then On Real-Debrid with its % and time left (`server/debrid.py` has both, and Waiting for a slot), then
    Ready with Play (it opens the title's page at that version), or Failed saying why. Titles and progress only: no
    links or Real-Debrid details reach the notification ("Streams only from the server"). Asked on the phone, it shows
-   at once; asked elsewhere, the phone notices at its next check, every 15 minutes (Android's shortest repeat, as
-   `KidAsks.kt`), then follows it live; a job done before that is told as Ready. Instant from the TV would need a push
-   service (Firebase, through Google, or a self-hosted one such as ntfy): not planned unless the wait bothers the owner.
+   at once. **Asked elsewhere: a push through the owner's ntfy** (the owner, 2026-12-19: "I do have a push service,
+   ntfy"), by UnifiedPush: the app registers with the phone's ntfy app, which gives it an address; the app hands that
+   to the Encore server (per phone, per profile); when a job starts, the server POSTs a bare nudge there (no title, no
+   Real-Debrid details: only "ask me"), ntfy wakes the app, and the app asks the server what's running and follows it
+   live. Encore never needs the ntfy server's address (the phone's ntfy app has it), only to be able to reach it. A
+   phone without ntfy notices at its next check, every 15 minutes (Android's shortest repeat, as `KidAsks.kt`); a job
+   done before that is told as Ready.
 2. **Maybe, second.** **A recording** (Record in the Guide, or Record what's on now): a chip "● REC, 23 min left" for
    its programme's time, a tap opens Library → Recordings. Not for Record a series (many airings, not one job).
 
