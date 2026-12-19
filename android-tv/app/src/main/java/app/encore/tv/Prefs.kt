@@ -50,6 +50,21 @@ object Prefs {
 
     fun setRemindTold(c: Context, keys: Set<String>) = sp(c).edit().putStringSet("remindTold", keys).apply()
 
+    /** Get it ready (ReadyNotes): the versions shown as on their way here, and the ones told as done (the bell's
+     *  "Ready on Real-Debrid" then isn't told again). */
+    fun readyShowing(c: Context): Set<String> = sp(c).getStringSet("readyShowing", emptySet()) ?: emptySet()
+
+    fun setReadyShowing(c: Context, h: Set<String>) = sp(c).edit().putStringSet("readyShowing", h).apply()
+
+    fun readyTold(c: Context): Set<String> = sp(c).getStringSet("readyTold", emptySet()) ?: emptySet()
+
+    fun setReadyTold(c: Context, h: Set<String>) = sp(c).edit().putStringSet("readyTold", h).apply()
+
+    /** The push address this phone last handed to the server (PushNudges), and when. */
+    fun pushEndpoint(c: Context): String? = sp(c).getString("pushEndpoint", null)
+
+    fun setPushEndpoint(c: Context, ep: String?) = sp(c).edit().putString("pushEndpoint", ep).apply()
+
     /** Their kids' asks as notifications here (KidAsks): this profile has kids profiles. */
     fun kidAsks(c: Context): Boolean = sp(c).getBoolean("kidAsks", false)
 

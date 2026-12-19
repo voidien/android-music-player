@@ -13,6 +13,9 @@ docs/encore-tv.md).
 - Encore looks at it (GET /torrents/info) every CHECK_EVERY for CHECK_FOR (10 minutes for an hour, the owner's pick):
   how far, how fast, how many share it, time left; nobody sharing it after DEAD_AFTER: said so (offer another). A bell
   alert says when it's done, on the phone too.
+- On the phone as it happens (the owner, 2026-12-19): a profile with a phone signed up for nudges (push.py) has its
+  jobs looked at every FOLLOW_EVERY instead, and its phones nudged when one is asked for, comes NUDGE_STEP points
+  further, or ends (ready, failed); the app then shows it as a Live Update (android-tv ReadyNotes.kt).
 - A version whose torrent is on the account (downloaded) counts as Ready, whatever the addon's list says, and plays
   straight from Real-Debrid (its file's link unrestricted here: POST /unrestrict/link), the addon not asked; any trouble
   there and the addon's own link plays, as before. Versions… shows its file's details (GET /streaming/mediaInfos) and,
@@ -32,6 +35,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+import push
+
 app = None
 
 RD_URL = os.environ.get("REAL_DEBRID_URL", "https://api.real-debrid.com/rest/1.0").rstrip("/")
@@ -42,6 +47,8 @@ WAIT_FOR = 86400          # a job waiting for room on the account: tried again f
 TIDY_AFTER = float(os.environ.get("DEBRID_TIDY_AFTER", str(14 * 86400)))   # a torrent Encore added: off the account two weeks after it last played
 TIDY_EVERY = float(os.environ.get("DEBRID_TIDY_EVERY", "3600"))
 LOOP_EVERY = min(60.0, CHECK_EVERY)
+FOLLOW_EVERY = min(55.0, CHECK_EVERY)   # a profile with a phone to nudge (push.py): its jobs looked at each minute
+NUDGE_STEP = 5                           # ... and its phones nudged when one has come this many points further
 KEY_RE = re.compile(r"^[A-Za-z0-9]{20,80}$")
 TORRENT_RE = re.compile(r"^[A-Za-z0-9]{1,40}$")
 BAD = {"magnet_error", "error", "virus", "dead"}   # Real-Debrid gave up on it
@@ -50,6 +57,7 @@ NO_HASH = ("Your addon's list doesn't say which torrent this version is, so Enco
            "add {stream.infoHash} to your format (its description), then open Versions… again.")
 _AHEAD, _AHEAD_LOCK = {}, threading.Lock()   # (profile, episode) -> when it was looked at: once a day each
 _LIVE, _LIVE_LOCK = {}, threading.Lock()     # (profile, hash) -> {"speed", "seeders", "seen_sharing"}: the last look's numbers
+_TOLD = {}                                   # (profile, hash) -> its progress when the phones were last nudged
 _CACHE, _CACHE_LOCK = {}, threading.Lock()   # (what, profile, ...) -> (at, value): the account's list, links, details
 
 
@@ -202,7 +210,7 @@ def public(j):
     speed, seeders = live.get("speed", 0), live.get("seeders", 0)
     left = (live.get("bytes", 0) * (100 - j["progress"]) / 100 / speed) if going and speed > 0 and live.get("bytes") else None
     dead = going and j["progress"] < 1 and not live.get("seen_sharing") and bool(live) and now - j["started"] > DEAD_AFTER
-    return {"hash": j["hash"], "title": j["title"], "status": j["status"], "progress": round(j["progress"]), "started": j["started"],
+    return {"hash": j["hash"], "title": j["title"], "link": j["link"] or "", "status": j["status"], "progress": round(j["progress"]), "started": j["started"],
             "done": j["done"], "ready": j["status"] == "downloaded", "failed": j["status"] in BAD, "waiting": waiting,
             "checking": (going or waiting) and now - j["started"] < (WAIT_FOR if waiting else CHECK_FOR),
             "speed": speed if going else 0, "seeders": seeders if going else None, "left": round(left) if left else None, "dead": dead}
@@ -223,12 +231,14 @@ def get_ready(uid, h, title, link):
         if act["limit"] and act["nb"] >= act["limit"]:   # (the account is full: asked again when there's room)
             app.store.debrid_job_put(uid, h, "", title, link, "waiting_slot", 0)
             app.log(f"Real-Debrid: waiting for room to ask for {title[:80]} ({act['nb']} of {act['limit']})")
+            push.nudge(uid, final=True)
             return app.store.debrid_job(uid, h)
     tid = t["id"] if t else _add(tok, h)
     status, progress = _start(uid, tok, h, str(tid))
     app.store.debrid_job_put(uid, h, str(tid), title, link, status, progress, time.time() if status == "downloaded" else None, ours=not t)
     _forget(uid)
     app.log(f"Real-Debrid: asked for {title[:80]} ({status})")
+    push.nudge(uid, final=True)
     return app.store.debrid_job(uid, h)
 
 
@@ -267,6 +277,17 @@ def check(j):
     app.store.debrid_job_update(j["user_id"], j["hash"], status, progress, time.time() if status == "downloaded" else None)
     if status == "downloaded":
         _forget(j["user_id"])
+    ended = status == "downloaded" or (status in BAD and j["status"] not in BAD)
+    key = (j["user_id"], j["hash"])
+    with _LIVE_LOCK:
+        told = _TOLD.setdefault(key, j["progress"])   # (where the phones were last nudged at)
+        moved = ended or status != j["status"] or abs(progress - told) >= NUDGE_STEP
+        if ended:
+            _TOLD.pop(key, None)
+        elif moved:
+            _TOLD[key] = progress
+    if moved:
+        push.nudge(j["user_id"], final=ended)
     return app.store.debrid_job(j["user_id"], j["hash"])
 
 
@@ -284,6 +305,7 @@ def _retry_waiting(j):
         status, progress = _start(j["user_id"], me["token"], j["hash"], str(tid))
         app.store.debrid_job_torrent(j["user_id"], j["hash"], str(tid), status, progress)
         app.log(f"Real-Debrid: room again, asked for {j['title'][:80]}")
+        push.nudge(j["user_id"], final=True)
     except DebridError as e:
         app.log("Real-Debrid: still waiting:", str(e)[:120])
 
@@ -325,6 +347,10 @@ def _loop():
             now = time.time()
             for j in app.store.debrid_jobs_due(now, CHECK_EVERY, CHECK_FOR):
                 check(j)
+            followed = push.followed()
+            if followed and FOLLOW_EVERY < CHECK_EVERY:
+                for j in app.store.debrid_jobs_due(time.time(), FOLLOW_EVERY, CHECK_FOR, followed):
+                    check(j)
             for j in app.store.debrid_jobs_waiting(now, WAIT_FOR):
                 if now - j["checked"] >= CHECK_EVERY:
                     _retry_waiting(j)
@@ -503,7 +529,7 @@ class DebridRoutes:
         """{"connected", "username", "premium_days", "jobs": [the last fortnight's], "active"?: {nb, limit} (?active=1)};
         never the key."""
         me = app.store.get_debrid(self.uid) if not getattr(self, "kid", None) else None
-        out = {"connected": bool(me), "service": me and me["service"], "username": me["username"] if me else "",
+        out = {"connected": bool(me), "service": me and me["service"], "username": me["username"] if me else "", "now": time.time(),
                "jobs": [public(j) for j in app.store.debrid_jobs(self.uid, time.time() - app.store.DEBRID_JOBS_KEEP)] if me else []}
         if me:
             out["premium_days"] = max(0, int((me["premium_until"] - time.time()) // 86400)) if me["premium_until"] else None

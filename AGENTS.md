@@ -134,6 +134,7 @@ python3 -m pytest -q tests/test_iptv.py            # Encore TV Live TV: M3U, XML
 python3 tests/livetv_test.py                       # Encore TV Live TV end to end (a fake IPTV service on mock_media.py; ffmpeg tuners)
 python3 -m pytest -q tests/test_anime.py           # Encore TV Anime tab: list rules, id mapping, AniList shapes, sub/dub (unit)
 python3 -m pytest -q tests/test_settings.py        # Server settings (Profiles & server): checks, copied once from .env, secrets hidden (unit)
+python3 -m pytest -q tests/test_push.py            # Push to phones: only our ntfy's addresses, bare nudges, Get it ready's nudges (unit)
 python3 -m pytest -q tests/test_bandwidth.py       # Bandwidth: paths (home, Tailscale, Funnel), stream speeds, sessions (unit)
 python3 tests/tv_anime_test.py                     # Encore TV Anime tab end to end (a fake AniList, sign-in, id file and Kitsu on mock_media.py)
 node tests/tv_web_test.mjs                         # Encore TV page in Chromium (needs ffmpeg for test clips)

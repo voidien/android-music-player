@@ -401,7 +401,7 @@ so while a job runs the phone asks it every few seconds and stops when it ends (
 slow). Before Android 16 it's an ordinary progress notification. Needs a TV app build, published only with the owner's OK.
 Not for playback, casting or the remote (Android leaves media out), nor alerts or Remind me (they aren't ongoing).
 
-1. **Planned, first.** **Get it ready (Real-Debrid)** as a Live Update on every phone signed in to the profile that
+1. **Built in 0.3.3 (app 1.0.203): docs/encore-tv.md "Get it ready on the phone, as it happens".** **Get it ready (Real-Debrid)** as a Live Update on every phone signed in to the profile that
    asked, wherever it was asked (the TV, a computer or the phone; the owner, 2026-12-19: "even when asked … from my
    TV"): Asked, then On Real-Debrid with its % and time left (`server/debrid.py` has both, and Waiting for a slot), then
    Ready with Play (it opens the title's page at that version), or Failed saying why. Titles and progress only: no

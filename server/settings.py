@@ -58,6 +58,9 @@ SPEC = {
     # Zilean (server/zilean.py, Server stats → Zilean): your own, measured against the public one until it has caught up
     "zilean_url": ("ZILEAN_URL", "url", ""),
     "zilean_public_url": ("ZILEAN_PUBLIC_URL", "url", DEFAULT_ZILEAN_PUBLIC),
+    # push to phones (server/push.py): your ntfy's address and the token of its account for Encore (write-only to up*)
+    "push_url": ("PUSH_URL", "url", ""),
+    "push_token": ("PUSH_TOKEN", "secret", ""),
 }
 EMPTY_MEANS_NONE = ("addon_img_hosts", "addon_meta_url", "opensubtitles_url", "zilean_public_url")   # set but empty in .env: none (not the default)
 HOST_RE = re.compile(r"^[a-z0-9]([a-z0-9-]{0,62}\.)*[a-z0-9-]{1,63}(:\d{1,5})?$")
@@ -102,7 +105,7 @@ def clean(key, value):
             u = urllib.parse.urlsplit(v)
             if u.scheme not in ("http", "https") or not u.hostname or len(v) > 300 or re.search(r"\s", v):
                 raise ValueError(f"{key}: an http(s):// address")
-        return v.rstrip("/") if key in ("addon_meta_url", "opensubtitles_url", "zilean_url", "zilean_public_url") else v
+        return v.rstrip("/") if key in ("addon_meta_url", "opensubtitles_url", "zilean_url", "zilean_public_url", "push_url") else v
     if kind == "ips":
         out = []
         for x in _list(value):
