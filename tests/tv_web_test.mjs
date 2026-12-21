@@ -4099,7 +4099,10 @@ try {
         const cards = g ? cardsOf(g) : [];
         if (cards.length < 2) return false;
         const a = cards[0].getBoundingClientRect(), b = cards[1].getBoundingClientRect(), pic = cards[0].querySelector("[data-ui=wide-card-image], [data-ui=poster-card-image]")?.getBoundingClientRect();
-        return { n: cards.length, under: b.top >= a.bottom - 1 || b.left < a.left + 1, pic: Math.round(pic?.width || 0), carousels: document.querySelectorAll("[data-ui=media-row][data-shape=wide] [data-ui=card-grid][data-list-row]").length }; }, null, { timeout: 30000 }).catch(() => tp.evaluate(() => ({ lists: [...document.querySelectorAll("[data-list-row]")].map((g) => g.children.length),
+        // (a GitHub run read the row as Home first drew it, a 564 px picture, before the compact layout was on it: wait for it)
+        const seen = { n: cards.length, under: b.top >= a.bottom - 1 || b.left < a.left + 1, pic: Math.round(pic?.width || 0), carousels: document.querySelectorAll("[data-ui=media-row][data-shape=wide] [data-ui=card-grid][data-list-row]").length };
+        if (!(seen.pic > 0 && seen.pic <= 180)) { window.__homeList = seen; return false; }
+        return { n: cards.length, under: b.top >= a.bottom - 1 || b.left < a.left + 1, pic: Math.round(pic?.width || 0), carousels: document.querySelectorAll("[data-ui=media-row][data-shape=wide] [data-ui=card-grid][data-list-row]").length }; }, null, { timeout: 30000 }).catch(() => tp.evaluate(() => window.__homeList || ({ lists: [...document.querySelectorAll("[data-list-row]")].map((g) => g.children.length),
         rows: [...document.querySelectorAll("[data-ui=media-row]")].map((r) => (r.getAttribute("data-shape") || "?") + ":" + (r.querySelector("h2,h3")?.textContent || "").slice(0, 20)),
         compact: document.documentElement.hasAttribute("data-compact") })).catch(() => null));
       if (process.env.SHOTS) await tp.screenshot({ path: process.env.SHOTS + "/compact-home.png" });
@@ -7785,11 +7788,9 @@ try {
       ok(played && byNumber && backDown, `(0.2.430) the new look: a channel opened by its address changes with CH+ and CH−, through every channel by number (${played}, ${byNumber}, ${backDown})`);
       await fav("Test News", true); await fav("Late Movies", true);
       const played2 = await open("Test News");
-      await page.keyboard.press("PageUp");
-      const toFav = await on("Late Movies");
+      const toFav = await step("PageUp", "Late Movies");   // (a press before the player takes keys is lost: step presses once more)
       await page.waitForFunction(() => [...document.querySelectorAll("video")].some((v) => !v.paused && v.currentTime > 0.5), null, { timeout: 45000 }).catch(() => {});
-      await page.keyboard.press("PageUp");
-      const round = await on("Test News");
+      const round = await step("PageUp", "Test News");
       ok(played2 && toFav && round, `(0.2.430) the new look: on a favourite channel, with two or more, CH+ goes through your favourites (${played2}, ${toFav}, ${round})`);
       const panel = async () => {
         // (pressed in the page: the controls slide in and out under a mouse, which a test's click waits on)
