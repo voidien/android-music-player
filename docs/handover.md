@@ -11,8 +11,8 @@
   cookie file race (`yt.ydl_session`: yt-dlp rewrites `cookies/<uid>.txt` as it closes, truncating first; ~1 an hour
   "does not look like a Netscape format cookies file"), Trakt's 409 on live progress no longer a failure (177 on 17
   Dec), an addon's "didn't describe this title" and "no details for this title" (`addons.NotDescribed`; an addon's
-  404 too, its other failures still raised as themselves) no longer a failure in Speed, What went wrong or its health (~66 a day). Seen, left: YouTube RSS 503s on background refresh (the old answer stays), Trakt 422 on
-  pause (4 a week), "too many streams at once" (MAX_PROXY_STREAMS 8) 10× on 16 Dec.
+  404 too, its other failures still raised as themselves) no longer a failure in Speed, What went wrong or its health (~66 a day). Trakt's 422 on pause (4 a week): Trakt takes a pause only from 1% to below 80%, so
+  `trakt_beat` sends none in the first 1% (0.3.6). Seen, left: YouTube RSS 503s on background refresh (the old answer stays), "too many streams at once" (MAX_PROXY_STREAMS 8) 10× on 16 Dec.
 - **The switch** rebased onto 0.3.4 (`roadie/switch`, fork `encore-switch` a225aec91 = forge `encore-switch-0304`).
 
 ## 2026-12-21: Discover that picks for you (0.3.4)

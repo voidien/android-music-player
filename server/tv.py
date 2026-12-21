@@ -2092,7 +2092,8 @@ def trakt_what(v):
 
 # Trakt's live progress (the owner's roadmap, item 5): what each device plays, from its heartbeat. Only a change goes
 # to Trakt: playing (start), paused or stopped partway (pause: Trakt keeps the place, for any app). Finishing goes from
-# the position route (trakt_send: stop, which marks it watched).
+# the position route (trakt_send: stop, which marks it watched). Trakt takes a pause only from 1% to below 80% (else
+# 422, "Progress should be at least 1.0% to pause": iota's log, a few a week), so one in the first 1% isn't sent.
 SCROBBLES, SCROBBLES_LOCK = {}, threading.Lock()   # (profile, device) -> {"id", "what", "state", "progress"}
 FINISHED = {}   # (profile, video id) -> when it was finished here (its last heartbeat doesn't leave a paused place)
 
@@ -2112,7 +2113,7 @@ def trakt_beat(uid, did, v, pos, dur, playing, stopped):
     with SCROBBLES_LOCK:
         last = SCROBBLES.get((uid, did))
         if last and (stopped or vid != last["id"]):   # it stopped, or something else plays: where it was
-            if last["state"] == "playing" and last["progress"] < 80 and now - FINISHED.get((uid, last["id"]), 0) > 3600:
+            if last["state"] == "playing" and 1 <= last["progress"] < 80 and now - FINISHED.get((uid, last["id"]), 0) > 3600:
                 sends.append(("pause", last["what"], last["progress"]))
             SCROBBLES.pop((uid, did), None)
             last = None
@@ -2123,7 +2124,7 @@ def trakt_beat(uid, did, v, pos, dur, playing, stopped):
                 if not last or last["state"] != state:
                     if state == "playing" and progress < 95:
                         sends.append(("start", what, progress))
-                    elif state == "paused" and last and progress < 80:
+                    elif state == "paused" and last and 1 <= progress < 80:
                         sends.append(("pause", what, progress))
                 SCROBBLES[(uid, did)] = {"id": vid, "what": what, "state": state, "progress": progress}
     if sends:
