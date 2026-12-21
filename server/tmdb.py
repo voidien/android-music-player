@@ -39,6 +39,10 @@ NETWORKS = [(213, "Netflix"), (49, "HBO"), (1024, "Prime Video"), (2739, "Disney
             (3186, "Max"), (4330, "Paramount+"), (3353, "Peacock"), (174, "AMC"), (88, "FX"), (67, "Showtime"), (318, "Starz"),
             (80, "Adult Swim"), (6, "NBC"), (16, "CBS"), (2, "ABC"), (19, "FOX"), (71, "The CW"), (4, "BBC One")]   # where a show first aired
 MONETIZATION = "flatrate|free|ads"   # included with a subscription, or free: not rent / buy
+# (the owner's Discover answers, 2026-12-21) f1: a light floor of votes on every sort, so a minimum rating or Newest
+# doesn't fill with titles one or two people rated; f3: shows leave out talk, news, soaps and reality unless asked for
+VOTE_FLOOR = 20
+TALKY = (10767, 10763, 10766, 10764)   # TMDB's Talk, News, Soap, Reality (shows only)
 
 
 class TmdbError(Exception):
@@ -148,9 +152,14 @@ def certifications(kind, region=None):
 
 
 def discover(kind, genres=(), year_from=None, year_to=None, rating=None, services=(), sort="popular", page=1, region=None,
-             match="all", without=(), cert=None, lang=None, runtime=None, status=None, network=None):
+             match="all", without=(), cert=None, lang=None, runtime=None, status=None, network=None, keywords=(),
+             talky=False, votes_max=None, votes_min=None, runtime_max=None, air_from=None, without_keywords=()):
     """One page of Discover. kind: movie | series | anime (series) | animemovie. Already-checked values only
-    (tv.AddonRoutes checks them against the options). genres: all of them (match "all") or any; without: none of these."""
+    (tv.AddonRoutes checks them against the options). genres: all of them (match "all") or any; without: none of these.
+    keywords: TMDB keyword ids, any of them (shows' Horror, Thriller and Romance, and the moods: picks.py). talky: shows
+    keep talk, news, soaps and reality. votes_min/votes_max: a mood's band of votes (Hidden gems). runtime_max: a film's
+    most minutes (Surprise me's time). air_from: a show with an episode out since this date (New on your services).
+    Never a title that hasn't come out yet (the owner's f2): it can't be played."""
     tmdb_kind = KINDS[kind]
     tv = tmdb_kind == "tv"
     anime = kind in ("anime", "animemovie")
@@ -160,7 +169,9 @@ def discover(kind, genres=(), year_from=None, year_to=None, rating=None, service
     joined = ("|" if match == "any" and not anime else ",").join(str(x) for x in g)   # (anime: always all, it must be animation)
     by = {"newest": f"{date}.desc", "oldest": f"{date}.asc", "title": "name.asc" if tv else "title.asc"}
     p = {"sort_by": SORTS.get(sort) or by[sort], "page": page, "include_adult": "false", "language": "en-US",
-         "with_genres": joined, "without_genres": ",".join(str(x) for x in without), "vote_average.gte": rating,
+         "with_genres": joined, "without_genres": ",".join(str(x) for x in list(without) + ([x for x in TALKY if x not in g] if tv and not talky else [])),
+         "vote_average.gte": rating, "with_keywords": "|".join(str(x) for x in keywords),
+         "without_keywords": ",".join(str(x) for x in without_keywords),
          f"{date}.gte": f"{year_from}-01-01" if year_from else None, f"{date}.lte": f"{year_to}-12-31" if year_to else None}
     if anime:
         p["with_original_language"] = "ja"
@@ -170,12 +181,22 @@ def discover(kind, genres=(), year_from=None, year_to=None, rating=None, service
         p["vote_count.gte"] = 200
     elif sort in ("oldest", "title"):   # (otherwise: thousands nobody has heard of first)
         p["vote_count.gte"] = 50
-    if sort in ("newest", "oldest", "votes", "title"):
-        import time
-        p[f"{date}.lte"] = p[f"{date}.lte"] or time.strftime("%Y-%m-%d")   # not ones that haven't come out
-    if runtime:
+    else:
+        p["vote_count.gte"] = VOTE_FLOOR
+    if votes_min:
+        p["vote_count.gte"] = max(p["vote_count.gte"], votes_min)
+    if votes_max:
+        p["vote_count.lte"] = votes_max
+    import time
+    today = time.strftime("%Y-%m-%d")
+    p[f"{date}.lte"] = min(p[f"{date}.lte"] or today, today)   # not ones that haven't come out (any sort)
+    if air_from and tv:
+        p["air_date.gte"], p["air_date.lte"] = air_from, today
+    if runtime and not tv:   # (shows: TMDB knows few episodes' lengths, so it left most shows out: the owner's f6)
         lo, hi = RUNTIMES[tmdb_kind][runtime]
         p["with_runtime.gte"], p["with_runtime.lte"] = lo, hi
+    if runtime_max and not tv:
+        p["with_runtime.gte"], p["with_runtime.lte"] = p.get("with_runtime.gte") or 40, min(p.get("with_runtime.lte") or runtime_max, runtime_max)
     if cert and not tv:
         p.update({"certification_country": region or REGION, "certification.lte": cert})
     if tv and status:
@@ -188,7 +209,21 @@ def discover(kind, genres=(), year_from=None, year_to=None, rating=None, service
     d = _get(f"/discover/{tmdb_kind}", **p)
     items = [t for t in (clean_tmdb_title(x, tv) for x in d.get("results") or []) if t]
     total = d.get("total_pages") if isinstance(d.get("total_pages"), int) else 1
-    return {"items": items, "page": page, "more": page < min(total, 500)}
+    return {"items": items, "page": page, "more": page < min(total, 500), "pages": min(total, 500)}
+
+
+def trending(kind):
+    """This week's most watched movies or shows (TMDB's trending), out already."""
+    tv = KINDS.get(kind, "movie") == "tv"
+    return [t for t in (clean_tmdb_title(x, tv) for x in _get(f"/trending/{'tv' if tv else 'movie'}/week", language="en-US").get("results") or []) if t]
+
+
+def keyword_id(name):
+    """TMDB's keyword id for a word or phrase ("horror", "time loop"): its exact match, or None."""
+    for k in _get("/search/keyword", query=name[:60]).get("results") or []:
+        if isinstance(k, dict) and isinstance(k.get("id"), int) and _s(k.get("name"), 80).lower() == name.lower():
+            return k["id"]
+    return None
 
 
 def search(q):
@@ -222,7 +257,11 @@ def details(kind, tmdb_id):
     tv = kind == "series"
     d = _get(f"/{'tv' if tv else 'movie'}/{int(tmdb_id)}", language="en-US")
     d["genre_ids"] = [g["id"] for g in d.get("genres") or [] if isinstance(g, dict) and isinstance(g.get("id"), int)]
-    return clean_tmdb_title(d, tv)
+    card = clean_tmdb_title(d, tv)
+    if card:   # (minutes: a film's, or a show's usual episode's when TMDB knows it; Surprise me's time)
+        rt = d.get("runtime") if not tv else next(iter(d.get("episode_run_time") or []), None)
+        card["runtime"] = rt if isinstance(rt, int) and rt > 0 else None
+    return card
 
 
 def us_rating(kind, tmdb_id):

@@ -19,6 +19,7 @@ import math
 import secrets
 import select
 import socket
+import sys
 import os
 import re
 import shutil
@@ -44,6 +45,7 @@ import dash
 import devices
 import sponsorblock
 import titlerecs
+import picks
 import tmdb
 import timings
 import trakt
@@ -103,6 +105,7 @@ def setup(app_module):
     addonset.setup(app_module)
     introdb.setup(app_module)
     epshift.setup(app_module)
+    picks.setup(app_module, sys.modules[__name__])
     tvp = importlib.import_module(os.environ.get("TV_PROVIDER_MODULE", "ytv"))
     TV_LIB_DIR = os.path.join(app.DATA_DIR, "videos")
     os.makedirs(TV_LIB_DIR, exist_ok=True)
@@ -2289,7 +2292,9 @@ def build_title_recs(uid):
     if t and time.time() - (t.get("imported") or 0) > TRAKT_IMPORT_EVERY:
         trakt_import(uid)
     watches = app.store.title_watches(uid, 80)
-    seed_list = titlerecs.seeds(watches, time.time(), likes=anime.likes(uid)) if tmdb.available() else []
+    # (thumbs, and the taste builder's answers for titles not watched here: picks.py, the owner's r3 and taste builder)
+    watches = watches + picks.taste_seeds(uid, {w["key"] for w in watches})
+    seed_list = titlerecs.seeds(watches, time.time(), likes={**picks.likes(uid), **anime.likes(uid)}) if tmdb.available() else []
     recs_of = {}
 
     def one(s):
@@ -2311,8 +2316,10 @@ def build_title_recs(uid):
     concurrent.futures.wait([FANOUT.submit(one, s) for s in seed_list], timeout=40)
     seen = app.store.title_watches(uid, 2000)
     exclude = {f"tmdb:{w['tmdb']}" for w in seen if w.get("tmdb")} | {w["imdb"] for w in seen if w.get("imdb")}
-    encore = titlerecs.rank(seed_list, recs_of, exclude)
-    picks = []
+    exclude |= {k.split(":", 1)[1] for k in picks.not_for_me(uid)}   # (Not for me: never, and its genres count less: r2)
+    exclude |= {f"tmdb:{w['tmdb']}" for w in watches if w["key"].startswith(("movie:tmdb:", "series:tmdb:")) and w.get("tmdb")}
+    encore = titlerecs.rank(seed_list, recs_of, exclude, dislikes=picks.dislikes(uid))
+    traktpicks = []
     tok = trakt_token(uid) if t else None
     if tok:
         for kind in ("movie", "series"):
@@ -2327,10 +2334,10 @@ def build_title_recs(uid):
                     card = card or ({"type": "title", "kind": kind, "id": p["imdb"], "name": p["name"], "year": p["year"], "poster": None,
                                      "genre_ids": [], "anime": False} if p["imdb"] else None)
                     if card and card["id"] not in exclude and p.get("imdb") not in exclude:
-                        picks.append({**card, "why": "Recommended by Trakt", "source": "trakt"})
+                        traktpicks.append({**card, "why": "Recommended by Trakt", "source": "trakt"})
             except trakt.TraktError as e:
                 app.log("Trakt picks skipped:", str(e)[:120])
-    items = titlerecs.mix(encore, picks)
+    items = titlerecs.mix(encore, traktpicks)
     anime_items = [c for c in items if c.get("anime")] if titlerecs.anime_share(seed_list) >= 0.3 else []
     return {"items": items[:60], "anime": anime_items[:30] if len(anime_items) >= 6 else [], "seeds": len(seed_list), "trakt": bool(tok),
             "discover": tmdb.available()}
@@ -2484,6 +2491,88 @@ def admin_addons():
     kinds = [{"kind": "stremio", "name": "A Stremio addon", "about": "By its link (manifest.json): rows, versions and subtitles from it."}]
     kinds += [{"kind": k, "name": mod.NAME, "about": mod.ABOUT, "form": mod.FORM} for k, mod in addonset.BUILTINS.items()]
     return {"addons": out, "kinds": kinds}
+
+
+def discover_args(h, qs):
+    """Discover's choices (the address's), checked against its options: tmdb.discover's arguments, with "page" and
+    "unseen" (h: the request, for its q1). A mood (picks.MOODS) sets its own genres, words, votes and order; the shows'
+    Horror, Thriller and Romance chips are TMDB keywords."""
+    kind = h.q1(qs, "type", "movie")
+    if kind not in tmdb.KINDS:
+        raise ValueError("type is movie, series, anime or animemovie")
+    tv = tmdb.KINDS[kind] == "tv"
+    genres, services, certs = h.discover_options(kind)
+
+    def num(k, lo, hi):
+        v = h.q1(qs, k)
+        if not v:
+            return None
+        if not v.isdigit() or not lo <= int(v) <= hi:
+            raise ValueError(f"{k} must be {lo} to {hi}")
+        return int(v)
+
+    def ids(k, known, what, most=10):
+        out = []
+        for x in [x for x in h.q1(qs, k).split(",") if x][:most]:
+            if not x.isdigit() or int(x) not in known:
+                raise ValueError(f"no such {what}")
+            if int(x) not in out:
+                out.append(int(x))
+        return out
+
+    def one(k, allowed, what):
+        v = h.q1(qs, k)
+        if v and v not in allowed:
+            raise ValueError(f"no such {what}" + ("" if allowed else " here"))
+        return v or None
+    y0, y1, rating, page = num("from", 1900, 2100), num("to", 1900, 2100), num("rating", 0, 9), num("page", 1, 500) or 1
+    want = ids("genres", genres, "genre") + ids("genre", genres, "genre", 1)
+    want = list(dict.fromkeys(want))
+    without = [x for x in ids("without", genres, "genre") if x not in want]
+    match = one("match", ("all",) if kind.startswith("anime") else ("all", "any"), "way to match genres") or "all"
+    sort = h.q1(qs, "sort", "popular")
+    if sort not in tmdb.SORTS:
+        raise ValueError("no such sort")
+    cert = one("cert", certs, "age rating")
+    lang = one("lang", () if kind.startswith("anime") else [k for k, _ in tmdb.LANGUAGES], "language")
+    runtime = one("runtime", tmdb.RUNTIMES["movie"], "length")
+    status = one("status", tmdb.STATUS if tv else (), "status")
+    network = num("network", 1, 10 ** 6)
+    if network and (not tv or network not in dict(tmdb.NETWORKS)):
+        raise ValueError("no such network here")
+    svc = ids("services", {x["id"] for x in services}, "streaming service here")
+    unseen = one("unseen", ("0", "1"), "unseen") == "1"
+    talky = one("talky", ("0", "1"), "talky") == "1"
+    mood = one("mood", picks.MOOD_IDS, "mood")
+    want, without, keywords, without_keywords = picks.chips_to_keywords(want, without)
+    args = {"kind": kind, "genres": want, "year_from": y0, "year_to": y1, "rating": rating or None, "services": svc, "sort": sort,
+            "match": match, "without": without, "cert": cert, "lang": lang, "runtime": None if tv else runtime, "status": status,
+            "network": network, "keywords": keywords, "without_keywords": without_keywords, "talky": talky, "page": page,
+            "unseen": unseen}
+    if mood:
+        m = picks.mood_args(mood, kind)
+        args["genres"] = list(dict.fromkeys(m.get("genres", []) + want))
+        args["match"] = m.get("match", "all") if not want else "all"
+        args["without"] = list(dict.fromkeys(m.get("without", []) + without))
+        args["keywords"] = list(dict.fromkeys(m.get("keywords", []) + keywords))
+        for k in ("votes_min", "votes_max", "runtime_max"):
+            if m.get(k):
+                args[k] = m[k]
+        if m.get("rating"):
+            args["rating"] = max(args["rating"] or 0, m["rating"])
+        if m.get("cert") and not args["cert"]:
+            args["cert"] = m["cert"] if m["cert"] in certs else None
+        if m.get("sort") and sort == "popular":
+            args["sort"] = m["sort"]
+    return args
+
+
+def discover_page(args, page):
+    """One page of tmdb.discover for discover_args' arguments (without page and unseen), kept 30 min."""
+    a = {k: v for k, v in args.items() if k not in ("page", "unseen")}
+    key = ("tmdbdiscover", page, tmdb.REGION) + tuple((k, tuple(v) if isinstance(v, list) else v) for k, v in sorted(a.items()))
+    kind = a.pop("kind")
+    return tmdb_cached(key, 1800, tmdb.discover, kind, page=page, **a)
 
 
 class AddonRoutes:
@@ -2746,6 +2835,7 @@ class AddonRoutes:
         cats = per_addon(a, lambda c: not c["search_only"] and not c["genre_required"], ADDON_HOME_ROWS, ADDON_EXTRA_ROWS, library_last)
         seen = set()   # (an anime: once in all the rows, by its English name, opening the Anime tab's page; new rows: these are cached)
         rows = [{**r, "items": anime.unify(self.user, r.get("items") or [], seen=seen)} for r in self.addon_rows(a, cats)]
+        rows = picks.hide_cards(self.uid, rows)   # (Not for me: out of Home's rows too)
         # every catalog to browse, whether or not it answered just now (the new look's Discover lists these: a slow
         # moment left it with none, the owner's 0.2.286 note)
         browse = [{**{k: c[k] for k in ("type", "id", "name", "genres")}, **({"from": c["from"]} if c["id"] != c["cid"] else {})}
@@ -2833,7 +2923,7 @@ class AddonRoutes:
             genre = (c["genres"] or [None])[0]
         p = addonset.part_of(a, c)
         items = swr(("addoncatpage", p["key"], type_, c["cid"], skip, genre), ROWS_FRESH, ROWS_KEEP, part_call, p, "catalog", type_, c["cid"], skip=skip, genre=genre)
-        self.send_json({"catalog": {k: c[k] for k in ("type", "id", "name", "genres")}, "genre": genre, "items": anime.unify(self.user, items), "skip": skip,
+        self.send_json({"catalog": {k: c[k] for k in ("type", "id", "name", "genres")}, "genre": genre, "items": picks.hide_cards(self.uid, anime.unify(self.user, items)), "skip": skip,
                         "more": len(items) >= 20})
 
     def api_tv_addon_meta(self, qs, type_, item):
@@ -3591,6 +3681,8 @@ class AddonRoutes:
             certs = []   # (no age ratings for now: everything else still works)
         if kind.startswith("anime"):
             genres = {k: v for k, v in genres.items() if k != tmdb.ANIMATION}
+        if kind == "series":   # (TMDB has no Horror, Thriller or Romance for shows: those chips are its keywords: the owner's f5)
+            genres = {**genres, **{i: n for i, n, _ in picks.SHOW_KEYWORD_CHIPS}}
         return genres, services, certs
 
     def api_tv_addon_discover_options(self, qs):
@@ -3612,70 +3704,34 @@ class AddonRoutes:
                                   {"id": "oldest", "name": "Oldest"}, {"id": "votes", "name": "Most rated"}, {"id": "title", "name": f"A to Z ({title})"}],
                         "ratings": [0, 5, 6, 7, 8], "certs": certs,
                         "languages": [] if kind.startswith("anime") else [{"id": k, "name": v} for k, v in tmdb.LANGUAGES],
-                        "runtimes": [{"id": k, "name": n} for k, n in zip(("short", "mid", "long"), lengths[tmdb.KINDS[kind]])],
+                        # (shows: no length, TMDB knows too few: the owner's f6)
+                        "runtimes": [] if tv else [{"id": k, "name": n} for k, n in zip(("short", "mid", "long"), lengths["movie"])],
+                        "moods": [{"id": m["id"], "name": m["name"]} for m in picks.MOODS],
+                        "talky": kind == "series",   # (shows: talk, news, soaps and reality are left out unless asked for)
                         "statuses": [{"id": "running", "name": "Still running"}, {"id": "ended", "name": "Ended"}] if tv else [],
                         "networks": [{"id": k, "name": v} for k, v in tmdb.NETWORKS] if tv else []})
 
     def api_tv_addon_discover(self, qs):
         """?type=movie|series|anime|animemovie &genres=18,35 &match=all|any &without=27 &from= &to= (years) &rating=
-        &cert=PG-13 (films) &lang=ko &runtime=short|mid|long &status=running|ended &network=213 (shows) &services=8,337
-        &unseen=1 &sort= &page= (genre=: one genre, as older links have it)"""
+        &cert=PG-13 (films) &lang=ko &runtime=short|mid|long (films) &status=running|ended &network=213 &talky=1 (shows)
+        &services=8,337 &mood= (picks.MOODS) &unseen=1 &sort= &page= (genre=: one genre, as older links have it).
+        Titles marked Not for me are always left out, and with unseen=1 what this profile watched; a page that comes
+        out short is filled from TMDB's next ones (up to 3: the owner's f4) and says the page to ask for next."""
         app.need_access(self.user, "tv_addons")
-        kind = self.q1(qs, "type", "movie")
-        if kind not in tmdb.KINDS:
-            raise ValueError("type is movie, series, anime or animemovie")
-        tv = tmdb.KINDS[kind] == "tv"
-        genres, services, certs = self.discover_options(kind)
-
-        def num(k, lo, hi):
-            v = self.q1(qs, k)
-            if not v:
-                return None
-            if not v.isdigit() or not lo <= int(v) <= hi:
-                raise ValueError(f"{k} must be {lo} to {hi}")
-            return int(v)
-
-        def ids(k, known, what, most=10):
-            out = []
-            for x in [x for x in self.q1(qs, k).split(",") if x][:most]:
-                if not x.isdigit() or int(x) not in known:
-                    raise ValueError(f"no such {what}")
-                if int(x) not in out:
-                    out.append(int(x))
-            return out
-
-        def one(k, allowed, what):
-            v = self.q1(qs, k)
-            if v and v not in allowed:
-                raise ValueError(f"no such {what}" + ("" if allowed else " here"))
-            return v or None
-        y0, y1, rating, page = num("from", 1900, 2100), num("to", 1900, 2100), num("rating", 0, 9), num("page", 1, 500) or 1
-        want = ids("genres", genres, "genre") + ids("genre", genres, "genre", 1)
-        want = list(dict.fromkeys(want))
-        without = [x for x in ids("without", genres, "genre") if x not in want]
-        match = one("match", ("all",) if kind.startswith("anime") else ("all", "any"), "way to match genres") or "all"
-        sort = self.q1(qs, "sort", "popular")
-        if sort not in tmdb.SORTS:
-            raise ValueError("no such sort")
-        cert = one("cert", certs, "age rating")
-        lang = one("lang", () if kind.startswith("anime") else [k for k, _ in tmdb.LANGUAGES], "language")
-        runtime = one("runtime", tmdb.RUNTIMES["movie"], "length")
-        status = one("status", tmdb.STATUS if tv else (), "status")
-        network = num("network", 1, 10 ** 6)
-        if network and (not tv or network not in dict(tmdb.NETWORKS)):
-            raise ValueError("no such network here")
-        svc = ids("services", {x["id"] for x in services}, "streaming service here")
-        unseen = one("unseen", ("0", "1"), "unseen") == "1"
-        r = tmdb_cached(("tmdbdiscover", kind, tuple(want), match, tuple(without), y0, y1, rating, cert, lang, runtime, status, network,
-                         tuple(svc), sort, page, tmdb.REGION), 1800,
-                        tmdb.discover, kind, want, y0, y1, rating or None, svc, sort, page, match=match, without=without, cert=cert,
-                        lang=lang, runtime=runtime, status=status, network=network)
-        if unseen:
-            seen_ids, seen_names = app.store.watched_marks(self.uid)
-            keep = [i for i in r["items"] if (i["kind"], i.get("tmdb")) not in seen_ids
-                    and (i["kind"], (i.get("name") or "").lower(), str(i.get("year") or "")) not in seen_names]
-            r = {**r, "items": keep, "hidden": len(r["items"]) - len(keep)}
-        self.send_json(r)
+        args = discover_args(self, qs)
+        page = args.pop("page")
+        unseen = args.pop("unseen")
+        items, hidden, at, more = [], 0, page, True
+        for _ in range(3):
+            r = discover_page(args, at)
+            more = r["more"]
+            keep = picks.leave_out(self.uid, r["items"]) if unseen else picks.hide_cards(self.uid, r["items"])
+            hidden += len(r["items"]) - len(keep)
+            items += [c for c in keep if all(c["id"] != x["id"] for x in items)]
+            at += 1
+            if len(items) >= 14 or not more:
+                break
+        self.send_json({"items": items, "page": page, "next": at if more else None, "more": more, "hidden": hidden if unseen else 0})
 
     # -- where else it streams (when your addon finds nothing): TMDB's providers, each opening a search on that site;
     # without TMDB, a search on JustWatch
@@ -3908,7 +3964,7 @@ class AddonRoutes:
         self.send_json({"connected": False})
 
 
-class TVRoutes(anime.AnimeRoutes, alerts.AlertsRoutes, introdb.IntroRoutes, AddonRoutes):
+class TVRoutes(anime.AnimeRoutes, alerts.AlertsRoutes, introdb.IntroRoutes, picks.PickRoutes, AddonRoutes):
     """Mixed into app.Handler, so these run with the same session, limits and helpers."""
 
     def tv_cookie(self):
@@ -5174,7 +5230,12 @@ class TVRoutes(anime.AnimeRoutes, alerts.AlertsRoutes, introdb.IntroRoutes, Addo
         return {"items": mix(youtube, encore), "youtube": bool(youtube), "seeds": len(seeds), "youtube_error": err}
 
     def api_tv_hidden(self, qs):
-        self.send_json(app.store.hidden(self.uid))
+        self.send_json(self.hidden_all())
+
+    def hidden_all(self):
+        """Videos and channels (Not interested), and movies and shows (Not for me: picks.py)."""
+        return {**app.store.hidden(self.uid), "title": [{"id": r["key"], "label": r["name"], "created": r["at"]}
+                                                       for r in app.store.taste_rows(self.uid, ("not",))]}
 
     def api_tv_hide(self, qs):
         """{"video": {...}} or {"channel": {"id", "title"}}, with "on": false to undo."""
@@ -5186,10 +5247,21 @@ class TVRoutes(anime.AnimeRoutes, alerts.AlertsRoutes, introdb.IntroRoutes, Addo
         elif body.get("channel"):
             c = clean_channel(body["channel"])
             app.store.set_hidden(self.uid, "channel", c["id"], c["title"], on)
+        elif isinstance(body.get("title"), dict):   # a movie or a show: Not for me, or taken off ({"title": {"id": its key}})
+            t = body["title"]
+            if on:
+                app.need_access(self.user, "tv_addons")
+                picks.taste_set(self.uid, {**t, "verdict": "not"})
+            else:
+                k = str(t.get("id") or "")
+                if not re.match(r"^(movie|series):(tmdb:\d{1,9}|tt\d{5,10}|kitsu:\d{1,9})$", k):
+                    raise ValueError("which title?")
+                app.store.taste_clear(self.uid, k)
+                swr_drop(("titlerecs", self.uid))
         else:
             raise ValueError("say which video or channel")
         swr_drop(("tvrecs", self.uid))   # For you is worked out again without it
-        self.send_json(app.store.hidden(self.uid))
+        self.send_json(self.hidden_all())
 
     def api_tv_android_latest(self, qs):
         self.send_json(self.android_build("android-tv", "EncoreTV.apk"))
@@ -5375,5 +5447,5 @@ ROUTES = [
     ("POST", r"^/api/admin/tv/addons$", TVRoutes.api_admin_tv_addon_add, True),
     ("POST", r"^/api/admin/tv/addons/(\d{1,9})$", TVRoutes.api_admin_tv_addon_edit, True),
     ("DELETE", r"^/api/admin/tv/addons/(\d{1,9})$", TVRoutes.api_admin_tv_addon_remove, True),
-] + anime.ROUTES + alerts.ROUTES + introdb.ROUTES
+] + anime.ROUTES + alerts.ROUTES + introdb.ROUTES + picks.ROUTES
 

@@ -506,9 +506,12 @@ def main():
               o["certs"] == ["G", "PG", "PG-13", "R"] and {"id": "ko", "name": "Korean"} in o["languages"] and [x["id"] for x in o["runtimes"]] == ["short", "mid", "long"]
               and o["statuses"] == [] and o["networks"] == [] and o["match"] == ["all", "any"])
         os_ = a.j("/api/tv/addon/discover/options?type=series")
-        check("Discover options for shows: status and networks, episode lengths, no age ratings",
+        check("Discover options for shows: status and networks, no episode lengths (the owner's f6), no age ratings, the talk shows' chip",
               os_["certs"] == [] and [x["id"] for x in os_["statuses"]] == ["running", "ended"] and {"id": 213, "name": "Netflix"} in os_["networks"]
-              and os_["runtimes"][0]["name"].startswith("Episodes"))
+              and os_["runtimes"] == [] and os_["talky"] is True and o["talky"] is False)
+        check("Discover options for shows: Horror, Thriller and Romance chips (TMDB's keywords: the owner's f5), and the moods",
+              {"Horror", "Thriller", "Romance"} <= {g["name"] for g in os_["genres"]} and "Horror" not in [g["name"] for g in o["genres"]]
+              and [m["id"] for m in os_["moods"]] == ["funny", "edge", "mind", "scary", "family", "gems", "critics"])
         oa = a.j("/api/tv/addon/discover/options?type=anime")
         check("Discover options for anime: no Animation genre, no language, genres all at once", oa["languages"] == [] and oa["match"] == ["all"]
               and "Animation" not in [g["name"] for g in oa["genres"]])
@@ -520,7 +523,8 @@ def main():
               and q.get("primary_release_date.gte") == "2000-01-01" and q.get("primary_release_date.lte") == "2024-12-31"
               and q.get("vote_average.gte") == "7" and q.get("vote_count.gte") == "200" and q.get("sort_by") == "vote_average.desc"
               and q.get("page") == "2" and "flatrate" in q.get("with_watch_monetization_types", ""))
-        check("Discover: what's on that service", [i["id"] for i in d["items"]] == ["tmdb:101"] and d["more"] and d["page"] == 2)
+        check("Discover: what's on that service; a short page filled from TMDB's next ones, to the last (the owner's f4)",
+              [i["id"] for i in d["items"]] == ["tmdb:101"] and not d["more"] and d["next"] is None and d["page"] == 2)
         check("Discover: all services", len(a.j("/api/tv/addon/discover?type=movie")["items"]) == 2)
         calls("tmdb")
         a.j("/api/tv/addon/discover?type=movie&genres=18,35&match=any&without=16&cert=PG-13&lang=ko&runtime=mid&sort=title&unseen=0")
@@ -534,9 +538,17 @@ def main():
         check("Discover: all of the genres; one both wanted and not: wanted", q.get("with_genres") == "18,35" and q.get("without_genres") == "16")
         a.j("/api/tv/addon/discover?type=series&status=ended&network=49&runtime=short&sort=oldest&genre=18")
         q = next(c for c in calls("tmdb") if c["path"].endswith("/discover/tv"))["query"]
-        check("Discover shows: ended, first aired on HBO, short episodes, oldest first (an older link's one genre still works)",
-              q.get("with_status") == "3|4" and q.get("with_networks") == "49" and q.get("with_runtime.lte") == "29" and "with_runtime.gte" not in q
-              and q.get("sort_by") == "first_air_date.asc" and q.get("with_genres") == "18" and "certification.lte" not in q)
+        check("Discover shows: ended, first aired on HBO, oldest first (an older link's one genre still works); no episode length; no talk shows",
+              q.get("with_status") == "3|4" and q.get("with_networks") == "49" and "with_runtime.lte" not in q and "with_runtime.gte" not in q
+              and q.get("sort_by") == "first_air_date.asc" and q.get("with_genres") == "18" and "certification.lte" not in q
+              and q.get("without_genres") == "10767,10763,10766,10764")
+        a.j("/api/tv/addon/discover?type=series&talky=1")
+        q = next(c for c in calls("tmdb") if c["path"].endswith("/discover/tv"))["query"]
+        check("Discover shows: talk, news, soaps and reality when asked for", "without_genres" not in q)
+        a.j("/api/tv/addon/discover?type=movie&rating=8&sort=newest")
+        q = next(c for c in calls("tmdb") if c["path"].endswith("/discover/movie"))["query"]
+        check("Discover: a floor of votes on every sort (the owner's f1) and nothing that isn't out yet (f2)",
+              q.get("vote_count.gte") == "20" and q.get("primary_release_date.lte") == time.strftime("%Y-%m-%d"))
         a.j("/api/tv/addon/discover?type=anime&genres=18,35&sort=votes")
         q = next(c for c in calls("tmdb") if c["path"].endswith("/discover/tv"))["query"]
         check("Discover anime: animation and all the genres, most rated", q.get("with_genres") == "16,18,35" and q.get("sort_by") == "vote_count.desc")
@@ -550,6 +562,63 @@ def main():
               and an["items"][0]["anime"] and an["items"][0]["kind"] == "series")
         check("Discover: Anime films", a.j("/api/tv/addon/discover?type=animemovie")["items"][0]["name"] == "Anime Film")
         check("a Discover card opens its title (TMDB id -> the addon's IMDb id)", a.j("/api/tv/addon/meta/movie/tmdb:101")["id"] == "tt0000001")
+        # --- Discover that picks for you (picks.py, the owner's answers of 2026-12-21): moods, keyword chips, Not for me,
+        # the For you tab's rows, Surprise me, thumbs and the taste builder
+        calls("tmdb")
+        a.j("/api/tv/addon/discover?type=movie&mood=funny")
+        q = next(c for c in calls("tmdb") if c["path"].endswith("/discover/movie"))["query"]
+        check("a mood: its own genres, what it leaves out and its length (Short and funny)",
+              q.get("with_genres") == "35" and q.get("without_genres") == "18,27" and q.get("with_runtime.lte") == "100")
+        a.j("/api/tv/addon/discover?type=series&mood=scary")
+        q = next(c for c in calls("tmdb") if c["path"].endswith("/discover/tv"))["query"]
+        check("a mood for shows by TMDB's keywords (Scary: horror)", q.get("with_keywords") == "9001|9002" and not q.get("with_genres"))
+        a.j("/api/tv/addon/discover?type=series&genres=900001,18")
+        q = next(c for c in calls("tmdb") if c["path"].endswith("/discover/tv"))["query"]
+        check("shows' Horror chip: TMDB's keyword, beside a real genre (the owner's f5)", q.get("with_keywords") == "9001" and q.get("with_genres") == "18")
+        check("a mood it doesn't know is refused", a.req("/api/tv/addon/discover?type=movie&mood=sleepy")[0] == 400)
+        before = [i["id"] for i in a.j("/api/tv/addon/discover?type=movie")["items"]]
+        nf = a.j("/api/tv/hidden", method="POST", body={"title": {"kind": "movie", "id": "tmdb:102", "name": "Recommended Film", "tmdb": 102}})
+        after = a.j("/api/tv/addon/discover?type=movie")
+        check("Not for me: kept, and out of Discover from then on (the owner's r2)",
+              "tmdb:102" in before and "tmdb:102" not in [i["id"] for i in after["items"]] and [x["label"] for x in nf["title"]] == ["Recommended Film"])
+        rows = a.j("/api/tv/addon/discover/rows?type=movie")
+        check("Discover's For you tab: Trending this week, without what's Not for me", [i["id"] for i in rows["trending"]] in (["tmdb:101"], [])
+              and "tmdb:102" not in [i["id"] for i in rows["trending"]] and rows["fresh"] == [] and rows["startnew"] == [])
+        srows = a.j("/api/tv/addon/discover/rows?type=series")
+        check("Discover's For you tab for shows: Start something new opens its first episode",
+              all(i.get("play", "").endswith(":1:1") for i in srows["startnew"]))
+        sp = b.j("/api/tv/addon/surprise?kind=movie")   # (b: nothing watched, so Test Movie's there to pick)
+        check(f"Surprise me: up to three picks, each one your addon has a version of (the owner's s3, s4) ({[(p['id'], p['slot']) for p in sp['picks']]})",
+              1 <= len(sp["picks"]) <= 3 and all(p["ready"] and p["slot"] in ("safe", "stretch", "wild") and p["kind"] == "movie" for p in sp["picks"])
+              and "tmdb:101" in [p["id"] for p in sp["picks"]] and isinstance(sp["said"], str))
+        check("Surprise me: then not the same ones again this time (seen)",
+              "tmdb:101" not in [p["id"] for p in b.j("/api/tv/addon/surprise?kind=movie&seen=tmdb:101")["picks"]])
+        check("Surprise me: never a title marked Not for me", "tmdb:102" not in [p["id"] for p in a.j("/api/tv/addon/surprise?kind=movie")["picks"]])
+        sq = a.j("/api/tv/addon/surprise?kind=either&q=Test%20Actor")
+        check("Surprise me from a search: a person's films and shows", sq["said"] == "From Test Actor's films and shows")
+        sk = a.j("/api/tv/addon/surprise?kind=either&q=heist")
+        check("Surprise me from a search: other words as TMDB's keywords", sk["said"] == "About \u201cheist\u201d")
+        s45 = a.j("/api/tv/addon/surprise?kind=movie&time=45")
+        check("Surprise me with 45 minutes: no film whose length isn't known to fit", s45["picks"] == [])
+        sm = a.j("/api/tv/addon/surprise?kind=movie&type=movie&mood=funny")
+        check("Surprise me from Discover's choices", sm["said"] == "From your choices in Discover")
+        for bad in ("kind=book", "time=30", "with=abc", "with=99999", "type=book&genres=18"):
+            check(f"Surprise me: a choice it doesn't know is refused ({bad})", a.req(f"/api/tv/addon/surprise?{bad}")[0] in (400, 403))
+        check("Watch together: the profiles on this TV to pick with (none on a browser without Who's watching?)",
+              isinstance(a.j("/api/tv/addon/together")["profiles"], list))
+        a.j("/api/tv/addon/taste", method="POST", body={"kind": "movie", "id": "tt0000003", "name": "Another Film", "verdict": "up"})
+        check("thumbs up after watching: kept (the owner's r3)", a.j("/api/tv/addon/taste?kind=movie&id=tt0000003")["verdict"] == "up")
+        a.j("/api/tv/addon/taste", method="POST", body={"kind": "movie", "id": "tt0000003", "name": "Another Film", "verdict": "clear"})
+        check("thumbs: taken back", a.j("/api/tv/addon/taste?kind=movie&id=tt0000003")["verdict"] is None)
+        for bad in ({"kind": "book", "id": "tt0000003", "verdict": "up"}, {"kind": "movie", "id": "../x", "verdict": "up"},
+                    {"kind": "movie", "id": "tt0000003", "verdict": "meh"}):
+            check(f"thumbs: a bad one is refused ({bad['kind']}, {bad['id']}, {bad['verdict']})", a.req("/api/tv/addon/taste", "POST", bad)[0] == 400)
+        ts = a.j("/api/tv/addon/taste/start")
+        check("the taste builder: well-known films and shows, not watched, not answered", isinstance(ts["items"], list)
+              and "tmdb:102" not in [i["id"] for i in ts["items"]])
+        a.j("/api/tv/hidden", method="POST", body={"title": {"id": "movie:tmdb:102"}, "on": False})
+        check("Not for me: taken off again (Settings)", "tmdb:102" in [i["id"] for i in a.j("/api/tv/addon/discover?type=movie")["items"]]
+              and a.j("/api/tv/hidden")["title"] == [])
         # --- versions got ready early (a movie's page, a show's next episode, Continue watching)
         pf = a.j("/api/tv/addon/prefetch", method="POST", body={"items": [{"kind": "movie", "item": "tt0000003"}, {"kind": "book", "item": "x"},
                                                                           {"kind": "series", "item": "../x"}]})
@@ -862,7 +931,7 @@ def main():
         fy = a.j("/api/tv/addon/foryou?fresh=1")
         check("For you: an anime by its Kitsu id brings anime (found on TMDB by name)", "tmdb:202" in [i["id"] for i in fy["items"]])
         d = a.j("/api/tv/addon/discover?type=movie&unseen=1")
-        check("Discover: hide what I've watched (by its TMDB id)", [i["id"] for i in d["items"]] == ["tmdb:102"] and d["hidden"] == 1)
+        check("Discover: hide what I've watched (by its TMDB id; each page it filled from counts)", [i["id"] for i in d["items"]] == ["tmdb:102"] and d["hidden"] >= 1)
         check("Discover: and only for the profile that watched it", len(b.j("/api/tv/addon/discover?type=movie&unseen=1")["items"]) == 2)
 
         # --- shows you follow, new episodes, Next Up
