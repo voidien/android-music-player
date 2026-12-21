@@ -40,7 +40,7 @@
   now steps on a Live TV channel with the controls up too. The app part reaches the box with the next app build.
 - **The switch, prepared, not released** (branch `roadie/switch` in `../encore-wt-switch`, fork `encore-switch`;
   `docs/new-look-switch-plan.md` §B lists what's done; the fork branch is on the forge): **GitHub's Checks green**
-  (run 50419973727 on 0.3.1; rebased onto 0.3.3 on 2026-12-21 and run again, branch `roadie/ci-<commit>`; the fork's `encore-switch` a644c548c is local and on the forge as `encore-switch-0303`). **The owner's day: Wednesday 30 December** (s9a); before it, B8
+  (run 50726608516, 2026-12-21, rebased onto 0.3.3; two tv_web_test checks that failed once each now wait properly; the fork's `encore-switch` a644c548c is local and on the forge as `encore-switch-0303`). **The owner's day: Wednesday 30 December** (s9a); before it, B8
   (a pass on the onn box as the test profile). Release it then with `tools/release.sh gh 0.3.3 <0.3.N> …` after
   rebasing onto whatever's out by then (`web-tv/next` as that release built it; regenerate `next-source` from
   `encore-switch` rebased onto the fork's `encore`). Found on the way: tests that
