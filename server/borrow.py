@@ -51,6 +51,11 @@ class BorrowError(Exception):
     pass
 
 
+def _find_version(found, v):
+    import addons
+    return addons.find_version(found, v)
+
+
 def setup(app_module):
     global app, ROOT
     app = app_module
@@ -398,12 +403,12 @@ def start(uid, a, kind, item, v, auto=False, donor=None, picked=False):
     failed)."""
     import tv
     found = tv.addon_streams_for(uid, a, kind, item)
-    s = next((x for x in found if x["public"]["v"] == v), None)
+    s = _find_version(found, v)
     if not s:
         raise LookupError("that version is gone")
     row = app.store.borrow_get(uid, kind, item, v)
     if donor:
-        d = next((x for x in donors(found, s) if x["public"]["v"] == donor), None)
+        d = _find_version(donors(found, s), donor)
         if not d:
             raise LookupError("That version has no English audio to give")
         if row and row["status"] != "failed" and (row["info"].get("donor") == donor or row["id"] in _BUSY):
@@ -489,7 +494,7 @@ def _donor(jid, uid, a, kind, item, v, info, tdur):
     import debrid
     import tv
     found = tv.addon_streams_for(uid, a, kind, item)
-    s = next((x for x in found if x["public"]["v"] == v), None)
+    s = _find_version(found, v)
     order = [info["donor"]] + [x["public"]["v"] for x in (donors(found, s) if s else []) if x["public"]["v"] != info["donor"]]
     first = None
     for dv in order[:DONORS_TRIED]:
@@ -717,7 +722,7 @@ def ahead(uid, a, user, kind, item, v):
     if not (dub or before):
         return None, "not wanted"
     found = tv.addon_streams_for(uid, a, kind, item)
-    s = next((x for x in found if x["public"]["v"] == v), None)
+    s = _find_version(found, v)
     if not s:
         return None, "that version is gone"
     if not (wants_english(s["public"]) or (before and unknown(s["public"]))):
@@ -774,7 +779,7 @@ class BorrowRoutes:
         import tv
         kind, item, v = self._borrow_args({"kind": self.q1(qs, "kind"), "item": self.q1(qs, "item"), "v": self.q1(qs, "v")})
         found = tv.addon_streams_for(self.uid, self.addon(), kind, item)
-        s = next((x for x in found if x["public"]["v"] == v), None)
+        s = _find_version(found, v)
         if not s:
             raise LookupError("that version is gone")
         row = app.store.borrow_get(self.uid, kind, item, v)

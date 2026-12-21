@@ -61,6 +61,11 @@ _TOLD = {}                                   # (profile, hash) -> its progress w
 _CACHE, _CACHE_LOCK = {}, threading.Lock()   # (what, profile, ...) -> (at, value): the account's list, links, details
 
 
+def _find_version(found, v):
+    import addons
+    return addons.find_version(found, v)
+
+
 def setup(app_module):
     global app
     app = app_module
@@ -566,7 +571,7 @@ class DebridRoutes:
         if kind not in ("movie", "series") or not isinstance(item, str) or not isinstance(v, str):
             raise ValueError("kind, item and v")
         found = self.addon_streams(self.addon(), kind, item)
-        s = next((x for x in found if x["public"]["v"] == v), None)
+        s = _find_version(found, v)
         if not s:
             raise LookupError("That version isn't in your addon's list any more: open Versions… again")
         return kind, item, s

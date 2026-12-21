@@ -1,5 +1,14 @@
 [
  {
+  "version": "0.3.7",
+  "date": "2026-12-21",
+  "title": "A film or episode no longer loses its version when you come back to it, and Trakt no longer refuses a pause right at the start",
+  "notes": [
+   "Coming back to a film or an episode after a while (paused, or the Versions list left open) no longer says \"that version is gone\" and jumps to another version: the same file is found again even when your addon describes it a little differently now (whether it's cached, how many seeders)",
+   "Pausing or stopping in a title's first moments no longer sends Trakt a pause it refuses (Trakt keeps a place only from 1% in)"
+  ]
+ },
+ {
   "version": "0.3.5",
   "date": "2026-12-21",
   "title": "YouTube no longer fails now and then over your sign-in, and Server stats counts fewer false problems",
@@ -513,14 +522,6 @@
   "title": "For you for movies and shows is a row on Home, in both looks",
   "notes": [
    "Home: For you for movies and shows, as a row after Your list"
-  ]
- },
- {
-  "version": "0.2.352",
-  "date": "2026-12-15",
-  "title": "Your phone's Next and Previous work the new look playing in a browser",
-  "notes": [
-   "The new look in a browser: your phone's Next and Previous move its player on or back"
   ]
  }
 ]

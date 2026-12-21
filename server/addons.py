@@ -445,6 +445,21 @@ def version_key(s):
     return hashlib.sha256(sig.encode()).hexdigest()[:16]
 
 
+# each version id's file (its name and size), for find_version: an addon's text about a version can change between two
+# asks (a debrid service's "cached" mark, seeders...) and its id with it; the same file was on iota under 2-3 ids, and a
+# player back after the 30 min the list is kept got "that version is gone" (solo 10, 2026-12-21)
+_FILE_OF = {}
+
+
+def find_version(found, v):
+    """The version with this id in a list of them, or the same file (name and size) under the id it has now; None."""
+    s = next((x for x in found if x["public"]["v"] == v), None)
+    f = None if s or not v else _FILE_OF.get(v)
+    if not f:
+        return s
+    return next((x for x in found if (x["public"].get("filename"), x["public"].get("size")) == f), None)
+
+
 def clean_stream(s):
     """One version: what the page shows ("public") and what the server keeps (the link, headers to send)."""
     if not isinstance(s, dict):
@@ -467,6 +482,10 @@ def clean_stream(s):
               "cached": cached_of(name + "\n" + desc), "pack": pack_of(" ".join((name, desc, filename))),
               "binge": _s(hints.get("bingeGroup"), 200) or None,
               "subtitles": sum(1 for x in s.get("subtitles") or [] if isinstance(x, dict))}
+    if filename:   # (find_version)
+        if len(_FILE_OF) > 50000:
+            _FILE_OF.clear()
+        _FILE_OF[public["v"]] = (filename, public["size"])
     h = hash_of(s, name + "\n" + desc)
     public["hashed"] = bool(h)
     if h:   # (which torrent, without its hash: release_key tells a pack's plainly named files apart by it)

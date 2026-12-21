@@ -1185,6 +1185,15 @@ def main():
                 break
             time.sleep(0.1)
         check("Trakt live progress: playing again, then stopped partway: Trakt keeps the place", [c["scrobble"] for c in sc] == ["start", "pause"])
+        for playing, pos in ((True, 10), (False, 12)):   # (paused in its first 1%: Trakt takes no pause there, 422)
+            a.j("/api/tv/playing", method="POST", body={"device": tv, "video": ep2, "pos": pos, "dur": 2400, "playing": playing})
+        a.j("/api/tv/playing", method="POST", body={"device": tv, "stopped": True})
+        sc = []
+        for _ in range(20):
+            sc += [c for c in calls("trakt") if c.get("scrobble")]
+            time.sleep(0.1)
+        check(f"Trakt live progress: paused or stopped in the first 1%, no pause sent (Trakt refuses one) ({[c['scrobble'] for c in sc]})",
+              [c["scrobble"] for c in sc] == ["start"])
         ps = {}
         for _ in range(50):
             ps = a.j("/api/tv/positions")["positions"]

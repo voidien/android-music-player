@@ -1903,7 +1903,7 @@ def version_source(uid, a, kind, item, v):
     """Where the server itself reads a version from (borrowed tracks, borrow.py): the profile's Real-Debrid link when
     it's on the account, else the addon's link when the addon says it's ready; (stream, None) when it isn't (its link
     would only bring the debrid service's "not cached yet" clip). Never handed to a device."""
-    s = next((x for x in addon_streams_for(uid, a, kind, item) if x["public"]["v"] == v), None)
+    s = addons.find_version(addon_streams_for(uid, a, kind, item), v)
     if not s:
         raise LookupError("that version is gone")
     h = s.get("hash")
@@ -1952,7 +1952,7 @@ def check_subs(uid, user, a, kind, item, v):
                 return
             if app.store.borrow_get(uid, kind, item, v):   # (English sound borrowed for it: no subtitles needed)
                 return
-            s = next((x for x in addon_streams_for(uid, a, kind, item) if x["public"]["v"] == v), None)
+            s = addons.find_version(addon_streams_for(uid, a, kind, item), v)
             if s and subsync.wanted(user, item, s["public"]):
                 subsync.start(uid, a, kind, item, v)
         except Exception as e:
@@ -2092,7 +2092,8 @@ def trakt_what(v):
 
 # Trakt's live progress (the owner's roadmap, item 5): what each device plays, from its heartbeat. Only a change goes
 # to Trakt: playing (start), paused or stopped partway (pause: Trakt keeps the place, for any app). Finishing goes from
-# the position route (trakt_send: stop, which marks it watched).
+# the position route (trakt_send: stop, which marks it watched). Trakt takes a pause only from 1% to below 80% (else
+# 422, "Progress should be at least 1.0% to pause": iota's log, a few a week), so one in the first 1% isn't sent.
 SCROBBLES, SCROBBLES_LOCK = {}, threading.Lock()   # (profile, device) -> {"id", "what", "state", "progress"}
 FINISHED = {}   # (profile, video id) -> when it was finished here (its last heartbeat doesn't leave a paused place)
 
@@ -2112,7 +2113,7 @@ def trakt_beat(uid, did, v, pos, dur, playing, stopped):
     with SCROBBLES_LOCK:
         last = SCROBBLES.get((uid, did))
         if last and (stopped or vid != last["id"]):   # it stopped, or something else plays: where it was
-            if last["state"] == "playing" and last["progress"] < 80 and now - FINISHED.get((uid, last["id"]), 0) > 3600:
+            if last["state"] == "playing" and 1 <= last["progress"] < 80 and now - FINISHED.get((uid, last["id"]), 0) > 3600:
                 sends.append(("pause", last["what"], last["progress"]))
             SCROBBLES.pop((uid, did), None)
             last = None
@@ -2123,7 +2124,7 @@ def trakt_beat(uid, did, v, pos, dur, playing, stopped):
                 if not last or last["state"] != state:
                     if state == "playing" and progress < 95:
                         sends.append(("start", what, progress))
-                    elif state == "paused" and last and progress < 80:
+                    elif state == "paused" and last and 1 <= progress < 80:
                         sends.append(("pause", what, progress))
                 SCROBBLES[(uid, did)] = {"id": vid, "what": what, "state": state, "progress": progress}
     if sends:
@@ -2985,7 +2986,7 @@ class AddonRoutes:
         if not at:
             raise ValueError("That isn't an episode of a show's list")
         show, season, episode, _ = at
-        ver = next((s["public"] for s in addon_streams_for(self.uid, a, "series", item) if s["public"]["v"] == v), None)
+        ver = (addons.find_version(addon_streams_for(self.uid, a, "series", item), v) or {}).get("public")
         if ver is None:
             raise app.HTTPError(404, "That version isn't one of this episode's now")
         key = addons.release_key(ver, season)
@@ -3162,7 +3163,7 @@ class AddonRoutes:
             # known: the owner's pick; a pinned one, with the English audio got for it, whatever its speed)
             speed, runtime = self.device_speed(), self.runtime_of(a, type_, item)
             ready = [x for x in ready if fits(version_kbps(x["public"], runtime), speed) is not False] or ready
-        s = next((x for x in found if x["public"]["v"] == v), None) if v else (ready[0] if ready else found[0] if found else None)
+        s = addons.find_version(found, v) if v else (ready[0] if ready else found[0] if found else None)
         if not s:
             if v and found:
                 raise LookupError("that version is gone: pick another")
@@ -3295,9 +3296,9 @@ class AddonRoutes:
         picked = {}
 
         def resolve(fresh=False):
-            s = next((x for x in self.addon_streams(a, type_, item, fresh) if x["public"]["v"] == v), None)
+            s = addons.find_version(self.addon_streams(a, type_, item, fresh), v)
             if not s and not fresh:
-                s = next((x for x in self.addon_streams(a, type_, item, True) if x["public"]["v"] == v), None)
+                s = addons.find_version(self.addon_streams(a, type_, item, True), v)
             if not s:
                 raise LookupError("that version is gone")
             h = picked["h"] = s.get("hash")
