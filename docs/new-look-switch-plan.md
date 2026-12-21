@@ -70,7 +70,7 @@ own pages, as it starts and as a new hash while it's up), B3 (the worker leaves 
 off, kept as "0"), B5 (`toTodays`, Today's page, an alert it has no page for, the PIN lock's fallback: `/classic/`),
 B6 (`NewLook.open` stays put at `/classic/`; Who's watching? starts the new look again at `/`, or at `/next/` when
 opened there), B7 in part (tv_smoke_test's switch checks; tv_web_test's today's-page blocks at `/classic/`, the Try it
-blocks rewritten, the TV's pairing QR opening the new look at `/`, the app starting at `/`). Rebased onto 0.3.4 (2026-12-21; the fork's `encore-switch` onto its `encore` with Discover, a225aec91). Left:
+blocks rewritten, the TV's pairing QR opening the new look at `/`, the app starting at `/`). Rebased onto 0.3.4 (2026-12-21; the fork's `encore-switch` onto its `encore` with Discover, a225aec91). Then onto 0.3.9 (the same day: `roadie/switch-0309`, the fork's `encore-switch-0309` 311ef276c on its `encore` c513a7d33). Left:
 GitHub's Checks green on it (runs so far fixed what they found: today's sign-in, a phone's Play in the app, the remote's
 reach checks); B8 the box pass.
 
