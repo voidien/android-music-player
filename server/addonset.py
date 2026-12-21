@@ -149,18 +149,24 @@ def call(p, fn, *args, **kw):
     name (Server stats → Speed), and its health kept (Profiles & server → Addons)."""
     row = fn == "catalog" and not kw.get("search") and len(args) >= 2   # (a row: its health kept, cathealth.py)
     t = time.monotonic()
+    unknown = None
     with timings.timed(label(p), fn + (" (search)" if kw.get("search") else "")):
         try:
             out = getattr(p["impl"], fn)(*args, **kw) if p["impl"] else getattr(addons, fn)(p["base"], *args, **kw)
+        except addons.NotDescribed as e:   # (it answered: a title it doesn't know. Not in Speed's failures, What went
+            unknown = e                    # wrong or its health: iota, 2026-12-21, ~66 a day were this)
+            _health(p, None)
         except addons.AddonError as e:
             _health(p, str(e))
             if row:
                 _row_health(p, args, time.monotonic() - t, error=str(e))
             raise
-        _health(p, None)
-        if row:
-            _row_health(p, args, time.monotonic() - t, items=len(out) if isinstance(out, list) else 0)
-        return out
+        if unknown is None:
+            _health(p, None)
+            if row:
+                _row_health(p, args, time.monotonic() - t, items=len(out) if isinstance(out, list) else 0)
+            return out
+    raise unknown
 
 
 def _row_health(p, args, secs, items=None, error=None):

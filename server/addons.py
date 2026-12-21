@@ -51,6 +51,10 @@ class AddonError(Exception):
     """The addon didn't answer usefully (a message for the profile)."""
 
 
+class NotDescribed(AddonError):
+    """The addon answered, without details for this title: it doesn't know it (not a failure of the addon's)."""
+
+
 # ------------------------------------------------------------ addresses
 def _hostport(u):
     host = (u.hostname or "").lower()
@@ -226,7 +230,7 @@ def clean_meta(d, kind):
     """A title's page: its details and, for a show, every episode (by season)."""
     t = clean_title(d, kind)
     if not t:
-        raise AddonError("the addon didn't describe this title")
+        raise NotDescribed("the addon didn't describe this title")
     t["runtime"] = _s(d.get("runtime"), 30)
     t["cast"] = [_s(c, 80) for c in (d.get("cast") or []) if isinstance(c, str)][:12]
     t["director"] = [_s(c, 80) for c in (d.get("director") or []) if isinstance(c, str)][:4]
