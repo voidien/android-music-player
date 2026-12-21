@@ -5486,6 +5486,8 @@ try {
       ok(await on(() => (document.querySelectorAll("[data-ui=surprise-pick]").length === 2))
         && await sp.evaluate(() => fetch("/api/tv/hidden").then((r) => r.json()).then((d) => (d.title || []).some((x) => x.id === "movie:tt77011"))),
         "(0.3.4) Surprise me: Not for me takes it away, kept on the server");
+      ok(await on(() => document.activeElement?.closest("[data-ui=surprise-pick]")?.dataset.slot === "stretch"),
+        `(0.3.8) Surprise me: after Not for me the remote is on the pick in its place, not lost (the onn box, 2026-12-21; on ${await sp.evaluate(() => document.activeElement?.outerHTML.slice(0, 80))})`);
       await sp.evaluate(() => fetch("/api/tv/hidden", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title: { id: "movie:tt77011" }, on: false }) }));
       await sp.focus("[data-name=three-more]");
       await sp.keyboard.press("Enter");

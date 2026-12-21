@@ -24161,10 +24161,10 @@ index 000000000..fa25e1c83
 +}
 diff --git a/packages/web/src/features/discover/surprise.tsx b/packages/web/src/features/discover/surprise.tsx
 new file mode 100644
-index 000000000..86062c620
+index 000000000..3e379a30f
 --- /dev/null
 +++ b/packages/web/src/features/discover/surprise.tsx
-@@ -0,0 +1,384 @@
+@@ -0,0 +1,404 @@
 +/*
 + * Encore TV: Surprise me (the owner's Discover page, s1-s6 and i1), a screen of its own (`#/surprise`) that Back
 + * closes. Three picks, each one the addons have versions of (s4): a safe one, a stretch and a wildcard (s3). Left and
@@ -24396,6 +24396,21 @@ index 000000000..86062c620
 +    );
 +    if (card) focusOn(card);
 +  }, [firstId, got.isFetching, round]);
++  // (Not for me with the remote: its card goes, and the focus with it; the pick in its place takes it, else Three more)
++  const refocus = React.useRef<number | null>(null);
++  React.useEffect(() => {
++    const at = refocus.current;
++    if (at == null) return;
++    refocus.current = null;
++    const cards =
++      box.current?.querySelectorAll<HTMLElement>('[data-ui=poster-card]') ?? [];
++    const to =
++      cards[Math.min(at, cards.length - 1)] ??
++      document.querySelector<HTMLElement>(
++        '[data-ui=surprise-page] [data-name=three-more]'
++      );
++    if (to) focusOn(to);
++  }, [gone]);
 +  const said = got.data?.said ?? '';
 +  const name = (
 +    profiles.data?.profiles?.find((p) => String(p.id) === together) ?? {}
@@ -24515,7 +24530,10 @@ index 000000000..86062c620
 +            data-ui="surprise-wait"
 +            className="flex items-center gap-3 py-16 text-[--muted]"
 +          >
-+            <LoadingSpinner className="m-0 size-6" />
++            <LoadingSpinner
++              containerClass="h-auto w-auto flex-none"
++              iconClass="m-0 size-6"
++            />
 +            <Trans>Picking three that are ready to play…</Trans>
 +          </div>
 +        ) : !picks.length ? (
@@ -24537,9 +24555,11 @@ index 000000000..86062c620
 +                pick={p}
 +                said={said}
 +                onNotForMe={() =>
-+                  void notForMe(titleItem(p), () =>
-+                    setGone((g) => [...g, p.id])
-+                  )
++                  void notForMe(titleItem(p), () => {
++                    if (usingKeys() && box.current?.contains(keyboardFocus()))
++                      refocus.current = picks.findIndex((x) => x.id === p.id);
++                    setGone((g) => [...g, p.id]);
++                  })
 +                }
 +              />
 +            ))}
