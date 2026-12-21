@@ -125,6 +125,20 @@ CREATE TABLE IF NOT EXISTS tv_hidden (
   created REAL NOT NULL,
   PRIMARY KEY (user_id, kind, item_id)
 );
+-- Encore TV movies and shows: Not for me, thumbs after watching, the taste builder's answers (picks.py). key
+-- "movie:tmdb:12" or "series:tt…" (a watch's key), alt the same title's other id; verdict loved|up|down|not
+CREATE TABLE IF NOT EXISTS tv_taste (
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  key TEXT NOT NULL,
+  alt TEXT,
+  kind TEXT NOT NULL,
+  tmdb INTEGER,
+  name TEXT NOT NULL,
+  genre_ids TEXT NOT NULL,
+  verdict TEXT NOT NULL,
+  at REAL NOT NULL,
+  PRIMARY KEY (user_id, key)
+);
 -- Encore TV: where you stopped in each video (Continue watching, on every device), the queue,
 -- and Watch Later
 CREATE TABLE IF NOT EXISTS tv_positions (
@@ -1198,6 +1212,47 @@ def set_hidden(uid, kind, item_id, label, on):
             raise ValueError("too many hidden videos and channels; unhide some first")
         c.execute("INSERT OR REPLACE INTO tv_hidden (user_id, kind, item_id, label, created) VALUES (?,?,?,?,?)",
                   (uid, kind, item_id, label, time.time()))
+
+
+# ------------------------------------------------- Encore TV movies and shows: Not for me, thumbs, the taste builder
+MAX_TASTE = 5000
+
+
+def taste_put(uid, key, alt, kind, tmdb, name, genre_ids, verdict):
+    c = conn()
+    with c:
+        c.execute("BEGIN IMMEDIATE")
+        if not c.execute("SELECT 1 FROM tv_taste WHERE user_id=? AND key=?", (uid, key)).fetchone() and \
+                c.execute("SELECT COUNT(*) FROM tv_taste WHERE user_id=?", (uid,)).fetchone()[0] >= MAX_TASTE:
+            raise ValueError("too many titles marked; take some off first")
+        c.execute("INSERT OR REPLACE INTO tv_taste (user_id, key, alt, kind, tmdb, name, genre_ids, verdict, at) VALUES (?,?,?,?,?,?,?,?,?)",
+                  (uid, key, alt, kind, tmdb, name, json.dumps(genre_ids), verdict, time.time()))
+
+
+def taste_clear(uid, key):
+    _tx("DELETE FROM tv_taste WHERE user_id=? AND (key=? OR alt=?)", (uid, key, key))
+
+
+def taste_rows(uid, verdicts):
+    marks = ",".join("?" * len(verdicts))
+    return [{"key": r["key"], "alt": r["alt"], "kind": r["kind"], "tmdb": r["tmdb"], "name": r["name"],
+             "genre_ids": json.loads(r["genre_ids"]), "verdict": r["verdict"], "at": r["at"]}
+            for r in conn().execute(f"SELECT * FROM tv_taste WHERE user_id=? AND verdict IN ({marks}) ORDER BY at DESC", (uid, *verdicts))]
+
+
+def taste_keys(uid, verdicts):
+    """Every id (key and alt) of this profile's titles with these verdicts."""
+    out = set()
+    for r in taste_rows(uid, verdicts):
+        out.add(r["key"])
+        if r["alt"]:
+            out.add(r["alt"])
+    return out
+
+
+def taste_of(uid, key):
+    r = conn().execute("SELECT verdict FROM tv_taste WHERE user_id=? AND (key=? OR alt=?) ORDER BY at DESC", (uid, key, key)).fetchone()
+    return r["verdict"] if r else None
 
 
 # ------------------------------------------------- Encore TV: positions, queue, Watch Later

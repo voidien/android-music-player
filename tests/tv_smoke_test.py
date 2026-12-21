@@ -579,9 +579,9 @@ def main():
         check("don't recommend this channel", me.j("/api/tv/recommended")["items"] == [] and h["channel"][0]["label"] == "Fake Channel")
         me.j("/api/tv/hidden", method="POST", body={"channel": {"id": "UCfakechannel00000000001"}, "on": False})
         me.j("/api/tv/hidden", method="POST", body={"video": {"id": "vvvvvvvvvv2"}, "on": False})
-        check("undo brings them back", len(me.j("/api/tv/recommended")["items"]) == 2 and me.j("/api/tv/hidden") == {"video": [], "channel": []})
+        check("undo brings them back", len(me.j("/api/tv/recommended")["items"]) == 2 and me.j("/api/tv/hidden") == {"video": [], "channel": [], "title": []})
         check("hide needs a video or channel", me.req("/api/tv/hidden", method="POST", body={})[0] == 400)
-        check("someone else's hidden list is theirs", other.j("/api/tv/hidden") == {"video": [], "channel": []})
+        check("someone else's hidden list is theirs", other.j("/api/tv/hidden") == {"video": [], "channel": [], "title": []})
         me.j("/api/me/youtube", method="POST", body={"headers": "cookie: SAPISID=abc; other=1"})
         r = me.j("/api/tv/recommended?fresh=1")
         check("signed in: YouTube's picks mixed in, without shorts or what you've seen",

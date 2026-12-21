@@ -335,6 +335,39 @@ their player on Encore's streams, the rest of Encore TV, then the switch to `/`.
   Home's rows, a row as a library, a show's seasons and episodes, a movie's cast, a person, the heart and Your list, search,
   Play opening today's player).
 
+## Discover that picks for you (0.3.4, the owner's Discover page)
+
+The owner (2026-12-21): "an option to pull a random movie based on the search or based on no search and just a
+recommendation … right now you have to change the filters, and then I don't think they filter right"; the decisions
+page CyWdJxDquKR2N9f5YC7KLJ (memory `discover-page-2026-12-21`), then "don't make it clunky to navigate on the remote.
+That's very important". Only in the new look; none of it for a kids profile (`picksOffered()`; the routes aren't in
+`kids.ALLOW`).
+
+- **Filters that filter right** (`tmdb.discover`, `tv.discover_args`/`discover_page`): a floor of 20 votes on every
+  sort (f1), nothing not out yet (f2), shows without talk, news, soaps and reality unless the "talky" chip is on (f3,
+  `TALKY`), a short page filled from TMDB's next ones, up to 3 (f4; the answer's `page` is the last one used, `next`
+  the one to ask for), Horror/Thriller/Romance as TMDB keywords for shows (f5), no episode length (f6).
+- **Discover's two views** (`?tview=foryou|browse`; Browse when anything is set): the remote starts on Surprise me
+  (`data-nav-start` on the modes row), For you · Browse beside it. For you is rows only (`features/discover/
+  for-you.tsx`; `GET /api/tv/addon/discover/rows`): For you (the taste builder's card first for a fresh profile),
+  Because you watched X (up to 2), Trending this week, New on your services, Start something new (OK plays S1E1).
+  Browse: one row of the 7 moods (`picks.MOODS`, `GET /api/tv/addon/moods`) with Filters (n) first, which opens every
+  control in a side panel (Back closes it); the summary as one line that isn't focusable; the grid.
+- **Surprise me** (`server/picks.py` `surprise`, `GET /api/tv/addon/surprise`; page `/surprise`, `features/discover/
+  surprise.tsx`): three picks, a safe bet, a stretch and a wildcard, each one the profile's addons have a version of
+  (s4; a few asked at once, `READY_CHECKS`; a slot that found nothing takes a spare another found). From nothing: For
+  you, then popular (s2); from Discover: its own question; from a search: a person's titles, a title's More like this,
+  or the words as TMDB keywords (s5); Anime its own. Film · Show · Either and the time (45 min / 2 h) kept on the
+  device (`encore.surprise`), With… another profile on this TV's Who's watching? (Watch together), Three more
+  (`seen=`), Not for me under each. Reached from Discover, Home's For you row (its first tile), Search ("Surprise me
+  from this") and Anime's header: one press each.
+- **Not for me** (r2): the hold-OK menu and Surprise me; `POST /api/tv/hidden {title}` hides it everywhere (Discover,
+  Surprise, For you, rows), teaches For you (`titlerecs` dislikes), and is listed in Hidden → Movies and shows.
+- **Taste** (`tv_taste` in store.py; `GET`/`POST /api/tv/addon/taste`): the taste builder (`/taste`, five answers a
+  poster, 10 to finish) and Did you like it? at a film's end credits (r3: `next-episode.tsx`, films of 20 min or more
+  not yet answered, at the outro or the last 6%; in the TV app's player a third button on `UpNextCard.kt`, `also`,
+  from app 1.0.204: an older app shows Liked it and Close). Shows keep their next- or last-episode card.
+
 ## How playback works
 
 1. `/api/tv/play/<id>?caps=…`: the device says which codecs it decodes **in hardware** and up to what size

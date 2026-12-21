@@ -713,6 +713,13 @@ def tmdb(path, query, host):
         return ok({"id": 502, "name": "Test Director", "known_for_department": "Directing",
                    "combined_credits": {"cast": [], "crew": [{**m(101, "Test Movie (TMDB)"), "media_type": "movie", "job": "Director"},
                                                              {**m(101, "Test Movie (TMDB)"), "media_type": "movie", "job": "Writer"}]}})
+    if p == "/search/keyword":   # (picks.py: shows' Horror chip, the moods' words)
+        kws = {"horror": 9001, "supernatural horror": 9002, "thriller": 9003, "time travel": 9004, "heist": 9005}
+        word = q.get("query", "").lower()
+        return ok({"results": [{"id": kws[word], "name": word}] if word in kws else []})
+    if p in ("/trending/movie/week", "/trending/tv/week"):
+        return ok({"results": [tv(301, "Test Show (TMDB)"), tv(302, "Similar Show")] if p.endswith("tv/week")
+                   else [m(102, "Recommended Film", (35,)), m(101, "Test Movie (TMDB)")]})
     if p == "/search/person":
         return ok({"results": [{**actor, "known_for_department": "Acting"}] if q.get("query", "").lower() in ("test actor", "a. actor") else []})
     return 404, b'{"status_message": "not found"}', "application/json"

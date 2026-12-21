@@ -1,5 +1,18 @@
 [
  {
+  "version": "0.3.4",
+  "date": "2026-12-21",
+  "title": "Discover that picks for you: Surprise me, For you first, moods, and filters that filter right",
+  "notes": [
+   "Surprise me: three picks, a safe bet, a stretch and a wildcard, each one ready to play. From nothing, from Discover's choices, or from a search (a person, a title's More like this, or any words). Film, show or either, a time limit, and Watch together with another profile. On Discover, Home, Search and Anime, one press away",
+   "Discover opens on For you: rows picked for you, Because you watched, Trending this week, New on your services, and Start something new, which plays a show's first episode",
+   "Browse has seven moods in one row, and every filter in a panel behind Filters, so the remote has less to cross",
+   "Discover's filters filter right: no titles with only a handful of votes, nothing not out yet, no talk shows, news, soaps or reality unless you ask, and a short page fills up from the next ones. Shows have Horror, Thriller and Romance",
+   "Not for me, in a title's hold-OK menu and Surprise me, hides a title everywhere and teaches For you. Hidden lists it, with Show again",
+   "A taste builder for a new profile, and at a film's end credits: Did you like it? (Not really needs the Encore TV app's next update)"
+  ]
+ },
+ {
   "version": "0.3.3",
   "date": "2026-12-19",
   "title": "Get it ready shows on your phone as it happens, wherever it was asked",
@@ -507,14 +520,6 @@
   "title": "Your phone's remote sees what the new look plays in a browser, and works it",
   "notes": [
    "The new look in a browser tells your phone's remote what it plays, and does what the remote says"
-  ]
- },
- {
-  "version": "0.2.350",
-  "date": "2026-12-15",
-  "title": "The new look's remote has the phone's typing notification",
-  "notes": [
-   "The new look's remote: the typing notification when the TV opens a text box"
   ]
  }
 ]

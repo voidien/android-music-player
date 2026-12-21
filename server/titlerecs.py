@@ -43,10 +43,13 @@ def anime_share(seed_list):
     return sum(s["weight"] for s in seed_list if s["w"].get("anime")) / total if total else 0.0
 
 
-def rank(seed_list, recs_of, exclude=()):
+def rank(seed_list, recs_of, exclude=(), dislikes=None):
     """recs_of: {seed key: [TMDB cards, best first]}. Returns cards with "why" and "score", best first, leaving
-    out `exclude` (ids "tmdb:<n>" already watched)."""
+    out `exclude` (ids "tmdb:<n>" already watched). dislikes: {genre id: how many titles marked Not for me have it}:
+    a card counts less for each of its genres there, more so the more often (at most halved)."""
     exclude = set(exclude)
+    dislikes = dislikes or {}
+    most = max(dislikes.values(), default=0)
     genres, anime = top_genres(seed_list), anime_share(seed_list) >= 0.3
     score, best, why = {}, {}, {}
     for s in seed_list:
@@ -59,6 +62,8 @@ def rank(seed_list, recs_of, exclude=()):
                 pts *= 1.2
             if anime and c.get("anime"):
                 pts *= 1.3
+            if most:
+                pts *= max(0.5, 1.0 - 0.25 * sum(dislikes.get(g, 0) / most for g in c.get("genre_ids") or []))
             score[cid] = score.get(cid, 0) + pts
             best.setdefault(cid, c)
             if pts > why.get(cid, (0, ""))[0]:
