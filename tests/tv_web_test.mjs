@@ -2367,7 +2367,7 @@ try {
     await page.waitForFunction(() => /Test Movie/.test(document.body?.innerText || "") && /Another Film/.test(document.body?.innerText || ""), null, { timeout: 15000 });
     await noError("a row as a library");
     // TMDB's Discover as two more libraries (Discover only: Home's rows stay your addon's)
-    await page.goto(BASE + "/next/#/discover/view:movie:tmdb?genre=Comedy");
+    await page.goto(BASE + "/next/#/discover/view:movie:tmdb?genre=Comedy&tview=browse");
     await page.waitForFunction(() => /All movies \(TMDB\)/.test(document.body?.innerText || "") && /Test Movie \(TMDB\)/.test(document.body?.innerText || ""), null, { timeout: 15000 });
     await noError("TMDB's films as a library in Discover, by its genres");
     // Your list (the Library) as a library in Discover, its statuses as its genres (0.2.219); not a row on Home
@@ -5382,8 +5382,11 @@ try {
       const dp = await dctx.newPage();
       const last = () => Object.fromEntries(asks.at(-1) || []);
       const until = async (fn, ms = 15000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (fn()) return true; await new Promise((r) => setTimeout(r, 200)); } return false; };
-      await dp.goto(BASE + "/next/#/discover/view:movie:tmdb");
-      await dp.waitForSelector("[data-ui=tmdb-discover] [data-name=tmdb-genre]", { timeout: 30000 });
+      // (0.3.4, the owner's Discover page: For you first, these behind Browse's Filters, a panel that slides in)
+      const panel = async () => { await dp.click("[data-name=tmdb-filters]", { timeout: 30000 });
+        await dp.waitForSelector("[role=dialog] [data-name=tmdb-genre]", { timeout: 30000 }); };
+      await dp.goto(BASE + "/next/#/discover/view:movie:tmdb?tview=browse");
+      await panel();
       ok(await until(() => asks.length > 0) && last().type === "movie" && !last().genres,
         `the new look: all of TMDB's movies, nothing set (${JSON.stringify(last())})`);
       await dp.click('[data-name=tmdb-genre][data-value="18"]');
@@ -5409,7 +5412,7 @@ try {
       const hash = await dp.evaluate(() => location.hash);
       ok(/tgenres=18/.test(hash) && /twithout=27/.test(hash) && /tfrom=1990/.test(hash) && /tunseen=1/.test(hash), `the new look's Discover: the filters are in the address (${hash})`);
       await dp.reload();
-      await dp.waitForSelector("[data-ui=tmdb-discover] [data-name=tmdb-genre]", { timeout: 30000 });
+      await panel();
       ok(await until(() => last().genres === "18" && last().lang === "ko") && await dp.$('[data-name=tmdb-genre][data-value="27"][data-state=not]'),
         `the new look's Discover: the filters come back with the page (${JSON.stringify(last())})`);
       await dp.click('[data-name=tmdb-kind][data-value=animemovie]');
@@ -5436,6 +5439,73 @@ try {
       await dctx.unrouteAll({ behavior: "ignoreErrors" });
       await dctx.close();
       await noError("Discover's own filters in the new look");
+    }
+    {   // (0.3.4, the owner's Discover page) Discover that picks for you, easy with a remote: For you first, Surprise me
+      // and For you · Browse over it; Browse's moods and one Filters button (its panel: Back closes it); Surprise me's
+      // three (from Discover's choices, or For you with Film · Show · Either kept), Three more, Not for me
+      const sctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, storageState: await ctx.storageState() });
+      const sasks = [];
+      const PICK = (n, slot) => ({ type: "title", kind: "movie", id: `tt770${n}`, name: `Pick ${n}`, year: 2010, poster: null, slot,
+        why: slot === "safe" ? "Because you watched Test Movie" : "A wildcard", ready: 3, runtime: 100 });
+      await sctx.route(/\/api\/tv\/addon\/surprise\?/, (r) => { const q = new URL(r.request().url()).searchParams; sasks.push(q); const b = sasks.length * 10;
+        return r.fulfill({ json: { picks: [PICK(b + 1, "safe"), PICK(b + 2, "stretch"), PICK(b + 3, "wild")], said: "Picked for you", left: 40 } }).catch(() => {}); });
+      await sctx.addInitScript(() => { localStorage.setItem("encore.newLook", "1"); if (!sessionStorage.getItem("s-fresh")) { localStorage.removeItem("encore.surprise"); sessionStorage.setItem("s-fresh", "1"); } });
+      const sp = await sctx.newPage();
+      const on = (fn, ms = 20000) => waitFor(sp, fn, null, { timeout: ms }).then(() => true, () => false);
+      await sp.goto(BASE + "/next/#/discover/view:movie:tmdb");
+      await sp.waitForSelector("[data-ui=tmdb-discover][data-view=foryou] [data-ui=discover-foryou]", { timeout: 30000 });
+      await sp.keyboard.press("ArrowDown");
+      ok(await on(() => document.activeElement?.getAttribute("data-name") === "surprise-me"),
+        "(0.3.4) the new look's Discover: For you first, the remote starting on Surprise me");
+      await sp.keyboard.press("ArrowRight");
+      await sp.keyboard.press("ArrowRight");
+      ok(await on(() => /tview=browse/.test(location.hash) && !!document.querySelector("[data-ui=tmdb-moods] [data-name=tmdb-filters]")),
+        "(0.3.4) the new look's Discover: Right and Right is Browse, its moods and one Filters button over the grid");
+      await sp.focus("[data-name=tmdb-filters]");
+      await sp.keyboard.press("Enter");
+      ok(await on(() => !!document.querySelector("[role=dialog] [data-name=tmdb-genre]") && !!document.querySelector("[role=dialog]")?.contains(document.activeElement)),
+        "(0.3.4) the new look's Discover: OK on Filters opens its panel, the remote in it");
+      await sp.keyboard.press("Escape");
+      ok(await on(() => !document.querySelector("[role=dialog] [data-name=tmdb-genre]") && document.activeElement?.getAttribute("data-name") === "tmdb-filters"),
+        "(0.3.4) the new look's Discover: Back closes the panel, the remote back on Filters");
+      await sp.focus('[data-name=tmdb-mood][data-value=scary]');
+      await sp.keyboard.press("Enter");
+      ok(await on(() => /tmood=scary/.test(location.hash) && /^Scary · movies/.test(document.querySelector("[data-ui=tmdb-summary]")?.textContent || "")),
+        "(0.3.4) the new look's Discover: a mood, said in the line over the grid");
+      await sp.focus("[data-name=surprise-me]");
+      await sp.keyboard.press("Enter");
+      await sp.waitForSelector("[data-ui=surprise-pick]", { timeout: 20000 });
+      const a1 = Object.fromEntries(sasks.at(-1) || []);
+      ok(a1.src === undefined && a1.mood === "scary" && a1.type === "movie" && a1.kind === "movie" && (await sp.$$("[data-ui=surprise-pick]")).length === 3
+        && !(await sp.$("[data-ui=surprise-kind]")),
+        `(0.3.4) Surprise me from Browse: three picks from Discover's choices, no Film · Show · Either there (${JSON.stringify(a1)})`);
+      ok(await on(() => document.activeElement?.closest("[data-ui=surprise-pick]")?.dataset.slot === "safe"), "(0.3.4) Surprise me: the remote on the first pick");
+      await sp.keyboard.press("ArrowDown");
+      ok(await on(() => document.activeElement?.getAttribute("data-name") === "not-for-me"), "(0.3.4) Surprise me: Down is that pick's Not for me");
+      await sp.keyboard.press("Enter");
+      ok(await on(() => (document.querySelectorAll("[data-ui=surprise-pick]").length === 2))
+        && await sp.evaluate(() => fetch("/api/tv/hidden").then((r) => r.json()).then((d) => (d.title || []).some((x) => x.id === "movie:tt77011"))),
+        "(0.3.4) Surprise me: Not for me takes it away, kept on the server");
+      await sp.evaluate(() => fetch("/api/tv/hidden", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title: { id: "movie:tt77011" }, on: false }) }));
+      await sp.focus("[data-name=three-more]");
+      await sp.keyboard.press("Enter");
+      ok(await on(() => !!document.querySelector('[data-ui=surprise-pick][data-id="movie:tt77021"]')) && (sasks.at(-1)?.get("seen") || "") === "tt77011,tt77012,tt77013",
+        `(0.3.4) Surprise me: Three more, not the three before (${sasks.at(-1)?.get("seen")})`);
+      // from Home's tile: For you, Film · Show · Either kept on this device
+      await sp.goto(BASE + "/next/#/surprise");
+      await sp.waitForSelector("[data-ui=surprise-kind]", { timeout: 20000 });
+      await sp.click('[data-name=surprise-kind][data-value=series]');
+      ok(await on(() => !!document.querySelector("[data-ui=surprise-pick]")) && sasks.at(-1)?.get("kind") === "series" && !sasks.at(-1)?.get("mood"),
+        "(0.3.4) Surprise me on its own: For you's, Show picked");
+      await sp.reload();
+      await sp.waitForSelector("[data-ui=surprise-kind]", { timeout: 20000 });
+      ok(await on(() => document.querySelector('[data-name=surprise-kind][data-value=series]')?.getAttribute("aria-pressed") === "true") && sasks.at(-1)?.get("kind") === "series",
+        "(0.3.4) Surprise me: Show is kept on this device");
+      await sp.goto(BASE + "/next/#/");
+      ok(await on(() => !!document.querySelector("[data-ui=pick-tile][data-name=surprise]"), 30000), "(0.3.4) Home: Surprise me, the For you row's first card");
+      await sctx.unrouteAll({ behavior: "ignoreErrors" });
+      await sctx.close();
+      await noError("Discover that picks for you");
     }
     {   // (0.2.403, the owner: "make the default list on Discover the TMDB one" for Movies and Shows, unless you picked
       // another there on this device; Anime keeps its own lists)
@@ -5991,6 +6061,29 @@ try {
       ok(!!playing && appCard?.button === "More like this" && appCard?.dismiss === "Close" && !appCard?.seconds && appShow,
         `(0.2.425) the new look through the TV app's player: after a show's last episode out the app's card is More like this, nothing counting down, and it opens the show's page (${JSON.stringify(appCard)}, ${ep.url()})`);
       await ectx.close();
+      // (0.3.4, the owner's r3) a film's end credits in the TV app's player: Did you like it?, its third button Not really
+      const fctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, storageState: await ctx.storageState() });
+      await fctx.addInitScript(FAKE);
+      await fctx.addInitScript(() => {
+        window.EncoreTVAndroid.isTV = () => true;
+        localStorage.setItem("encore.newLook", "1"); localStorage.setItem("encore.next.appPlayer", "1");
+      });
+      const told = [];
+      await fctx.route(/\/api\/tv\/addon\/taste(\?|$)/, (r) => {
+        if (r.request().method() === "POST") { told.push(r.request().postDataJSON()); return r.fulfill({ json: { ok: true } }); }
+        return r.fulfill({ json: { verdict: told.length ? told.at(-1).verdict : null } });
+      });
+      const fp = await fctx.newPage();
+      await fp.goto(BASE + "/next/#/play/movie:tt0000001");
+      const filmOn = await waitFor(fp, () => window.__fake.log.filter((l) => l[0] === "play").map((l) => l[1]).find((p) => /tt0000001/.test(p.id))?.id, null, { timeout: 30000 }).catch(() => null);
+      await fp.evaluate(() => { window.__fake.P.dur = 1800; window.__fake.P.pos = 1760; });
+      const thumbsCard = await waitFor(fp, () => window.__fake.log.filter((l) => l[0] === "upNext" && l[1]).map((l) => l[1]).find((c) => /like it/.test(c.label)), null, { timeout: 15000 }).catch(() => null);
+      await fp.evaluate((id) => { window.__fake.P.hold = true; window.__encoreTVNative(JSON.stringify({ type: "upnext", id, go: "also" })); }, filmOn);
+      const saidDown = await (async () => { for (let i = 0; i < 50 && !told.length; i++) await fp.waitForTimeout(200); return told.at(-1); })();
+      ok(!!filmOn && thumbsCard?.label === "Did you like it?" && /Liked it/.test(thumbsCard?.button) && /Not really/.test(thumbsCard?.also || "") && thumbsCard?.dismiss === "Close"
+        && saidDown?.verdict === "down" && saidDown?.kind === "movie" && /tt0000001/.test(saidDown?.id || ""),
+        `(0.3.4) the new look through the TV app's player: at a film's end credits the app's card asks Did you like it?, and its third button tells For you Not really (${JSON.stringify(thumbsCard)}, ${JSON.stringify(saidDown)})`);
+      await fctx.close();
     }
     {   // (0.2.426, the audit's m4) on a computer: a ⋮ on the card under the mouse opens its menu, and Ctrl-click or a
       // middle click on an episode plays it in a new tab

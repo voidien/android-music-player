@@ -1,5 +1,19 @@
 # Handover for the next Claude session (2026-11-03, updated 2026-11-06 late evening)
 
+## 2026-12-21: Discover that picks for you (0.3.4)
+
+- **Asked:** a random film or show from a search or from nothing, filters that filter right, easy spontaneous picks
+  with recommendations. Brainstormed with an agent; the decisions page CyWdJxDquKR2N9f5YC7KLJ (19 answers, memory
+  `discover-page-2026-12-21`), then the owner: "don't make it clunky to navigate on the remote" and "Yes" to a
+  remote-first layout (docs/encore-tv.md "Discover that picks for you").
+- **Built** in worktree `../encore-wt-discover` (branch `roadie/discover`) and fork worktree `../encore-web-discover`
+  (branch `encore-discover`, off `encore`): server `picks.py`, `tmdb.py`, `tv.py`, `store.py` `tv_taste`,
+  `titlerecs.py` dislikes; the fork's `features/discover/`, `lib/encore/picks.ts`; app `UpNextCard.kt` (a third
+  button, `also`: needs TV app 1.0.204, **not published**, the owner's OK). TV-size shots of each screen, walked with
+  the arrow keys, sent to the owner.
+- **The switch** (`roadie/switch`, rebased onto 0.3.3 and green, run 50726608516) needs rebasing onto 0.3.4 before
+  Wed 30 Dec; the fork's rebased switch is `encore-switch-0303` on the forge (`encore-switch` there is stale).
+
 ## 2026-12-18 from 21:45 UTC: a 4-hour /solo stretch (9): 0.3.0
 
 - **The briefing (memory `briefing-2026-12-18-solo9`):** the owner answered the whole stretch-8 page (FrCtNU…,

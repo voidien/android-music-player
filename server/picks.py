@@ -282,7 +282,7 @@ def fits_time(c, minutes):
 def pick(uid, a, bands, minutes, check=True):
     """From bands [(slot, [cards in a random order])], one card for each slot: fits the time, and (check) the addon
     has a version of it. The candidates' versions are asked for together, a few for each slot at once."""
-    chosen, used, asked = {}, set(), 0
+    chosen, used, asked, spare = {}, set(), 0, []
     queues = {slot: [c for c in cards] for slot, cards in bands}
     lock = threading.Lock()
     for _ in range(3):
@@ -316,6 +316,12 @@ def pick(uid, a, bands, minutes, check=True):
         for slot, c in todo:
             if slot not in chosen and got.get(c["id"]):
                 chosen[slot] = {**c, "ready": True}
+            elif got.get(c["id"]):
+                spare.append(c)
+    # (a small pool: a slot that found nothing of its own takes a spare one another slot found with a version)
+    for slot in queues:
+        if slot not in chosen and spare:
+            chosen[slot] = {**spare.pop(0), "ready": True}
     return chosen
 
 

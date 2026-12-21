@@ -27,6 +27,8 @@ import kotlin.math.roundToInt
  * Up next, over the player in its bottom-right corner (the page decides when: an episode's credits, a YouTube video's
  * last seconds): the next one's picture and title, Play now and Cancel, and a countdown when it will start by itself.
  * The answer goes to the page as {type: "upnext", id, go: "now" | "auto" | "cancel"}; it plays the next one (or not).
+ * Did you like it? at a film's end credits (the owner's Discover page, r3) has a third button between them ("also":
+ * Not really), answering "also".
  */
 @UnstableApi
 class UpNextCard(private val activity: MainActivity, private val view: PlayerView) {
@@ -46,6 +48,7 @@ class UpNextCard(private val activity: MainActivity, private val view: PlayerVie
     private val sub = TextView(activity).apply { setTextColor(0xB3FFFFFF.toInt()); textSize = 13f; maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
     private val play = Button(activity).apply { text = "Play now"; isAllCaps = false; setOnClickListener { answer("now") } }
     private val cancel = Button(activity).apply { text = "Cancel"; isAllCaps = false; setOnClickListener { answer("cancel") } }
+    private val also = Button(activity).apply { isAllCaps = false; visibility = View.GONE; setOnClickListener { answer("also") } }
     private val card = LinearLayout(activity).apply {
         orientation = LinearLayout.HORIZONTAL
         setPadding(dp(12), dp(12), dp(12), dp(12))
@@ -61,6 +64,7 @@ class UpNextCard(private val activity: MainActivity, private val view: PlayerVie
             addView(LinearLayout(activity).apply {
                 orientation = LinearLayout.HORIZONTAL
                 addView(play)
+                addView(also, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = dp(8) })
                 addView(cancel, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = dp(8) })
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
         }, LinearLayout.LayoutParams(dp(260), ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -88,7 +92,8 @@ class UpNextCard(private val activity: MainActivity, private val view: PlayerVie
 
     /** {id (the video now), label ("Next episode" or "Up next"; older pages send none), title, sub, art (the server's
      *  picture link), seconds (0: no countdown), button and dismiss (the buttons' words, when not Play now and Cancel:
-     *  after a show's last episode, More like this and Close)}, or null: gone. */
+     *  after a show's last episode, More like this and Close), and also (a third button between them, answering "also":
+     *  Did you like it?'s Not really)}, or null: gone. */
     fun set(o: JSONObject?) {
         main.removeCallbacks(tick)
         if (o == null) { hide(); return }
@@ -100,6 +105,8 @@ class UpNextCard(private val activity: MainActivity, private val view: PlayerVie
         left = o.optInt("seconds", 0).coerceIn(0, 60)
         play.text = o.optString("button").ifEmpty { "Play now" }
         cancel.text = o.optString("dismiss").ifEmpty { "Cancel" }
+        also.text = o.optString("also")
+        also.visibility = if (also.text.isNullOrEmpty()) View.GONE else View.VISIBLE
         drawLabel()
         val a = o.optString("art")
         if (a != art) { art = a; image.setImageDrawable(null); if (a.startsWith("http")) load(a) }
@@ -131,22 +138,31 @@ class UpNextCard(private val activity: MainActivity, private val view: PlayerVie
         activity.toPage(JSONObject().put("type", "upnext").put("id", id).put("go", go))
     }
 
-    /** The remote while it shows: Back is Cancel; left and right pick Play now or Cancel and OK presses it (the
+    /** The remote while it shows: Back is Cancel; left and right move along its buttons and OK presses the one on (the
      *  player's controls don't come up meanwhile). Play/pause and volume keys still reach the player. */
     fun onKey(e: KeyEvent): Boolean {
         if (forId == null) return false
         val up = e.action == KeyEvent.ACTION_UP
         when (e.keyCode) {
             KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE -> { if (up) answer("cancel") }
-            KeyEvent.KEYCODE_DPAD_LEFT -> { if (!up) play.requestFocus() }
-            KeyEvent.KEYCODE_DPAD_RIGHT -> { if (!up) cancel.requestFocus() }
+            KeyEvent.KEYCODE_DPAD_LEFT -> { if (!up) step(-1) }
+            KeyEvent.KEYCODE_DPAD_RIGHT -> { if (!up) step(1) }
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
-                if (up) (if (cancel.hasFocus()) cancel else play).performClick()
+                if (up) (buttons().firstOrNull { it.hasFocus() } ?: play).performClick()
             }
-            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> { if (!up && !play.hasFocus() && !cancel.hasFocus()) play.requestFocus() }
+            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> { if (!up && buttons().none { it.hasFocus() }) play.requestFocus() }
             else -> return false
         }
         return true
+    }
+
+    private fun buttons() = listOf(play, also, cancel).filter { it.visibility == View.VISIBLE }
+
+    /** The button left (-1) or right (1) of the one on, stopping at the ends. */
+    private fun step(by: Int) {
+        val list = buttons()
+        val at = list.indexOfFirst { it.hasFocus() }
+        list[(if (at < 0) 0 else at + by).coerceIn(0, list.size - 1)].requestFocus()
     }
 
     private fun load(url: String) {

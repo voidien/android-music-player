@@ -523,8 +523,8 @@ def main():
               and q.get("primary_release_date.gte") == "2000-01-01" and q.get("primary_release_date.lte") == "2024-12-31"
               and q.get("vote_average.gte") == "7" and q.get("vote_count.gte") == "200" and q.get("sort_by") == "vote_average.desc"
               and q.get("page") == "2" and "flatrate" in q.get("with_watch_monetization_types", ""))
-        check("Discover: what's on that service; a short page filled from TMDB's next ones, to the last (the owner's f4)",
-              [i["id"] for i in d["items"]] == ["tmdb:101"] and not d["more"] and d["next"] is None and d["page"] == 2)
+        check(f"Discover: what's on that service; a short page filled from TMDB's next ones, to the last (the owner's f4) ({[i['id'] for i in d['items']]}, {d['more']}, {d['next']}, {d['page']})",
+              [i["id"] for i in d["items"]] == ["tmdb:101"] and not d["more"] and d["next"] is None and d["page"] == 3)
         check("Discover: all services", len(a.j("/api/tv/addon/discover?type=movie")["items"]) == 2)
         calls("tmdb")
         a.j("/api/tv/addon/discover?type=movie&genres=18,35&match=any&without=16&cert=PG-13&lang=ko&runtime=mid&sort=title&unseen=0")

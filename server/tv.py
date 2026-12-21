@@ -3716,7 +3716,8 @@ class AddonRoutes:
         &cert=PG-13 (films) &lang=ko &runtime=short|mid|long (films) &status=running|ended &network=213 &talky=1 (shows)
         &services=8,337 &mood= (picks.MOODS) &unseen=1 &sort= &page= (genre=: one genre, as older links have it).
         Titles marked Not for me are always left out, and with unseen=1 what this profile watched; a page that comes
-        out short is filled from TMDB's next ones (up to 3: the owner's f4) and says the page to ask for next."""
+        out short is filled from TMDB's next ones (up to 3: the owner's f4) and says the page to ask for next ("page":
+        the last of TMDB's it used, as today's page asks for the one after it)."""
         app.need_access(self.user, "tv_addons")
         args = discover_args(self, qs)
         page = args.pop("page")
@@ -3731,7 +3732,7 @@ class AddonRoutes:
             at += 1
             if len(items) >= 14 or not more:
                 break
-        self.send_json({"items": items, "page": page, "next": at if more else None, "more": more, "hidden": hidden if unseen else 0})
+        self.send_json({"items": items, "page": at - 1, "next": at if more else None, "more": more, "hidden": hidden if unseen else 0})
 
     # -- where else it streams (when your addon finds nothing): TMDB's providers, each opening a search on that site;
     # without TMDB, a search on JustWatch
