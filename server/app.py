@@ -23,6 +23,7 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import tempfile
 import threading
 import time
 import traceback
@@ -62,7 +63,7 @@ import settings  # noqa: E402
 import tmdb  # noqa: E402
 import trakt  # noqa: E402
 
-APP_VERSION = "0.3.4"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
+APP_VERSION = "0.3.5"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
 
 # ---------------------------------------------------------------- config
 DATA_DIR = os.path.abspath(os.environ.get("DATA_DIR", "./data"))
@@ -585,9 +586,11 @@ def cookie_file(uid):
             k, v = part.strip().split("=", 1)
             if k:
                 lines.append("\t".join([".youtube.com", "TRUE", "/", "TRUE", str(exp), k, v]))
-        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        # (whole, in one step: a call at the same moment never reads half of it)
+        fd, tmp = tempfile.mkstemp(prefix=".ck-", suffix=".txt", dir=COOKIE_DIR)
         with os.fdopen(fd, "w") as f:
             f.write("\n".join(lines) + "\n")
+        os.replace(tmp, path)
     return path
 
 

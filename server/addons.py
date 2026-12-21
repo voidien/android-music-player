@@ -51,6 +51,10 @@ class AddonError(Exception):
     """The addon didn't answer usefully (a message for the profile)."""
 
 
+class NotDescribed(AddonError):
+    """The addon answered, without details for this title: it doesn't know it (not a failure of the addon's)."""
+
+
 # ------------------------------------------------------------ addresses
 def _hostport(u):
     host = (u.hostname or "").lower()
@@ -226,7 +230,7 @@ def clean_meta(d, kind):
     """A title's page: its details and, for a show, every episode (by season)."""
     t = clean_title(d, kind)
     if not t:
-        raise AddonError("the addon didn't describe this title")
+        raise NotDescribed("the addon didn't describe this title")
     t["runtime"] = _s(d.get("runtime"), 30)
     t["cast"] = [_s(c, 80) for c in (d.get("cast") or []) if isinstance(c, str)][:12]
     t["director"] = [_s(c, 80) for c in (d.get("director") or []) if isinstance(c, str)][:4]
@@ -566,18 +570,20 @@ def catalog(base, type_, cid, search=None, skip=0, genre=None):
 
 def meta(base, type_, id_, has_meta=True):
     """The addon's details for a title; Stremio's public ones (Profiles & server) when it has none."""
-    d = None
+    d, failed = None, None
     if has_meta:
         try:
             d = _get(base, "meta", type_, id_).get("meta")
-        except AddonError:
-            d = None
+        except AddonError as e:
+            failed = None if str(e) == "the addon answered 404" else e   # (404: it doesn't know the title)
     if not isinstance(d, dict) and META_FALLBACK and id_.startswith("tt"):
         d = _get(META_FALLBACK, "meta", type_, id_).get("meta")
     if not isinstance(d, dict) and META_FALLBACK and KITSU_META and re.match(r"^kitsu:\d{1,9}$", id_):
         d = _get(KITSU_META, "meta", type_, id_).get("meta")
     if not isinstance(d, dict):
-        raise AddonError("no details for this title")
+        if failed:   # (the addon failed, and nothing else had the details: a failure, not a title it doesn't know)
+            raise failed
+        raise NotDescribed("no details for this title")
     return clean_meta(d, type_)
 
 

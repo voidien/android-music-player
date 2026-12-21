@@ -1,5 +1,14 @@
 [
  {
+  "version": "0.3.5",
+  "date": "2026-12-21",
+  "title": "YouTube no longer fails now and then over your sign-in, and Server stats counts fewer false problems",
+  "notes": [
+   "YouTube's related videos and feeds no longer fail now and then with an error about the sign-in's cookies (two lookups at the same moment could catch the file half-written)",
+   "What went wrong and Speed no longer count Trakt already having your place, or an addon that doesn't know a title, as failures"
+  ]
+ },
+ {
   "version": "0.3.4",
   "date": "2026-12-21",
   "title": "Discover that picks for you: Surprise me, For you first, moods, and filters that filter right",
@@ -512,14 +521,6 @@
   "title": "Your phone's Next and Previous work the new look playing in a browser",
   "notes": [
    "The new look in a browser: your phone's Next and Previous move its player on or back"
-  ]
- },
- {
-  "version": "0.2.351",
-  "date": "2026-12-15",
-  "title": "Your phone's remote sees what the new look plays in a browser, and works it",
-  "notes": [
-   "The new look in a browser tells your phone's remote what it plays, and does what the remote says"
   ]
  }
 ]

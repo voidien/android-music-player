@@ -57,6 +57,9 @@ def _call(method, path, body=None, token=None, cap=4_000_000, timeout=None):
             data = r.read(cap + 1)
         ok = True
     except urllib.error.HTTPError as e:
+        # (live progress Trakt had already, 409: scrobble's False, not a failure in Speed or What went wrong; iota,
+        # 2026-12-17: 177 of them in a day)
+        ok = e.code == 409 and path.startswith("/scrobble/")
         raise TraktError(f"Trakt answered {e.code}", e.code)
     except (urllib.error.URLError, OSError):
         raise TraktError("Can't reach Trakt right now")
