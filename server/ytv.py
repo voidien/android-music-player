@@ -20,7 +20,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from yt import VIDEO_ID_RE, BROWSE_ID_RE, _find_all, _QuietLogger, best_thumb as _best_thumb, parse_duration
+from yt import VIDEO_ID_RE, BROWSE_ID_RE, _find_all, _QuietLogger, best_thumb as _best_thumb, parse_duration, ydl_session
 
 CHANNEL_ID_RE = re.compile(r"^UC[A-Za-z0-9_-]{22}$")
 HANDLE_RE = re.compile(r"^@[A-Za-z0-9._-]{3,100}$")
@@ -454,9 +454,8 @@ def _friendly(e):
 
 
 def _extract(url, opts):
-    import yt_dlp
     try:
-        with yt_dlp.YoutubeDL(opts) as ydl:
+        with ydl_session(opts) as ydl:
             return ydl.extract_info(url, download=False) or {}
     except Exception as e:
         raise _friendly(e) from e
@@ -600,9 +599,8 @@ def watch(vid, cookiefile=None):
 
 
 def related(vid, cookiefile=None):
-    import yt_dlp
     try:
-        with yt_dlp.YoutubeDL(_opts(cookiefile)) as ydl:
+        with ydl_session(_opts(cookiefile)) as ydl:
             ie = ydl.get_info_extractor("YoutubeTab")
             resp = ie._extract_response(item_id=vid, query={"videoId": vid}, ep="next",
                                         note="Downloading related videos")
@@ -741,7 +739,7 @@ def _record_from_start(vid, height, out_base, cookiefile, progress, stop):
 
     opts["progress_hooks"] = [hook]
     try:
-        with yt_dlp.YoutubeDL(opts) as ydl:
+        with ydl_session(opts) as ydl:
             info = ydl.extract_info(f"https://www.youtube.com/watch?v={vid}", download=True)
         path = ((info.get("requested_downloads") or [{}])[0]).get("filepath") if info else None
         if path and os.path.exists(path) and os.path.getsize(path) > 1024:
@@ -974,7 +972,7 @@ def download(vid, height, out_base, meta=None, progress=None, cookiefile=None, c
 
     opts["progress_hooks"] = [hook]
     try:
-        with yt_dlp.YoutubeDL(opts) as ydl:
+        with ydl_session(opts) as ydl:
             ydl.add_post_processor(Tags(), when="pre_process")
             info = ydl.extract_info(f"https://www.youtube.com/watch?v={vid}", download=True)
     except yt_dlp.utils.DownloadCancelled:

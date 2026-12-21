@@ -11,8 +11,11 @@ frontend only ever deals with a handful of small, stable shapes:
 A provider module must expose the functions at the bottom of this file
 (search, home, album, artist, ...). Tests swap in tests/fake_provider.py.
 """
+import contextlib
 import os
 import re
+import shutil
+import tempfile
 import threading
 import time
 import urllib.parse
@@ -603,15 +606,48 @@ def _friendly(e):
     return ProviderError("Couldn't get this song from YouTube. If this keeps happening, update yt-dlp (Account → Server).")
 
 
+@contextlib.contextmanager
+def ydl_session(opts):
+    """yt_dlp.YoutubeDL(opts), its cookie file a private copy of the profile's. yt-dlp writes the cookies back as it
+    closes, truncating the file first, so another call reading it then saw half a file ("does not look like a
+    Netscape format cookies file": iota's log, 2026-12-21, about one an hour). The copy's refreshed cookies replace
+    the profile's in one step afterwards, and only while it's still there (not after a sign-out)."""
+    import yt_dlp
+    shared = opts.get("cookiefile")
+    mine = None
+    if shared:
+        try:
+            fd, mine = tempfile.mkstemp(prefix=".ck-", suffix=".txt", dir=os.path.dirname(shared) or ".")
+            with open(shared, "rb") as src, os.fdopen(fd, "wb") as dst:
+                shutil.copyfileobj(src, dst)
+        except OSError:
+            if mine:
+                with contextlib.suppress(OSError):
+                    os.remove(mine)
+            mine = None
+        opts = {**opts, "cookiefile": mine}
+        if not mine:
+            opts.pop("cookiefile")
+    try:
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            yield ydl
+        if mine and os.path.exists(shared):
+            os.replace(mine, shared)
+            mine = None
+    finally:
+        if mine:
+            with contextlib.suppress(OSError):
+                os.remove(mine)
+
+
 def stream_info(video_id, kind="opus", cookiefile=None):
     """Resolve a playable audio URL. YouTube's URLs are tied to the server's IP and
     expire after a few hours, so the server always relays them."""
-    import yt_dlp
     opts = _ydl_opts(cookiefile)
     opts["format"] = FORMATS.get(kind, FORMATS["opus"])
     opts["skip_download"] = True
     try:
-        with yt_dlp.YoutubeDL(opts) as ydl:
+        with ydl_session(opts) as ydl:
             info = ydl.extract_info(f"https://music.youtube.com/watch?v={video_id}", download=False)
     except Exception as e:
         raise _friendly(e) from e
@@ -668,7 +704,7 @@ def download(video_id, fmt, out_base, meta=None, progress=None, cookiefile=None,
 
     opts["progress_hooks"] = [hook]
     try:
-        with yt_dlp.YoutubeDL(opts) as ydl:
+        with ydl_session(opts) as ydl:
             ydl.add_post_processor(Tags(), when="pre_process")
             info = ydl.extract_info(f"https://music.youtube.com/watch?v={video_id}", download=True)
     except yt_dlp.utils.DownloadCancelled:
