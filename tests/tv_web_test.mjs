@@ -5468,6 +5468,12 @@ try {
       await sp.keyboard.press("Escape");
       ok(await on(() => !document.querySelector("[role=dialog] [data-name=tmdb-genre]") && document.activeElement?.getAttribute("data-name") === "tmdb-filters"),
         "(0.3.4) the new look's Discover: Back closes the panel, the remote back on Filters");
+      ok(await on(() => { const row = document.querySelector("[data-ui=tmdb-moods]"), b = row?.querySelector("[data-name=tmdb-filters]");
+          if (!b || document.activeElement !== b) return false;
+          const r = row.getBoundingClientRect(), c = b.getBoundingClientRect(), s = getComputedStyle(b);
+          const ring = parseFloat(s.outlineWidth) + parseFloat(s.outlineOffset);
+          return ring > 0 && c.left - r.left >= ring && c.top - r.top >= ring && r.bottom - c.bottom >= ring; }),
+        "(0.3.9) the new look's Discover: the Filters chip's focus ring fits inside the moods row (it was cut off at the edge)");
       await sp.focus('[data-name=tmdb-mood][data-value=scary]');
       await sp.keyboard.press("Enter");
       ok(await on(() => /tmood=scary/.test(location.hash) && /^Scary · movies/.test(document.querySelector("[data-ui=tmdb-summary]")?.textContent || "")),
@@ -5486,6 +5492,8 @@ try {
       ok(await on(() => (document.querySelectorAll("[data-ui=surprise-pick]").length === 2))
         && await sp.evaluate(() => fetch("/api/tv/hidden").then((r) => r.json()).then((d) => (d.title || []).some((x) => x.id === "movie:tt77011"))),
         "(0.3.4) Surprise me: Not for me takes it away, kept on the server");
+      ok(await on(() => document.activeElement?.closest("[data-ui=surprise-pick]")?.dataset.slot === "stretch"),
+        `(0.3.8) Surprise me: after Not for me the remote is on the pick in its place, not lost (the onn box, 2026-12-21; on ${await sp.evaluate(() => document.activeElement?.outerHTML.slice(0, 80))})`);
       await sp.evaluate(() => fetch("/api/tv/hidden", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title: { id: "movie:tt77011" }, on: false }) }));
       await sp.focus("[data-name=three-more]");
       await sp.keyboard.press("Enter");
