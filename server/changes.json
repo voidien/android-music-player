@@ -1,5 +1,17 @@
 [
  {
+  "version": "0.3.11",
+  "date": "2026-12-27",
+  "title": "A Twitch stream now has its chat beside it, and its chapters",
+  "notes": [
+   "Encore TV: a stream in the Twitch tab shows its chat beside the picture, in step with it, with emotes and badges (Hide chat puts it away), and its chapters are on the time bar.",
+   "Encore TV, new look: For you under YouTube loads again, instead of \"Could not load this catalog\".",
+   "Encore TV, new look: the Compact list makes every card on Home small, not only some rows.",
+   "Encore TV app: after CH+ or CH−, the channels around the new one show even when it takes a while to open.",
+   "Encore TV, new look on a touch screen: a menu opened by holding a video stays open when you lift your finger."
+  ]
+ },
+ {
   "version": "0.3.10",
   "date": "2026-12-27",
   "title": "A Twitch tab for admins, with the streams your Ganymede records",
@@ -502,15 +514,6 @@
   "title": "The onn's own remote moves the new look again",
   "notes": [
    "The onn's own remote moves the new look on the TV again"
-  ]
- },
- {
-  "version": "0.2.367",
-  "date": "2026-12-16",
-  "title": "Your phone's remote moves the new look on the TV again, and Server stats' Zilean check counts past 100",
-  "notes": [
-   "Your phone's remote: the arrows and OK move the new look on the TV again",
-   "Server stats: Zilean's check counts up to 1000 results a search, so yours isn't called caught up too soon"
   ]
  }
 ]

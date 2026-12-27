@@ -1939,3 +1939,5 @@ its files under `/data/videos` (MP4, or HLS with fMP4 pieces), passed on with Ra
 own error text never reaches anyone. Today's page: Library → Twitch (`#/twitch`, playing as `#/play/tw:<id>`). The new
 look: Twitch in the side rail, and in the You menu on a phone (the fork's `app/twitch/page.tsx`,
 `lib/encore/twitch.ts`, items `twitch:<id>`). Tests: `tests/test_ganymede.py`.
+
+Chat and chapters (0.3.11): a stream's chapters (Ganymede's category changes) are on the seek bar; its chat shows beside the picture, in step with it (`GET /api/tv/twitch/chat/<id>?from=`, 120 s at a time). Emotes and badges come out of Ganymede's own records, through Encore. No chat over the TV app's own player.

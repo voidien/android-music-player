@@ -64,7 +64,7 @@ import settings  # noqa: E402
 import tmdb  # noqa: E402
 import trakt  # noqa: E402
 
-APP_VERSION = "0.3.10"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
+APP_VERSION = "0.3.11"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
 
 # ---------------------------------------------------------------- config
 DATA_DIR = os.path.abspath(os.environ.get("DATA_DIR", "./data"))
@@ -1506,7 +1506,7 @@ class Handler(tv.TVRoutes, pinlock.PinRoutes, kids.KidsRoutes, devices.DeviceRou
                 raise ValueError("bad path")
             qs = urllib.parse.parse_qs(url.query)
             cost = 0.1 if path.startswith(("/api/img", "/api/stream/", "/api/tv/media/", "/api/tv/file/", "/api/cast/",
-                                      "/api/tv/twitch/media/", "/api/tv/twitch/thumb/", "/api/tv/twitch/avatar/")) else 1.0
+                                      "/api/tv/twitch/media/", "/api/tv/twitch/thumb/", "/api/tv/twitch/avatar/", "/api/tv/twitch/emote/", "/api/tv/twitch/badge/")) else 1.0
             if path.startswith("/api/") and not RATE.allow(ip, cost):
                 raise HTTPError(429, "slow down")
             cast = CAST_RE.match(path)
@@ -3017,7 +3017,7 @@ A = True  # admin-only route
 # requests that aren't "how long a page waited": streams, files, pictures, apps, listening for screens (Server stats → Speed)
 UNTIMED = ("/api/img", "/api/stream/", "/api/file/", "/api/cast/", "/api/speedtest", "/api/android/", "/api/admin/update",
            "/api/screens/events", "/api/tv/screens/events", "/api/tv/live/", "/api/tv/media/", "/api/tv/file/", "/api/tv/addon/media/", "/api/tv/addon/borrowed/", "/api/tv/livetv/hls/", "/api/tv/livetv/play/",
-           "/api/tv/android/", "/api/tv/twitch/media/", "/api/tv/twitch/thumb/", "/api/tv/twitch/avatar/", "/api/tv/timings", "/api/admin/speed", "/api/admin/diagnostics")
+           "/api/tv/android/", "/api/tv/twitch/media/", "/api/tv/twitch/thumb/", "/api/tv/twitch/avatar/", "/api/tv/twitch/emote/", "/api/tv/twitch/badge/", "/api/tv/timings", "/api/admin/speed", "/api/admin/diagnostics")
 
 ROUTES = [(m, re.compile(p), fn, admin) for m, p, fn, admin in [
     ("GET", r"^/api/auth/state$", Handler.api_auth_state, False),

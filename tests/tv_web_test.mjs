@@ -2472,6 +2472,10 @@ try {
     await page.reload();
     const fyRefresh = page.locator("[data-ui=youtube-foryou-refresh]");
     await fyRefresh.waitFor({ timeout: 20000 });
+    // (the list as first opened, before Refresh, which reads it its own way)
+    const opened = await page.waitForFunction(() => document.querySelector("main [data-ui=poster-card]") ? "cards" : /Could not load/.test(document.body.innerText) ? "failed" : false,
+      null, { timeout: 60000 }).then((h) => h.jsonValue(), () => "nothing");
+    ok(opened === "cards", `the new look's YouTube: For you lists its picks as soon as it's opened (${opened})`);
     const fresh = page.waitForResponse((r) => r.url().includes("/api/tv/recommended?fresh=1"), { timeout: 60000 });
     await fyRefresh.click();
     ok((await fresh).status() === 200, "the new look's YouTube: For you, its Refresh works it out again");
@@ -4111,7 +4115,11 @@ try {
         return { n: cards.length, under: b.top >= a.bottom - 1 || b.left < a.left + 1, pic: Math.round(pic?.width || 0), carousels: document.querySelectorAll("[data-ui=media-row][data-shape=wide] [data-ui=card-grid][data-list-row]").length }; }, null, { timeout: 30000 }).catch(() => tp.evaluate(() => ({ lists: [...document.querySelectorAll("[data-list-row]")].map((g) => g.children.length),
         rows: [...document.querySelectorAll("[data-ui=media-row]")].map((r) => (r.getAttribute("data-shape") || "?") + ":" + (r.querySelector("h2,h3")?.textContent || "").slice(0, 20)),
         compact: document.documentElement.hasAttribute("data-compact") })).catch(() => null));
+      const wide = await tp.evaluate(() => [...document.querySelectorAll("[data-list-row] [data-ui=wide-card]")].map((c) => ({
+        as: c.firstElementChild?.tagName, pic: Math.round(c.querySelector("[data-ui=wide-card-image]")?.getBoundingClientRect().width || 0) })));
       if (process.env.SHOTS) await tp.screenshot({ path: process.env.SHOTS + "/compact-home.png" });
+      ok(wide.length >= 2 && wide.every((c) => c.pic > 0 && c.pic <= 180),
+        `the new look's Compact list: every card in Home's list rows is small, whether it's a link or a button (${JSON.stringify(wide)})`);
       ok(homeList?.n >= 2 && homeList.pic > 0 && homeList.pic <= 180,
         `(0.3.0) the new look's Compact list: Home's rows of videos are lists too, small pictures with the title beside them (the owner's d1) (${JSON.stringify(homeList)})`);
       if (laterAdd.length) await laterApi({ remove: laterAdd });
@@ -6506,6 +6514,7 @@ try {
       };
       // (the row as drawn: in the full run it was read before the page had drawn it)
       await act("your-list").waitFor({ timeout: 20000 }).catch(() => {});
+      await act("follow").waitFor({ timeout: 20000 }).catch(() => {});   // (from a request of its own)
       const rowNames = await tp.evaluate(() => [...document.querySelectorAll("main [data-ui=item-action]")].map((b) => b.getAttribute("data-name")).join());
       await act("your-list").click({ timeout: 20000 }).catch(() => {});
       const added = await until(() => listed(tp), "want");
@@ -7964,8 +7973,19 @@ try {
       ok(!!landed && landed !== first && card?.rows?.length >= 3 && here.length === 1 && landed.includes(here[0].id.split(":").pop()) && card.seconds >= 3
         && card.rows.some((r) => r.id.includes(start)),
         `(0.2.449) the new look through the TV app's player: CH+ changes channel, then the app's card shows the channels around it, with what's on (the owner's n1) (${first} → ${landed}, ${JSON.stringify(card)})`);
+      // CH+ again: what's on is read by now, so the card is ready before the next channel's video has opened
+      const shown = () => window.__fake.log.filter((l) => l[0] === "nearby" && l[1]).length;
+      await sleep(1000);
+      const shownBefore = await lp.evaluate(shown), playsBefore = (await plays()).length;
+      await lp.evaluate(() => window.__encoreTVNative(JSON.stringify({ type: "command", name: "next" })));
+      await waitFor(lp, (n) => window.__fake.log.filter((l) => l[0] === "play").length > n, playsBefore, { timeout: 15000 }).catch(() => {});
+      const landed2 = (await plays()).at(-1);
+      await lp.evaluate(() => { window.__fake.P.hold = true; });
+      const card2 = await waitFor(lp, ([n, id]) => { const l = window.__fake.log.filter((x) => x[0] === "nearby" && x[1]); const c = l.at(-1)?.[1];
+        return l.length > n && c.rows.some((r) => r.here && id.includes(r.id.split(":").pop())) ? c : false; }, [shownBefore, landed2], { timeout: 15000 }).catch(() => null);
+      ok(landed2 !== landed && !!card2, `the new look through the TV app's player: CH+ again shows the card again (${landed} → ${landed2}, ${JSON.stringify(card2)})`);
       // OK on the card's row for the first channel plays it
-      const back = card?.rows?.find((r) => r.id.includes(start))?.id;
+      const back = (card2 || card)?.rows?.find((r) => r.id.includes(start))?.id;
       await lp.evaluate((id) => window.__encoreTVNative(JSON.stringify({ type: "nearby", id })), back || "");
       const again = await waitFor(lp, (want) => window.__fake.log.filter((l) => l[0] === "play").at(-1)?.[1].id.includes(want), start, { timeout: 30000 }).then(() => true, () => false);
       const nowAt = (await plays()).at(-1);

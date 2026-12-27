@@ -1270,3 +1270,10 @@ body.tvmode .guide .g-prog:focus, body.tvmode .guide .g-ch:focus { outline: 3px 
    (Not on a TV: its own rings above. :where keeps every ring set elsewhere as it is.) */
 :where(a, button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"])):focus-visible { outline: 2px solid var(--accent2); outline-offset: 2px; }
 body:not([data-layout="tv"]) :is(.menu-item, .menu-more, .sugg li button, .ctl-btn, .ctl-menu-item):focus-visible { outline: 2px solid var(--accent2); outline-offset: -2px; }
+/* a Twitch stream's chat, beside the player (under it on a narrow screen) */
+.tw-chat { display: flex; flex-direction: column; min-height: 0; }
+.tw-chat[hidden] { display: none; }
+.tw-chat-list { height: min(60vh, 640px); overflow-y: auto; overflow-wrap: anywhere; font-size: 14px; line-height: 1.6; }
+.tw-msg { padding: 1px 4px; }
+.tw-badge { height: 16px; width: 16px; margin-right: 3px; vertical-align: -3px; }
+.tw-emote { height: 28px; max-width: 112px; vertical-align: middle; }

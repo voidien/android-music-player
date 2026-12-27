@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.3.10";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.3.11";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -2234,7 +2234,7 @@ const Player = (() => {
     if (was !== id) fadeOld(was);
     const plan = { type: r.type === "hls" ? "hls" : "progressive", url: r.url, live: false, audio: null, heights: [] };
     cur = { type: "twitch", id, live: false, title: r.title, name: r.channel?.name || "", thumb: r.thumb || "", duration: r.secs || 0,
-      channel: { name: r.channel?.name || "" }, chapters: [], storyboards: [], plan, video: r };
+      channel: { name: r.channel?.name || "" }, chapters: r.chapters || [], storyboards: [], plan, video: r };
     place();
     drawDock();
     tellApp();
@@ -3595,6 +3595,7 @@ const Controls = (() => {
         { k: "fx", top: true, icon: "eq", on: Sound.now.mode !== "off", label: `Sound: ${Sound.label(Sound.now)}`, run: () => Sound.menu() },
         { k: "sleep", icon: "clock", on: Sleep.on, label: Sleep.label(), run: () => Sleep.menu() },
         { k: "stats", icon: "chart", label: "Stats", run: () => PlayStats.show() },
+        chapters.length > 1 ? { k: "chapters", top: true, icon: "chapters", label: "Chapters", run: chaptersMenu } : null,
         { k: "full", icon: "unfull", label: "Exit full screen", run: () => fullscreen(), only: "big" },
       ].filter(Boolean);
     }
@@ -8075,7 +8076,7 @@ async function renderTwitch(tok, channel) {
   }, $("#tw-grid"));
 }
 async function renderTwitchPlay(tok, k) {
-  view.innerHTML = `<div class="watch addon-watch alone"><div class="w-main"><div id="stage-slot" class="stage-slot"></div><div id="w-info">${loading()}</div></div></div>`;
+  view.innerHTML = `<div class="watch addon-watch alone"><div class="w-main"><div id="stage-slot" class="stage-slot"></div><div id="w-info">${loading()}</div></div><aside class="w-side tw-chat" hidden><h3 class="w-side-h">Chat</h3><div class="tw-chat-list" tabindex="0" aria-label="Chat"></div></aside></div>`;
   Player.place();
   let v;
   try { v = await Player.openTwitch(k); }
@@ -8084,6 +8085,45 @@ async function renderTwitchPlay(tok, k) {
   $("#w-info").innerHTML = `<h1 class="w-title">${esc(v.title)}</h1>
     <p class="muted">${esc([v.channel?.name, v.date ? new Date(v.date * 1000).toLocaleDateString() : "", v.secs ? fmtTime(v.secs) : ""].filter(Boolean).join(" · "))}</p>
     <div class="actions"><a class="btn" href="#/twitch">${svg("film")} Twitch</a></div>`;
+  if (v.chat) {
+    const side = $(".tw-chat", view);
+    side.hidden = false;
+    side.closest(".watch").classList.remove("alone");
+    Player.place();
+    twitchChat($(".tw-chat-list", side), k.slice(3));
+  }
+}
+// its chat, as it was said: in step with the picture (also after a jump), 120 s at a time (server/ganymede.py)
+function twitchChat(list, vid) {
+  const SPAN = 120, KEEP = 150, got = new Map();   // (a stretch's start -> its messages; null: being read)
+  let shownAt = -1, seen = new Set();
+  const read = (from) => {
+    if (from < 0 || got.has(from)) return;
+    got.set(from, null);
+    api(`/api/tv/twitch/chat/${enc(vid)}?from=${from}`, { timeout: 90000 }).then((r) => { got.set(from, r.messages); shownAt = -1; },
+      () => setTimeout(() => got.delete(from), 15000));
+  };
+  const line = (m) => `<div class="tw-msg">${m.badges.map((n) => `<img class="tw-badge" src="/api/tv/twitch/badge/${enc(vid)}/${n}" alt="">`).join("")}<b${m.color ? ` style="color:${esc(m.color)}"` : ""}>${esc(m.name)}</b>: ${m.parts.map((p) => typeof p === "string" ? esc(p)
+    : `<img class="tw-emote" src="/api/tv/twitch/emote/${enc(vid)}/${enc(p.e)}" alt="${esc(p.n)}" title="${esc(p.n)}">`).join("")}</div>`;
+  const tick = () => {
+    if (!list.isConnected) return clearInterval(timer);
+    if (Player.current?.id !== `tw:${vid}`) return;
+    const t = Player.engine.time || 0, from = Math.floor(t / SPAN) * SPAN;
+    read(from); read(from - SPAN);
+    if (t - from > SPAN - 30) read(from + SPAN);
+    const end = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
+    if (shownAt < 0 || t < shownAt || t - shownAt > 10) { list.textContent = ""; seen = new Set(); }   // (a jump, or more read: drawn again)
+    const due = [from - SPAN, from, from + SPAN].flatMap((f) => got.get(f) || []).filter((m) => m.t <= t).slice(-KEEP);
+    const fresh = due.filter((m) => !seen.has(m));
+    fresh.forEach((m) => seen.add(m));
+    shownAt = t;
+    if (!fresh.length) return;
+    list.insertAdjacentHTML("beforeend", fresh.map(line).join(""));
+    while (list.children.length > KEEP) list.firstElementChild.remove();
+    if (end) list.scrollTop = list.scrollHeight;
+  };
+  const timer = setInterval(tick, 500);
+  tick();
 }
 
 // Your stats (the owner's picks, 2026-11-04): time really playing, from when Encore started counting (and about how long

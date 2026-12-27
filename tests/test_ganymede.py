@@ -43,7 +43,7 @@ def vod(vid, path, status="completed", title="A stream", **more):
 
 
 VODS = {
-    MP4: vod(MP4, "/data/videos/jerma/one/v 1#.mp4", title="<b>One</b>"),
+    MP4: vod(MP4, "/data/videos/jerma/one/v 1#.mp4", title="<b>One</b>", chat_path="/data/videos/jerma/one/chat.json"),
     HLS: vod(HLS, "/data/videos/jerma/two/v-video_hls/v-video.m3u8", title="Two"),
     FAILED: vod(FAILED, "/data/videos/jerma/one/v 1#.mp4", status="failed"),
     EVIL: vod(EVIL, "/data/videos/../../etc/passwd.mp4"),
@@ -83,6 +83,19 @@ class Fake(BaseHTTPRequestHandler):
             return self.data([CHAN, {"id": "../nope", "name": "bad"}])
         if path == f"/api/v1/channel/{CHANNEL}":
             return self.data(CHAN)
+        if path == f"/api/v1/chapter/video/{MP4}":
+            return self.data([{"title": "Later", "start": 60, "end": 120}, {"title": "Just <b>Chatting</b>", "end": 60}, {"title": "", "end": 5}])
+        if path == f"/api/v1/vod/{MP4}/chat/emotes":
+            png = "iVBORw0KGgo="
+            return self.data([{"id": "emotesv2_a", "name": "", "url": png}, {"id": "01ABC", "name": "OMEGALUL", "url": png},
+                              {"id": "../x", "name": "no", "url": png}, {"id": "html", "name": "PAGE", "url": "PGh0bWw+"}])
+        if path == f"/api/v1/vod/{MP4}/chat/badges":
+            return self.data([{"name": "subscriber", "version": "3", "image_url_1x": "data:image/png;base64,iVBORw0KGgo="}])
+        if path == f"/api/v1/vod/{MP4}/chat":
+            return self.data([{"content_offset_seconds": 31.25, "commenter": {"display_name": "Pal"},
+                               "message": {"user_color": "red;x:y", "user_badges": [{"_id": "subscriber", "version": "3"}, {"_id": "none", "version": "1"}],
+                                           "fragments": [{"text": "hi "}, {"text": "Kappa", "emoticon": {"emoticon_id": "emotesv2_a"}},
+                                                         {"text": " PAGE OMEGALUL"}]}}, {"junk": 1}])
         if path == "/api/v1/vod/paginate":
             return self.data({"pages": 2, "data": list(VODS.values())})
         if path.startswith("/api/v1/vod/") and path[12:] in VODS:
@@ -208,6 +221,19 @@ def test_twitch_tab():
         status, head, body = admin.req(play["url"], "HEAD")
         assert status == 200 and head["Content-Length"] == str(len(VIDEO)) and body == b""
 
+        # --- chapters and chat: pictures from Ganymede only, through Encore
+        assert play["chat"] and play["chapters"] == [{"start": 0, "end": 60, "title": "Just <b>Chatting</b>"},
+                                                    {"start": 60, "end": 120, "title": "Later"}], play
+        chat = admin.j(f"/api/tv/twitch/chat/{MP4}?from=0")
+        assert chat["to"] == 120 and chat["messages"] == [{"t": 31.2, "name": "Pal", "color": None, "badges": [0],
+                                                         "parts": ["hi ", {"e": "emotesv2_a", "n": "Kappa"}, " PAGE ", {"e": "01ABC", "n": "OMEGALUL"}]}], chat
+        status, head, body = admin.req(f"/api/tv/twitch/emote/{MP4}/01ABC")
+        assert status == 200 and head["Content-Type"] == "image/png" and body.startswith(b"\x89PNG")
+        assert admin.req(f"/api/tv/twitch/badge/{MP4}/0")[0] == 200
+        for path in (f"emote/{MP4}/html", f"emote/{MP4}/nope", f"badge/{MP4}/9"):
+            assert admin.req("/api/tv/twitch/" + path)[0] == 404, path
+        assert admin.req(f"/api/tv/twitch/chat/{MP4}?from=-1")[0] == 400
+
         hls = admin.j(f"/api/tv/twitch/video/{HLS}")
         assert hls["type"] == "hls" and hls["url"].endswith("/index.m3u8")
         status, head, body = admin.req(hls["url"])
@@ -239,7 +265,7 @@ def test_twitch_tab():
 
         # --- nobody else: signed out, another profile, a kids profile
         paths = ["/api/tv/twitch/channels", "/api/tv/twitch/videos", f"/api/tv/twitch/video/{MP4}", play["url"], hls["url"],
-                 one["thumb"], chans[0]["thumb"]]
+                 one["thumb"], chans[0]["thumb"], f"/api/tv/twitch/chat/{MP4}", f"/api/tv/twitch/emote/{MP4}/01ABC"]
         admin.j("/api/admin/users", method="POST", body={"username": "Sam", "password": "password99"})
         sam = Client(port)
         sam.j("/api/auth/login", method="POST", body={"username": "Sam", "password": "password99"})
