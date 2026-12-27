@@ -56,6 +56,7 @@ import problems  # noqa: E402
 import cathealth  # noqa: E402
 import aioreleases  # noqa: E402
 import zilean  # noqa: E402
+import ganymede  # noqa: E402
 import push  # noqa: E402
 import addons  # noqa: E402
 import anilist  # noqa: E402
@@ -63,7 +64,7 @@ import settings  # noqa: E402
 import tmdb  # noqa: E402
 import trakt  # noqa: E402
 
-APP_VERSION = "0.3.9"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
+APP_VERSION = "0.3.10"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
 
 # ---------------------------------------------------------------- config
 DATA_DIR = os.path.abspath(os.environ.get("DATA_DIR", "./data"))
@@ -186,7 +187,11 @@ def need_access(user, name):
 
 
 def features_for(user):
-    return sorted(f for f in FEATURES if has_feature(user, f))
+    out = [f for f in FEATURES if has_feature(user, f)]
+    # the Twitch tab (ganymede.py): there when the server has a GANYMEDE_URL, for admins (never a kids profile)
+    if ganymede.URL and user and user["is_admin"] and not store.kid_parent(user["id"]):
+        out.append("twitch")
+    return sorted(out)
 
 
 DOWNLOAD_FORMATS = ("m4a", "opus", "mp3")
@@ -1334,7 +1339,7 @@ def source_archive():
     return buf.getvalue()
 
 
-class Handler(tv.TVRoutes, pinlock.PinRoutes, kids.KidsRoutes, devices.DeviceRoutes, debrid.DebridRoutes, push.PushRoutes, stats.StatsRoutes, recap.RecapRoutes, borrow.BorrowRoutes, webaudio.SoundRoutes, livetv.LiveRoutes, record.RecordRoutes, problems.ProblemRoutes, cathealth.CatalogHealthRoutes, aioreleases.UpstreamRoutes, zilean.ZileanRoutes, BaseHTTPRequestHandler):
+class Handler(tv.TVRoutes, pinlock.PinRoutes, kids.KidsRoutes, devices.DeviceRoutes, debrid.DebridRoutes, push.PushRoutes, stats.StatsRoutes, recap.RecapRoutes, borrow.BorrowRoutes, webaudio.SoundRoutes, livetv.LiveRoutes, record.RecordRoutes, problems.ProblemRoutes, cathealth.CatalogHealthRoutes, aioreleases.UpstreamRoutes, zilean.ZileanRoutes, ganymede.TwitchRoutes, BaseHTTPRequestHandler):
     site = "music"   # TVSiteHandler (Encore TV's own address) says "tv"
     server_version = "Encore"
     sys_version = ""
@@ -1500,7 +1505,8 @@ class Handler(tv.TVRoutes, pinlock.PinRoutes, kids.KidsRoutes, devices.DeviceRou
             if "\x00" in path:
                 raise ValueError("bad path")
             qs = urllib.parse.parse_qs(url.query)
-            cost = 0.1 if path.startswith(("/api/img", "/api/stream/", "/api/tv/media/", "/api/tv/file/", "/api/cast/")) else 1.0
+            cost = 0.1 if path.startswith(("/api/img", "/api/stream/", "/api/tv/media/", "/api/tv/file/", "/api/cast/",
+                                      "/api/tv/twitch/media/", "/api/tv/twitch/thumb/", "/api/tv/twitch/avatar/")) else 1.0
             if path.startswith("/api/") and not RATE.allow(ip, cost):
                 raise HTTPError(429, "slow down")
             cast = CAST_RE.match(path)
@@ -3006,11 +3012,12 @@ problems.setup(sys.modules[__name__])
 cathealth.setup(sys.modules[__name__])
 aioreleases.setup(sys.modules[__name__])
 zilean.setup(sys.modules[__name__])
+ganymede.setup(sys.modules[__name__])
 A = True  # admin-only route
 # requests that aren't "how long a page waited": streams, files, pictures, apps, listening for screens (Server stats → Speed)
 UNTIMED = ("/api/img", "/api/stream/", "/api/file/", "/api/cast/", "/api/speedtest", "/api/android/", "/api/admin/update",
            "/api/screens/events", "/api/tv/screens/events", "/api/tv/live/", "/api/tv/media/", "/api/tv/file/", "/api/tv/addon/media/", "/api/tv/addon/borrowed/", "/api/tv/livetv/hls/", "/api/tv/livetv/play/",
-           "/api/tv/android/", "/api/tv/timings", "/api/admin/speed", "/api/admin/diagnostics")
+           "/api/tv/android/", "/api/tv/twitch/media/", "/api/tv/twitch/thumb/", "/api/tv/twitch/avatar/", "/api/tv/timings", "/api/admin/speed", "/api/admin/diagnostics")
 
 ROUTES = [(m, re.compile(p), fn, admin) for m, p, fn, admin in [
     ("GET", r"^/api/auth/state$", Handler.api_auth_state, False),
@@ -3103,7 +3110,7 @@ ROUTES = [(m, re.compile(p), fn, admin) for m, p, fn, admin in [
     ("GET", r"^/api/admin/storage$", Handler.api_admin_storage, A),
     ("DELETE", r"^/api/admin/errors$", Handler.api_admin_errors_clear, A),
     ("POST", r"^/api/errors$", Handler.api_client_error, False),
-] + tv.ROUTES + pinlock.ROUTES + kids.ROUTES + devices.ROUTES + debrid.ROUTES + push.ROUTES + stats.ROUTES + recap.ROUTES + borrow.ROUTES + webaudio.ROUTES + livetv.ROUTES + record.ROUTES + problems.ROUTES + cathealth.ROUTES + aioreleases.ROUTES + zilean.ROUTES]
+] + tv.ROUTES + pinlock.ROUTES + kids.ROUTES + devices.ROUTES + debrid.ROUTES + push.ROUTES + stats.ROUTES + recap.ROUTES + borrow.ROUTES + webaudio.ROUTES + livetv.ROUTES + record.ROUTES + problems.ROUTES + cathealth.ROUTES + aioreleases.ROUTES + zilean.ROUTES + ganymede.ROUTES]
 
 
 class BoundedServer(ThreadingHTTPServer):

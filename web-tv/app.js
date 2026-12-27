@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.3.9";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.3.10";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -471,7 +471,7 @@ const FocusPane = (() => {
     return plainD?.title === title ? plainD : (plainD = { title });
   }
   // which pages have it: those of cards (browsing), on the 10-foot layout
-  const PAGES = /^\/($|foryou$|watch$|movies($|\/(library|follows|foryou|search))|shows$|anime($|\/list|\/search)|search$|library$|later$|subscriptions$|liked$|history$|alerts$|channel\/|playlist\/)/;
+  const PAGES = /^\/($|foryou$|watch$|movies($|\/(library|follows|foryou|search))|shows$|anime($|\/list|\/search)|search$|library$|later$|subscriptions$|liked$|history$|alerts$|twitch$|channel\/|playlist\/)/;
   function route(path) {
     const on = enabled() && document.body.dataset.layout === "tv" && PAGES.test(path);
     document.body.classList.toggle("fp-on", on);
@@ -1847,7 +1847,7 @@ const Player = (() => {
   const isClip = (v, dur) => dur > 0 && dur < 180 && !v?.rd?.ready && (v?.cached === false || (v?.cached == null && v?.length > 300 && dur < v.length * 0.2));
   const clipNow = () => cur?.type === "addon" && !!addonPlan?.version && clipFor === `${cur.id}|${addonPlan.version.v}`;
   function savePos(sync = true) {
-    if (!cur || shown !== cur.id || cur.live || E.live || (!E.time && !sync) || clipNow()) return;   // (a recording's too: the owner's pick, 2026-11-07)
+    if (!cur || cur.type === "twitch" || shown !== cur.id || cur.live || E.live || (!E.time && !sync) || clipNow()) return;   // (a recording's too: the owner's pick, 2026-11-07)
     if (sync) lastSync = Date.now();
     // an episode left at its credits (Up next moves on there; the owner, 2026-12-10: "it's not tracking episodes
     // properly"): watched, not left "in progress" at its credits in Continue watching and the show's Resume
@@ -1989,6 +1989,7 @@ const Player = (() => {
     if (String(id).startsWith("a:")) return openAddon(id, opts.addon, opts);   // a movie or an episode (Titles)
     if (String(id).startsWith("lt:")) return openChannel(id, Live.known(id), opts);   // a Live TV channel
     if (/^rec:\d+$/.test(String(id))) return openRecording(id, opts);   // a recording of one
+    if (String(id).startsWith("tw:")) return openTwitch(id, opts);   // a stream Ganymede archived
     AddonSubs.clear(); Picture.set("fit");   // (a movie's subtitles and picture size don't stay on for a YouTube video)
     if (cur?.id === id && !opts.force) {
       if (pending !== id) { loadSeq++; pending = id; }   // back to it before another video loaded: that one mustn't take over
@@ -2209,6 +2210,47 @@ const Player = (() => {
     Quality.draw();
     return r;
   }
+  // a Twitch stream from the Twitch tab (server/ganymede.py): its MP4 or HLS through Encore. No place is kept and nothing
+  // plays after it
+  async function openTwitch(id, opts = {}) {
+    if (cur?.id === id && !opts.force && shown === id) { pending = id; place(); return cur.video; }
+    AddonSubs.clear(); Picture.set("fit");
+    savePos();
+    const my = ++loadSeq, was = shown;
+    startClock(id, "a Twitch stream");
+    pending = id; shown = null;
+    queue = []; whole = false; queueOrder = null; qi = -1; related = [];
+    message(null);
+    place();
+    Cover.show(id, { title: "", thumb: "" }, "Opening the stream…");
+    let r;
+    try {
+      r = await api(`/api/tv/twitch/video/${enc(String(id).slice(3))}`, { timeout: 30000 });
+    } catch (e) {
+      if (my === loadSeq) { shown = was; Cover.hide(id); if (cur && cur.id !== id && !E.paused) E.pause(); }
+      throw e;
+    }
+    if (my !== loadSeq) return r;
+    if (was !== id) fadeOld(was);
+    const plan = { type: r.type === "hls" ? "hls" : "progressive", url: r.url, live: false, audio: null, heights: [] };
+    cur = { type: "twitch", id, live: false, title: r.title, name: r.channel?.name || "", thumb: r.thumb || "", duration: r.secs || 0,
+      channel: { name: r.channel?.name || "" }, chapters: [], storyboards: [], plan, video: r };
+    place();
+    drawDock();
+    tellApp();
+    mediaSession();
+    Sponsor.clear();
+    Controls.reset();
+    loading = true;
+    Cover.step(id, "Starting…");
+    Sound.start(cur);
+    try { await E.load(plan, opts.start ?? 0, cur); } catch (e) { if (my === loadSeq) failed(e.message); }
+    finally { if (my === loadSeq) loading = false; }
+    if (my === loadSeq) shown = id;
+    place();
+    Quality.draw();
+    return r;
+  }
   function message(text) {
     msg.hidden = !text;
     if (text) Cover.hide();
@@ -2339,7 +2381,7 @@ const Player = (() => {
   }
   function next(ended) {
     if (cur?.type === "livetv") return ended ? undefined : Live.step(1);   // (a channel: the next one up; one that stops: stays)
-    if (cur?.type === "recording") return;   // (a recording: nothing after it)
+    if (cur?.type === "recording" || cur?.type === "twitch") return;   // (a recording, a Twitch stream: nothing after it)
     savePos();
     if (cur?.type === "addon") return nextEpisode(ended);
     let q = Queue.shift();   // your queue first, then the list you started from, then "Up next"
@@ -2440,7 +2482,7 @@ const Player = (() => {
     try {
       B.setVideoMeta(JSON.stringify({ id: cur.id, title: cur.title || "", sub: [cur.channel?.name, meta(cur)].filter(Boolean).join(" • "),
         liked: state.likes.has(cur.id), later: state.later.has(cur.id), channel: !!cur.channel?.id, shuffle: shuffled, live: !!cur.live,
-        addon: cur.type === "addon" || cur.type === "livetv" || cur.type === "recording",   // (a movie, an episode, a channel or a recording: no YouTube buttons)
+        addon: cur.type === "addon" || cur.type === "livetv" || cur.type === "recording" || cur.type === "twitch",   // (a movie, an episode, a channel, a recording or a Twitch stream: no YouTube buttons)
         wrongep: cur.type === "addon" && cur.season != null && !kidMode() }));   // (an episode: Wrong episode? in More)
     } catch { /* older app */ }
   }
@@ -2500,6 +2542,7 @@ const Player = (() => {
     if (cur && shown !== cur.id && document.hidden) report("Out of sight: an ending was heard before its video counted as loaded", false);
     if (!cur || shown !== cur.id) return;   // the video before, ending while the next one is looked up
     if (clipNow()) return;   // (the debrid service's "not cached yet" clip ended: not the episode, see isClip)
+    if (cur.type === "twitch") return;   // (it stays at its end; no place is kept for it)
     if (cur) Positions.save(cur, E.duration || cur.duration, E.duration || cur.duration, true);   // watched: out of Continue watching
     if (cur.type === "recording") return;   // (a recording: it stays at its end)
     const it = cur;
@@ -2572,7 +2615,7 @@ const Player = (() => {
       else if (w === "later") setLater(cur, !state.later.has(cur.id));
       else if (w === "channel" && cur.channel?.id) location.hash = `#/channel/${enc(cur.channel.id)}`;
       else if (w === "search") location.hash = "#/search";
-      else if (w === "more") setTimeout(() => videoMenu(cur), 150);   // (over the panel the app just opened)
+      else if (w === "more") { if (cur.type !== "twitch") setTimeout(() => videoMenu(cur), 150); }   // (over the panel the app just opened)
       else if (w === "playlist") setTimeout(() => pickPlaylist([cur]), 150);
       else if (w === "ccstyle") setTimeout(() => CC.styleSheet(), 200);   // the app's CC → Caption style…
       else if (w === "comments" && kidMode()) toast("No comments in the kids profile");
@@ -2622,6 +2665,7 @@ const Player = (() => {
   const healthNow = () => hp.id && hp.id === cur?.id ? { play: Math.round(hp.play), wait: Math.round(hp.wait * 10) / 10, stalls: hp.stalls } : undefined;
   function beat(stopped = false) {
     healthTick();
+    if (cur?.type === "twitch") stopped = true;   // (Encore's list of who's watching has no Twitch streams yet)
     const key = stopped ? "stop" : `${cur?.id}|${E.paused}`;
     if (!stopped && (!cur || (key === beatKey && Date.now() - beatAt < 30000))) return;
     if (stopped && beatKey === "stop") return;
@@ -2633,7 +2677,7 @@ const Player = (() => {
   // what's playing, as a phone sees it (the heartbeat, this screen's state): a movie or an episode with its version, so a
   // phone can take it over and carry it on
   function castable() {
-    if (!cur) return null;
+    if (!cur || cur.type === "twitch") return null;   // (a phone can't take a Twitch stream over)
     if (cur.type !== "addon") return { id: cur.id, title: cur.title, channel: { name: cur.channel?.name || "", id: cur.channel?.id }, thumb: cur.thumb || "",
       duration: cur.duration || 0, live: !!cur.live };
     const { chapters, storyboards, channel, ...it } = cur;   // eslint-disable-line no-unused-vars
@@ -2743,7 +2787,7 @@ const Player = (() => {
     const music = !!m.soundOnly || E.audioOnly || /\s-\sTopic$/.test(cur.channel?.name || "");
     if (!music) stop();
   }
-  return { open, openAddon, openChannel, openRecording, next, previous, advance, stop, leaving, castable, place, park, focusDock, corner, setRelated, forget, tellApp, shuffle, related: visibleRelated, ahead, hiddenCount, get hideWatched() { return hideWatched(); }, setHideWatched, drawRelatedHere, get shuffled() { return shuffled; }, get current() { return cur; }, health: () => healthNow(), get version() { return cur?.type === "addon" ? addonPlan?.version?.v || null : null; }, engine: E, autoplay, queueInfo: () => ({ queue, qi }),
+  return { open, openAddon, openChannel, openRecording, openTwitch, next, previous, advance, stop, leaving, castable, place, park, focusDock, corner, setRelated, forget, tellApp, shuffle, related: visibleRelated, ahead, hiddenCount, get hideWatched() { return hideWatched(); }, setHideWatched, drawRelatedHere, get shuffled() { return shuffled; }, get current() { return cur; }, health: () => healthNow(), get version() { return cur?.type === "addon" ? addonPlan?.version?.v || null : null; }, engine: E, autoplay, queueInfo: () => ({ queue, qi }),
     upNext, playsOn };
 })();
 
@@ -3544,6 +3588,16 @@ const Controls = (() => {
   function options() {
     const v = Player.current; if (!v) return [];
     const vid = $("#video"), loop = vid.loop, live = E().live, ch = v.channel || {};
+    if (v.type === "twitch") {   // a Twitch stream: the player's own, nothing YouTube's
+      return [
+        { k: "play", top: true, icon: E().paused ? "play" : "pause", label: E().paused ? "Play" : "Pause", run: toggle, only: "big" },
+        Pop.can() || document.pictureInPictureEnabled ? { k: "pip", top: true, icon: "pip", label: Pop.active ? "Back into the page" : "Pop out the player", run: () => $("#ctl-pip").click() } : null,
+        { k: "fx", top: true, icon: "eq", on: Sound.now.mode !== "off", label: `Sound: ${Sound.label(Sound.now)}`, run: () => Sound.menu() },
+        { k: "sleep", icon: "clock", on: Sleep.on, label: Sleep.label(), run: () => Sleep.menu() },
+        { k: "stats", icon: "chart", label: "Stats", run: () => PlayStats.show() },
+        { k: "full", icon: "unfull", label: "Exit full screen", run: () => fullscreen(), only: "big" },
+      ].filter(Boolean);
+    }
     if (v.type === "addon") {   // a movie or an episode: its versions and subtitles, nothing YouTube's (comments, Up next, likes…)
       const p = Titles.parse(v.id);
       return [
@@ -3758,7 +3812,7 @@ function route() {
   // tab ever opened: the QA report)
   try { window.EncoreTVAndroid?.setBack?.(path === "/" || path === "" ? "home" : TOP_TABS.test(path) ? "tab" : ""); } catch { /* an older app */ }
   Player.park(watching);
-  const nav = /^\/(watch|movies|shows|title|play|anime|live)\b/.test(path) ? "watch" : path.startsWith("/search") ? "search" : path === "/" ? "home" : /^\/(foryou|hidden)/.test(path) ? "foryou" : /^\/(library|liked|history|subscriptions|mine|downloads|later|stats)/.test(path) ? "library" : "";
+  const nav = /^\/(watch|movies|shows|title|play|anime|live)\b/.test(path) ? "watch" : path.startsWith("/search") ? "search" : path === "/" ? "home" : /^\/(foryou|hidden)/.test(path) ? "foryou" : /^\/(library|liked|history|subscriptions|mine|downloads|later|stats|twitch)/.test(path) ? "library" : "";
   $$("[data-nav]").forEach((a) => a.classList.toggle("active", a.dataset.nav === nav));
   document.body.classList.toggle("watching", watching);
   let r;
@@ -3796,6 +3850,7 @@ function route() {
   if ((r = path.match(/^\/channel\/([^/]+)$/))) return done(renderChannel(tok, decodeURIComponent(r[1]), qs.get("tab") || "videos", qs.get("sort") || "newest", qs.get("q") || ""));
   if ((r = path.match(/^\/playlist\/([^/]+)$/))) return done(renderPlaylist(tok, decodeURIComponent(r[1])));
   if (path === "/library") return done(renderLibrary(tok));
+  if (path === "/twitch" && Features.has("twitch")) return done(renderTwitch(tok, qs.get("c") || ""));
   if (path === "/stats") return done(renderStats(tok, qs.get("range") || "year"));
   if (path === "/recap") return done(Recap.show(tok));
   if (path === "/stats/household") return done(renderHousehold(tok));
@@ -6476,6 +6531,7 @@ async function renderFollows(tok) {
 async function renderPlay(tok, k, qs) {
   if (k.startsWith("lt:")) return Live.renderPlay(tok, k, qs);   // a Live TV channel
   if (/^rec:\d+$/.test(k)) return Live.renderRecording(tok, k, qs);   // a recording of one
+  if (k.startsWith("tw:")) return renderTwitchPlay(tok, k);   // a Twitch stream
   const p = Titles.parse(k);
   if (!p) { view.innerHTML = '<div class="empty">That isn\'t a movie or an episode.</div>'; return; }
   let show = Titles.pending.get(k);
@@ -7965,6 +8021,7 @@ async function renderLibrary(tok) {
       ${Features.has("tv_addons") ? `<a class="btn" href="#/movies/library">${svg("film")} Your list</a><a class="btn" href="#/movies/follows">${svg("bell")} Shows you follow</a>` : ""}
       ${Features.has("tv_anime") ? `<a class="btn" href="#/anime/list">${svg("library")} Your anime list</a>` : ""}
       ${Features.has("tv_addons") && Live.on() ? `<a class="btn" href="#/live/recordings">${svg("rec")} Recordings</a>` : ""}
+      ${Features.has("twitch") ? `<a class="btn" href="#/twitch">${svg("film")} Twitch</a>` : ""}
       ${state.me?.is_admin ? `<a class="btn" href="#/downloads">${svg("download")} Downloads</a>` : ""}
     </div>
     <div class="shelf-head"><h2>Your playlists</h2><button class="btn small" id="lib-new">New playlist</button></div>
@@ -7983,6 +8040,50 @@ async function renderLibrary(tok) {
           <div class="v-title">${esc(p.name)}</div></a>`).join("")}</div>`
       : '<div class="empty">No playlists yet. Use “Save to playlist” in a video’s menu, or New playlist.</div>';
   } catch (e) { if (!stale(tok)) $("#lib-pl").innerHTML = failed(e); }
+}
+
+// Twitch (admins, when the server has a Ganymede: server/ganymede.py): its channels, their archived streams newest first
+// (#/twitch, ?c=<channel>), and one playing (#/play/tw:<id>). Everything comes through Encore
+function twcard(v) {
+  const meta = [v.channel?.name, v.date ? new Date(v.date * 1000).toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" }) : ""].filter(Boolean).join(" · ");
+  const fp = FocusPane.note(`tw:${v.id}`, { art: v.thumb || "", title: v.title, meta: [meta, v.secs ? fmtTime(v.secs) : ""].filter(Boolean).join(" · ") });
+  return `<a class="vcard" href="#/play/tw:${esc(v.id)}"${fp}>
+    <div class="thumb">${v.thumb ? `<img loading="lazy" src="${esc(v.thumb)}" alt="">` : ""}${v.secs ? `<span class="badge">${fmtTime(v.secs)}</span>` : ""}</div>
+    <div class="v-title">${esc(v.title)}</div><div class="v-sub">${esc(meta)}</div></a>`;
+}
+const twDown = (e) => `<div class="empty">${esc(e.message)}<br><br><button class="btn" data-retry>Try again</button></div>`;
+async function renderTwitch(tok, channel) {
+  view.innerHTML = `<h1>Twitch</h1>${loading()}`;
+  const path = (page) => `/api/tv/twitch/videos?${new URLSearchParams({ page, ...(channel ? { channel } : {}) })}`;
+  let channels, first;
+  try { [{ channels }, first] = await Promise.all([api("/api/tv/twitch/channels", { timeout: 30000 }), api(path(1), { timeout: 30000 })]); }
+  catch (e) { if (!stale(tok)) view.innerHTML = `<h1>Twitch</h1>${twDown(e)}`; return; }
+  if (stale(tok)) return;
+  const chip = (id, name) => `<a class="chip ${channel === id ? "active" : ""}" href="#/twitch${id ? `?c=${enc(id)}` : ""}"${channel === id ? ' aria-current="page"' : ""}>${esc(name)}</a>`;
+  view.innerHTML = `<h1>Twitch</h1>
+    ${channels.length ? `<nav class="chips wrap" aria-label="Channels">${chip("", "All")}${channels.map((c) => chip(c.id, c.name)).join("")}</nav>` : ""}
+    ${first.items.length || first.more ? `<div class="grid" id="tw-grid">${first.items.map(twcard).join("")}</div>`
+      : `<div class="empty">No archived streams yet. They show here once Ganymede has finished saving one.</div>`}
+    <div class="more-row" ${first.more ? "" : "hidden"}><button class="btn" id="tw-more">More</button></div>`;
+  let page = 1;
+  moreButton(first.more ? $("#tw-more") : null, async () => {
+    const got = await api(path(page + 1), { timeout: 30000 });
+    if (stale(tok)) return;
+    page = got.page;
+    $("#tw-grid").insertAdjacentHTML("beforeend", got.items.map(twcard).join(""));
+    if (!got.more) $("#tw-more").closest(".more-row").hidden = true;
+  }, $("#tw-grid"));
+}
+async function renderTwitchPlay(tok, k) {
+  view.innerHTML = `<div class="watch addon-watch alone"><div class="w-main"><div id="stage-slot" class="stage-slot"></div><div id="w-info">${loading()}</div></div></div>`;
+  Player.place();
+  let v;
+  try { v = await Player.openTwitch(k); }
+  catch (e) { if (!stale(tok)) $("#w-info").innerHTML = twDown(e); return; }
+  if (stale(tok) || !v) return;
+  $("#w-info").innerHTML = `<h1 class="w-title">${esc(v.title)}</h1>
+    <p class="muted">${esc([v.channel?.name, v.date ? new Date(v.date * 1000).toLocaleDateString() : "", v.secs ? fmtTime(v.secs) : ""].filter(Boolean).join(" · "))}</p>
+    <div class="actions"><a class="btn" href="#/twitch">${svg("film")} Twitch</a></div>`;
 }
 
 // Your stats (the owner's picks, 2026-11-04): time really playing, from when Encore started counting (and about how long

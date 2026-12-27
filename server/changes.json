@@ -1,5 +1,13 @@
 [
  {
+  "version": "0.3.10",
+  "date": "2026-12-27",
+  "title": "A Twitch tab for admins, with the streams your Ganymede records",
+  "notes": [
+   "Encore TV: admins get a Twitch tab (in the You menu on a phone, in the side rail in the new look, under Library on today's page) with the channels Ganymede records and their streams to play. It's there only once the server is told where Ganymede is."
+  ]
+ },
+ {
   "version": "0.3.9",
   "date": "2026-12-21",
   "title": "Surprise me keeps the remote's place, \"Picking three…\" sits by its spinner, and Filters shows its whole highlight",
@@ -503,27 +511,6 @@
   "notes": [
    "Your phone's remote: the arrows and OK move the new look on the TV again",
    "Server stats: Zilean's check counts up to 1000 results a search, so yours isn't called caught up too soon"
-  ]
- },
- {
-  "version": "0.2.365",
-  "date": "2026-12-15",
-  "title": "Twelve steps in one release (0.2.354 to 0.2.365), the themes fixed among them",
-  "notes": [
-   "Server stats: your Zilean beside the public one, and when yours has caught up",
-   "The new look's settings are your profile's, on every device",
-   "Next episode after: one setting for today's page and the new look",
-   "Play from your phone, of what a browser already plays in the new look: starts it again from your phone's time",
-   "Next episode after's Wait for me in the new look",
-   "Audio and Subtitles from your phone, for the new look in a browser",
-   "The PIN lock in the new look: the number pad there, and it knows you're using it",
-   "The sleep timer in the new look",
-   "Casting ended: back to what was on, in the new look",
-   "Your phone's Audio and Subtitles open the new look's menus",
-   "Your phone's remote sees what the new look plays, whoever started it",
-   "Play on a screen, in the new look",
-   "The checks clean up their temporary folders",
-   "The new look's Theme colours take effect"
   ]
  }
 ]

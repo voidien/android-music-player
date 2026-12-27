@@ -1,0 +1,23 @@
+# The Twitch tab: lets Encore reach your own Ganymede over a private Docker network, without opening Ganymede to
+# anything else. Only for servers that run Ganymede; without this file nothing changes.
+#
+#   1. Once:  docker network create --internal encore-ganymede
+#   2. In Ganymede's compose, put its web service (named "ganymede") on that network too.
+#   3. In Encore's .env:
+#        COMPOSE_FILE=docker-compose.yml:docker-compose.ganymede.yml
+#        GANYMEDE_URL=http://ganymede:4000
+#      (COMPOSE_FILE replaces what compose picks up by itself: if you have a docker-compose.override.yml or use
+#      docker-compose.tv-kernel.yml, list it there too. With it in .env, updates keep the network.)
+#   4. docker compose up -d
+#
+# Encore shares the Tailscale container's network, so that container is the one to join.
+services:
+  tailscale:
+    networks:
+      - default
+      - ganymede
+
+networks:
+  ganymede:
+    external: true
+    name: encore-ganymede

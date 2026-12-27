@@ -97,6 +97,9 @@ services:
       TS_HOSTNAME: ${TS_HOSTNAME:-encore}           # so each site can link to the other
       TS_TV_HOSTNAME: ${TS_TV_HOSTNAME:-encore-tv}
       SETUP_CODE: ${SETUP_CODE:-}
+      # the Twitch tab (admins): your own Ganymede's address, such as http://ganymede:4000. Empty: no tab.
+      # To share a private network with it, see docker-compose.ganymede.yml.
+      GANYMEDE_URL: ${GANYMEDE_URL:-}
       DOWNLOAD_WORKERS: "2"
       MIN_FREE_GB: "5"                # downloads stop before the disk fills up
       YTDLP_AUTO_UPDATE: "1"          # newest yt-dlp at start + daily check

@@ -1919,3 +1919,23 @@ The player's Sound button: Off, Even volume, Clear dialogue, Night, Custom. Reme
 (`Titles.picks(...).sound`), YouTube one for all videos (`ukey("sound:yt")`), else Account → Sound (`tv_sound`).
 Design and numbers: docs/encore-tv-plan.md §H.
 
+
+## Twitch, from Ganymede
+
+A Twitch tab for admins: the channels a Ganymede server records (github.com/Zibbp/ganymede) and their finished
+streams, newest first, each playing in Encore's player. Not for other profiles or kids profiles (enforced on every
+route). No watch progress, chat replay or casting yet.
+
+**Setting it up.** Ganymede's web service (named `ganymede`, port 4000) and Encore share a private Docker network:
+`docker network create --internal encore-ganymede`, join Ganymede to it, then in Encore's `.env`:
+`COMPOSE_FILE=docker-compose.yml:docker-compose.ganymede.yml` (list `docker-compose.override.yml` and any other
+override files you use too: naming `COMPOSE_FILE` turns off the automatic one) and `GANYMEDE_URL=http://ganymede:4000`.
+Without `GANYMEDE_URL` there is no tab and there are no routes. The override joins Encore's `tailscale` service to the
+network (Encore uses its network), so Ganymede can reach Encore's ports there too; Encore still asks for a sign-in.
+
+**How it works.** `server/ganymede.py` is the only thing that talks to Ganymede: its read API (channels, videos) and
+its files under `/data/videos` (MP4, or HLS with fMP4 pieces), passed on with Range. Browsers get only Encore's own
+`/api/tv/twitch/...` addresses; ids must be UUIDs, file paths are checked, redirects aren't followed, and Ganymede's
+own error text never reaches anyone. Today's page: Library → Twitch (`#/twitch`, playing as `#/play/tw:<id>`). The new
+look: Twitch in the side rail, and in the You menu on a phone (the fork's `app/twitch/page.tsx`,
+`lib/encore/twitch.ts`, items `twitch:<id>`). Tests: `tests/test_ganymede.py`.
