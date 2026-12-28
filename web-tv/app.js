@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.3.12";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.3.13";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -8127,18 +8127,16 @@ const ChatOver = (() => {
     if (!wanted() && timer) { clearInterval(timer); timer = 0; }
   }
   function start() { if (!timer && wanted()) timer = setInterval(sync, 1000); sync(); }
-  return {
-    start,
-    // the app's Down (its panel just opened): for a stream with chat, the chat instead
-    down() {
-      const app = window.EncoreTVAndroid;
-      if (!app?.chatOver || !playing()) return false;
-      localStorage.setItem(KEY, wanted() ? "0" : "1");
-      app.closeOverlay?.();
-      start();
-      return true;
-    },
-  };
+  // on or off (kept): the app's Down on a stream with chat, or the phone remote's Chat on TV
+  function toggle() {
+    const app = window.EncoreTVAndroid;
+    if (!app?.chatOver || !playing()) return false;
+    localStorage.setItem(KEY, wanted() ? "0" : "1");
+    app.closeOverlay?.();
+    start();
+    return true;
+  }
+  return { start, toggle, down: toggle };
 })();
 // a stream as a screen is sent it (server/tv.py clean_item)
 const twitchItem = (k, v) => ({ type: "twitch", id: k, title: v.title || "", name: v.channel?.name || "", channel: { name: v.channel?.name || "" }, thumb: v.thumb || "", duration: v.secs || 0 });
@@ -10529,6 +10527,7 @@ const { Screen, Cast, screenCmd, chooseOne: choose, pickScreen, takeOver, castFi
       }
       else if (c.cmd === "volume") setScreenVolume(c.level != null ? c.level : screenVolume() + (c.by || 0));
       else if (c.cmd === "sleep") Sleep.set(c.value);   // the sleep timer, from a phone
+      else if (c.cmd === "chat") ChatOver.toggle();   // a stream's chat over the picture, from a phone
       else if (c.cmd === "type") await TypeIn.type(c);   // typing from a phone (letter by letter)
     },
   },
@@ -10730,7 +10729,7 @@ async function renderRemote(tok, sid) {
   view.innerHTML = `<div class="remote">
     <p class="muted small">${svg("cast")} Playing on <b>${esc(sc.name)}</b></p>
     <div class="remote-art"><img id="r-art" alt=""></div>
-    <h1 id="r-title" class="w-title"></h1><div id="r-sub" class="muted"></div>
+    <h1 id="r-title" class="w-title"></h1><div id="r-sub" class="muted"></div><div id="r-now" class="remote-now" hidden></div>
     <div class="remote-bar"><input id="r-seek" type="range" min="0" max="100" value="0" aria-label="Seek" class="remote-seek"><div id="r-marks" class="remote-marks"></div></div>
     <div class="remote-time"><span id="r-pos">0:00</span><span id="r-dur">0:00</span></div>
     <div class="remote-row remote-transport">
@@ -10740,7 +10739,13 @@ async function renderRemote(tok, sid) {
       <button class="ctl-btn big" id="r-fwd" aria-label="Forward 10 seconds">+10</button>
       <button class="ctl-btn big" id="r-next" aria-label="Next video">${svg("next")}</button>
     </div>
-    <div class="tw-chat" id="r-chat" hidden><h3 class="w-side-h">Chat</h3><div class="tw-chat-list" tabindex="0" aria-label="Chat"></div></div>
+    <div class="remote-jumps" id="r-jumps" hidden>${[[-300, "−5 min"], [-60, "−1 min"], [60, "+1 min"], [300, "+5 min"]].map(([by, t]) => `<button class="btn" data-jump="${by}">${t}</button>`).join("")}</div>
+    <div class="remote-tabs" id="r-tabs" role="tablist" hidden><button class="btn" role="tab" data-tab="chat">Chat</button><button class="btn" role="tab" data-tab="chapters"></button></div>
+    <div class="tw-chat" id="r-chat" hidden>
+      <div class="remote-chat-btns"><button class="btn" id="r-chat-tv">Chat on TV</button><button class="btn" id="r-chat-full" aria-pressed="false">Full screen</button><button class="btn" id="r-chat-pop" hidden>Pop out</button></div>
+      <div class="tw-chat-list" tabindex="0" aria-label="Chat"></div></div>
+    <div class="remote-chapters" id="r-chapters" hidden></div>
+    <button class="btn remote-keys" id="r-keys" hidden>TV buttons</button>
     <div class="remote-row">
       <button class="btn" id="r-voldn" aria-label="Volume down">${svg("volume")} −</button>
       <span id="r-vol" class="muted small"></span>
@@ -10760,19 +10765,74 @@ async function renderRemote(tok, sid) {
     <div class="remote-row"><button class="btn" id="r-leave" aria-label="Disconnect this phone; the video keeps playing on the screen">Leave it playing</button><button class="btn danger" id="r-stop">Stop casting</button></div>
     <p id="r-lost" class="muted small" hidden></p></div>`;
   let marksFor = null, marks = [], chatFor = null, heard = { pos: null, at: 0 };
+  let chapters = [], tab = "chat", keys = false, stream = false, nowChapter = -2;   // (a Twitch stream's)
+  // a stream's jump just asked for: a report the TV sent before it got there doesn't take the place back (5 s at most)
+  let sought = null;
+  const settle = () => {
+    if (!sought) return;
+    const gone = (Date.now() - sought.at) / 1000;
+    if (gone > 5 || (st.pos !== sought.to && st.pos >= sought.to - 3 && st.pos <= sought.to + gone + 3)) sought = null;
+    else st.pos = sought.to;
+  };
   // where the TV is now: moved on from its last report while it plays
   const nowAt = () => {
+    settle();
     if (st.pos !== heard.pos) heard = { pos: st.pos, at: Date.now() };
     return (st.pos || 0) + (st.playing ? (Date.now() - heard.at) / 1000 : 0);
   };
   function drawChat(v) {
     const box = $("#r-chat"), id = v.type === "twitch" ? v.id : null;
     if (!box || id === chatFor) return;
-    chatFor = id; box.hidden = !id;
+    chatFor = id; chapters = []; nowChapter = -2; keys = false;
+    $("#r-chapters").innerHTML = "";
+    if (id) loadChapters(id);
     const list = document.createElement("div");   // (a new list: the old one's reading stops with it)
     list.className = "tw-chat-list"; list.tabIndex = 0; list.setAttribute("aria-label", "Chat");
     box.querySelector(".tw-chat-list").replaceWith(list);
     if (id) twitchChat(list, id.slice(3), () => (chatFor === id ? nowAt() : null));
+  }
+  // a stream's chapters: the one playing, marks on the bar, and a list to jump from, beside the chat
+  async function loadChapters(id) {
+    let got = [];
+    try { got = (await api(`/api/tv/twitch/video/${enc(id.slice(3))}`)).chapters || []; } catch { return; }
+    if (chatFor !== id || !$("#r-chapters")) return;
+    chapters = got; nowChapter = -2;
+    $("#r-chapters").innerHTML = chapters.map((c, i) => `<button data-chapter="${i}"><span>${fmtTime(c.start)}</span><b>${esc(c.title)}</b></button>`).join("");
+    for (const b of $("#r-chapters").children) b.onclick = () => seekTo(chapters[+b.dataset.chapter].start);
+    draw();
+  }
+  const chapterAt = (at) => chapters.reduce((found, c, i) => (at >= c.start ? i : found), -1);
+  function seekTo(at) {
+    st.pos = Math.max(0, Math.min(Math.floor(at), Math.floor(st.dur || at)));
+    heard = { pos: st.pos, at: Date.now() };
+    sought = { to: st.pos, at: Date.now() };
+    cmd({ cmd: "seek", at: st.pos });
+    draw();
+  }
+  // back to this chapter's start; within its first 5 s, to the one before
+  function stepChapter(by) {
+    const at = nowAt(), i = chapterAt(at);
+    if (by > 0) { if (chapters[i + 1]) seekTo(chapters[i + 1].start); return; }
+    seekTo(i < 0 ? 0 : at - chapters[i].start > 5 || !i ? chapters[i].start : chapters[i - 1].start);
+  }
+  function drawStream(at) {
+    const i = chapterAt(at), list = chapters.length > 0, shown = list ? tab : "chat";
+    $("#r-now").hidden = i < 0; $("#r-now").textContent = chapters[i]?.title || "";
+    $("#r-jumps").hidden = !stream;
+    $("#r-tabs").hidden = !stream || !list;
+    $("#r-chat").hidden = !stream || shown !== "chat";
+    $("#r-chapters").hidden = !stream || shown !== "chapters";
+    for (const b of $("#r-tabs").children) b.setAttribute("aria-selected", String(b.dataset.tab === shown));
+    $('#r-tabs [data-tab="chapters"]').textContent = `Chapters (${chapters.length})`;
+    if (i !== nowChapter) { nowChapter = i; [...$("#r-chapters").children].forEach((b, n) => b.toggleAttribute("aria-current", n === i)); }
+    const byChapter = stream && chapters.length > 1;
+    $("#r-prev").hidden = $("#r-next").hidden = stream && !byChapter;
+    $("#r-prev").setAttribute("aria-label", byChapter ? "Previous chapter" : "Previous");
+    $("#r-next").setAttribute("aria-label", byChapter ? "Next chapter" : "Next video");
+    // the TV's arrows and typing: tucked away while a stream plays, unless asked for or the TV opens a text box
+    const tucked = stream && !keys && !Cast.text;
+    $("#r-keys").hidden = !stream; $("#r-keys").setAttribute("aria-expanded", String(!tucked));
+    for (const el of view.querySelectorAll(".remote-pad, .remote-pad + .remote-row, .remote-type")) el.hidden = tucked;
   }
   // SponsorBlock on the remote's bar, in its colours (the kinds this profile skips or offers)
   async function loadMarks(id) {
@@ -10790,19 +10850,23 @@ async function renderRemote(tok, sid) {
   function drawMarks() {
     const box = $("#r-marks"); if (!box) return;
     const d = st.dur || 0;
+    if (stream) { box.innerHTML = d ? chapters.slice(1).map((c) => `<i class="ch" style="left:${(c.start / d) * 100}%" title="${esc(c.title)}"></i>`).join("") : ""; return; }
     box.innerHTML = d && !st.live ? marks.map((x) => `<i style="left:${(x.start / d) * 100}%;width:${x.start === x.end ? 0.8 : ((x.end - x.start) / d) * 100}%;background:${SB[x.category]?.[1] || "#fff"}" title="${esc(SB[x.category]?.[0] || x.category)}"></i>`).join("") : "";
   }
   const draw = () => {
+    settle();
     const v = st.video || {};
-    if (v.id && v.id !== marksFor) loadMarks(v.id); else drawMarks();
+    stream = v.type === "twitch";
+    view.querySelector(".remote").classList.toggle("stream", stream);
     drawChat(v);
-    $("#r-prev").hidden = $("#r-next").hidden = v.type === "twitch";   // (nothing before or after a Twitch stream)
+    if (v.id && v.id !== marksFor) loadMarks(v.id); else drawMarks();
     $("#r-title").textContent = v.title || "Nothing playing yet";
     $("#r-sub").textContent = castSub(v);
     const art = $("#r-art"); if (v.thumb && art.dataset.src !== v.thumb) { art.dataset.src = v.thumb; art.src = img(v.thumb, 544); }
     if (!rm?.dragging) { $("#r-seek").max = String(Math.max(1, Math.floor(st.dur || 0))); $("#r-seek").value = String(Math.floor(st.pos || 0)); }
     $("#r-pos").textContent = st.live ? "LIVE" : fmtTime(st.pos || 0); $("#r-dur").textContent = st.live ? "" : fmtTime(st.dur || 0);
     $("#r-seek").hidden = !!st.live;
+    drawStream(rm?.dragging ? +$("#r-seek").value : nowAt());
     $("#r-play").innerHTML = svg(st.playing ? "pause" : "play");
     for (const b of view.querySelectorAll("[data-tracks]")) b.hidden = v.type !== "addon";   // (a movie's or an episode's: the TV's own menu)
     $("#r-vol").textContent = st.volume != null ? `Volume ${Math.round(st.volume)}` : "";
@@ -10810,6 +10874,13 @@ async function renderRemote(tok, sid) {
     const lost = $("#r-lost"); lost.hidden = !Cast.lost; lost.textContent = Cast.lost ? `Reconnecting to ${sc.name}… (what's on keeps playing)` : "";
   };
   draw();
+  // a stream's time and chapter move on by themselves between the TV's reports
+  const ticking = setInterval(() => {
+    if (!$("#r-chapters")?.isConnected) return clearInterval(ticking);
+    if (!stream || !st.playing || rm?.dragging) return;
+    const at = Math.min(nowAt(), st.dur || Infinity);
+    $("#r-pos").textContent = fmtTime(at); $("#r-seek").value = String(Math.floor(at)); drawStream(at);
+  }, 1000);
   // Type with your phone: always here; when the TV opens a text box it says which, has what's in it, and gets the keyboard
   // (letters go as you type; Enter is Enter there). Nothing open on the TV: what you type opens its Search, as you type
   const tbox = $("#r-text");
@@ -10844,8 +10915,25 @@ async function renderRemote(tok, sid) {
       if (v.type === "livetv" || /^lt:/.test(v.id)) { location.hash = `#/play/${enc(v.id)}`; return; }   // a channel: its page tunes in (casting's ended)
       await Player.open(v.id, { start: at, force: true }); location.hash = `#/watch/${enc(v.id)}?here=1`;
     } });
-  $("#r-back").onclick = () => cmd({ cmd: "seek", by: -10 });
-  $("#r-prev").onclick = () => cmd({ cmd: "previous" });   // (back to the start; at its start, the one before)
+  $("#r-back").onclick = () => (stream ? seekTo(nowAt() - 10) : cmd({ cmd: "seek", by: -10 }));
+  $("#r-prev").onclick = () => (stream ? stepChapter(-1) : cmd({ cmd: "previous" }));   // (back to the start; at its start, the one before)
+  $("#r-next").onclick = () => (stream ? stepChapter(1) : cmd({ cmd: "next" }));
+  for (const b of view.querySelectorAll("#r-jumps [data-jump]")) b.onclick = () => seekTo(nowAt() + Number(b.dataset.jump));
+  for (const b of view.querySelectorAll("#r-tabs [data-tab]")) b.onclick = () => { tab = b.dataset.tab; drawStream(nowAt()); };
+  $("#r-keys").onclick = () => { keys = !keys; drawStream(nowAt()); };
+  $("#r-chat-tv").onclick = () => { cmd({ cmd: "chat" }); toast(`Chat on ${sc.name}: switched`); };
+  const fullChat = (on) => {
+    view.querySelector(".remote").classList.toggle("chat-full", on);
+    $("#r-chat-full").textContent = on ? "Close" : "Full screen";
+    $("#r-chat-full").setAttribute("aria-pressed", String(on));
+    const list = $("#r-chat .tw-chat-list"); list.scrollTop = list.scrollHeight;
+  };
+  $("#r-chat-full").onclick = () => fullChat($("#r-chat-full").getAttribute("aria-pressed") !== "true");
+  // (the app on a phone: the chat in a small window over other apps)
+  $("#r-chat-pop").hidden = typeof window.EncoreTVAndroid?.popChat !== "function" || !!window.EncoreTVAndroid.isTV?.();
+  $("#r-chat-pop").onclick = () => { fullChat(true); window.EncoreTVAndroid.popChat(); };
+  // dragging: the chapter at the thumb
+  $("#r-seek").addEventListener("input", () => { if (stream) drawStream(+$("#r-seek").value); });
   // the TV's arrows, OK and Back, as its own remote (the UI audit's Q8); Audio and Subtitles open its menu, to pick in with them
   for (const b of view.querySelectorAll(".remote [data-key]")) b.onclick = () => cmd({ cmd: "key", key: b.dataset.key });
   // a TV app that lists them (its screen's state): picked here, on the phone (the owner's pick, 2026-11-07); else its own menu
@@ -10861,7 +10949,9 @@ async function renderRemote(tok, sid) {
     cmd({ cmd: "tracks", kind });
     toast(`${name} is open on ${sc.name}: pick with the arrows and OK`);
   };
-  $("#r-fwd").onclick = () => cmd({ cmd: "seek", by: 10 });
+  $("#r-fwd").onclick = () => (stream ? seekTo(nowAt() + 10) : cmd({ cmd: "seek", by: 10 }));
+  // (the bar let go of: wireRemote sends the seek)
+  $("#r-seek").addEventListener("change", () => { if (stream) { sought = { to: +$("#r-seek").value, at: Date.now() }; st.pos = sought.to; draw(); } });
   if ($("#r-sleep")) $("#r-sleep").onclick = () => Menu.show(`<div class="menu-head"><div><div class="t-title">Sleep timer on ${esc(sc.name)}</div>
     <div class="t-sub">The sound fades out, the video pauses and the screen goes black. Any button on the TV's remote brings it back.</div></div></div>`,
     [["off", "Off"], ["end", "At the end of this episode or video"], ["15", "15 minutes"], ["30", "30 minutes"], ["60", "1 hour"], ["90", "1 hour 30 minutes"]]

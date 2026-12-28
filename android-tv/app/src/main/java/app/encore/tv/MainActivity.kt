@@ -433,6 +433,20 @@ class MainActivity : Activity() {
     private var holdSent = false
     private var holdDown = false   // (↓ that moved the focus: its key-up doesn't open Up next too)
 
+    /** Phones: the page is showing only a Twitch stream's chat (the remote's full screen): this screen, in a small
+     *  upright window over other apps. */
+    private var chatPip = false
+
+    fun popChat() {
+        if (isTV || !canPip() || videoShown) return
+        chatPip = true
+        runCatching { enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(Rational(9, 16)).build()) }
+            .onFailure {
+                chatPip = false
+                Toast.makeText(this, "This device doesn't do picture-in-picture", Toast.LENGTH_SHORT).show()
+            }
+    }
+
     /** Picture-in-picture: phones, and the TV boxes that have it. */
     fun canPip() = Build.VERSION.SDK_INT >= 26 && packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
 
@@ -962,11 +976,12 @@ class MainActivity : Activity() {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         // the little window was closed (its X, or swiped away): Android stopped this screen while it was in the
         // window, so onStop kept the video going; closing it means stop, not "carry on as sound"
-        if (!isInPictureInPictureMode && !started) {
+        if (!isInPictureInPictureMode && !started && !chatPip) {   // (the chat's window plays nothing here)
             player.pause()
             player.hidden = true
             video.player = null
         }
+        if (!isInPictureInPictureMode) chatPip = false
         layoutViews()
     }
 

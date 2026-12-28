@@ -301,6 +301,7 @@ def test_twitch_tab():
         assert now["video"]["id"] == f"tw:{MP4}" and now["pos"] == 95, now
         assert admin.j("/api/tv/positions", method="POST", body={"video": item, "pos": 95, "dur": 3723})["counted"] is False
         assert f"tw:{MP4}" not in admin.j("/api/tv/positions")["positions"]
+        assert admin.req("/api/tv/screens/televisiontv/command", "POST", body={"cmd": "chat"})[0] == 200   # (the chat over the TV's picture)
         bad = {"cmd": "play", "video": {**item, "id": "tw:../x"}}
         assert admin.req("/api/tv/screens/televisiontv/command", "POST", body=bad)[0] == 400
         assert sam.req("/api/tv/screens/televisiontv/command", "POST", body={"cmd": "play", "video": item})[0] >= 400

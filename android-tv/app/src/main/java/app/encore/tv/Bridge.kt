@@ -471,6 +471,10 @@ class Bridge(private val activity: MainActivity) {
     @JavascriptInterface
     fun chatOver(on: Boolean) = ui { activity.setChatOver(on) }
 
+    /** Phones: the remote's full-screen chat, popped out into a small window. */
+    @JavascriptInterface
+    fun popChat() = ui { activity.popChat() }
+
     /** TV: the page closed its panel over the video (a video picked, Up at the top, the channel opened). */
     @JavascriptInterface
     fun closeOverlay() = ui { activity.closeOverlay(fromPage = true) }

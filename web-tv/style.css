@@ -588,6 +588,27 @@ h2 .badge, .job .badge { position: static; display: inline-block; vertical-align
 .remote-pad [data-key=up] { grid-area: u; } .remote-pad [data-key=left] { grid-area: l; } .remote-pad [data-key=ok] { grid-area: o; }
 .remote-pad [data-key=right] { grid-area: r; } .remote-pad [data-key=down] { grid-area: d; }
 .remote-pad .r-ok { background: var(--accent); color: var(--on-accent, #fff); }
+/* a Twitch stream's: a small picture, its chapter, jumps of minutes, chat or chapters */
+.remote.stream .remote-art { width: 45%; justify-self: center; }
+.remote-now { color: var(--accent); font-weight: 600; }
+.remote-jumps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.remote-jumps .btn { justify-content: center; padding-inline: 0; }
+.remote-tabs { display: flex; gap: 8px; }
+.remote-tabs .btn { flex: 1; justify-content: center; }
+.remote-tabs .btn[aria-selected="true"] { background: var(--accent); color: var(--on-accent, #fff); }
+.remote-chapters { max-height: 45vh; overflow-y: auto; display: grid; gap: 4px; }
+.remote-chapters button { display: flex; gap: 12px; align-items: baseline; text-align: left; padding: 10px 12px; border: 0; border-radius: 10px; background: rgba(127, 127, 127, .12); color: inherit; font: inherit; }
+.remote-chapters button span { flex: none; width: 4.5em; color: var(--muted); font-variant-numeric: tabular-nums; }
+.remote-chapters button b { font-weight: 500; overflow-wrap: anywhere; min-width: 0; }
+.remote-chapters button[aria-current] { background: rgba(127, 127, 127, .3); }
+.remote-chapters button[aria-current] b { font-weight: 700; }
+.remote-keys { justify-self: center; }
+.remote-chat-btns { display: flex; justify-content: flex-end; gap: 8px; margin-bottom: 6px; }
+.remote.chat-full .tw-chat { position: fixed; inset: 0; z-index: 200; max-width: none; background: var(--bg); padding: max(8px, env(safe-area-inset-top)) 10px max(8px, env(safe-area-inset-bottom)); }
+.remote.chat-full #r-chat .tw-chat-list { flex: 1; height: auto; min-height: 0; }
+@media (max-width: 300px) { .remote.chat-full .remote-chat-btns { display: none; } }   /* (popped out) */
+.remote-marks i.ch { width: 2px; min-width: 2px; background: var(--text); }
+.remote-jumps[hidden], .remote-tabs[hidden], .remote-chapters[hidden], .remote-keys[hidden], .remote-pad[hidden], .remote-type[hidden], .remote-pad + .remote-row[hidden] { display: none; }
 .ctl-btn.big { width: 64px; height: 64px; background: var(--card); color: var(--text); font-weight: 800; }
 .ctl-btn.big svg { width: 28px; height: 28px; }
 .remote .muted svg { width: 16px; height: 16px; display: inline; vertical-align: -3px; }

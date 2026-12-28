@@ -1602,7 +1602,7 @@ def clean_state(st, app="tv", user=None):
 
 
 CAST_COMMANDS = ("play", "pause", "resume", "seek", "skip", "next", "previous", "stop", "volume", "hello", "hold", "shuffle", "repeat", "enqueue", "sleep", "type",
-                 "key", "tracks")
+                 "key", "tracks", "chat")
 REMOTE_KEYS = ("up", "down", "left", "right", "ok", "back")   # (Encore TV: the remote's arrows, OK and Back, for the TV's whole page)
 FIELD_RE = re.compile(r"^[A-Za-z0-9_-]{1,24}$")   # a text box on a screen, as it names it
 TEXT_KINDS = ("text", "search", "password", "email", "url", "number", "tel")
@@ -1663,6 +1663,8 @@ def clean_command(c, app="tv", user=None):
             if not isinstance(p, int) or isinstance(p, bool) or not (-1 if c["kind"] == "text" else 0) <= p < 30:
                 raise ValueError("pick: a track's place in the list")
             out["pick"] = p
+    if c["cmd"] == "chat" and app == "music":   # (Encore TV: a Twitch stream's chat over the TV's picture, on or off)
+        raise ValueError("unknown command")
     if c["cmd"] == "sleep":   # (Encore TV: the sleep timer, from a phone)
         if app == "music" or c.get("value") not in SLEEP_CHOICES:
             raise ValueError("sleep: off, end, 15, 30, 60 or 90")
