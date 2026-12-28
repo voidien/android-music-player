@@ -276,14 +276,16 @@ class SeekExtras(private val activity: Activity, private val view: PlayerView, p
 
     /** Holding left or right (the bar focused, or the controls hidden): how far this press moves, or null to skip a
      *  repeat that came too soon. The owner's pick (2026-11-04): faster the longer it's held, 10 s steps, then 30 s,
-     *  then a minute, a step every STEP_MS whatever the remote's repeat rate (the QA report: at its 20 a second, flat
+     *  then a minute and more on a long one (the owner, 2026-12-27: too slow), a step every STEP_MS whatever the remote's repeat rate (the QA report: at its 20 a second, flat
      *  10 s steps were 9 minutes in 3 seconds). */
     private var lastStep = 0L
     private fun heldStep(e: KeyEvent): Long? {
         if (e.repeatCount > 0 && e.eventTime - lastStep < STEP_MS) return null
         lastStep = e.eventTime
         val held = e.eventTime - e.downTime
-        return when { held < 2_000 -> 10_000L; held < 5_000 -> 30_000L; else -> 60_000L }
+        // a long video (a stream of 4 to 7 hours) goes up to a hundredth of itself a step, at most 5 min
+        val top = ((player()?.duration ?: 0L) / 100).coerceIn(60_000L, 300_000L)
+        return when { held < 1_000 -> 10_000L; held < 2_000 -> 30_000L; held < 3_500 -> 60_000L; else -> top }
     }
 
     /** True when the key was used. Called by MainActivity while the video fills the screen. */

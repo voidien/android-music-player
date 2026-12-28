@@ -2,7 +2,7 @@
 // Encore TV - the video app's page. No build step; shaka-player (vendor/) plays DASH in browsers,
 // and inside the Android app the phone's own player plays (NativeEngine below).
 // Helpers marked "from web/app.js" are copied from Encore's music page so both behave the same.
-const APP_VERSION = "0.3.11";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
+const APP_VERSION = "0.3.12";   // must match server/app.py, web/, and sw.js (tools/build_installer.py checks)
 
 // ---------------------------------------------------------------- helpers (from web/app.js)
 let popDoc = null;   // the pop-out window's page while the player is in it (Pop): $ looks there too
@@ -2249,6 +2249,7 @@ const Player = (() => {
     if (my === loadSeq) shown = id;
     place();
     Quality.draw();
+    if (tvMode) ChatOver.start();
     return r;
   }
   function message(text) {
@@ -2605,7 +2606,7 @@ const Player = (() => {
       if (Overlay.isOpen()) { if (Menu.isOpen()) Menu.close(); else Overlay.hide(true); }
       else history.back();
     }
-    else if (name === "overlay") { if (cmd?.on) Overlay.show(); else Overlay.hide(false); }   // TV: Down while watching
+    else if (name === "overlay") { if (!cmd?.on) Overlay.hide(false); else if (!ChatOver.down()) Overlay.show(); }   // TV: Down while watching
     else if (name === "hold") SpatialNav.held(true);
     else if (name === "dock") { if (!focusDock()) toast("Nothing is playing"); }   // TV: Play/Pause held while browsing
     else if (name === "dockOpen") $("#dock-open")?.click();   // a tap on the app's video in the corner
@@ -2665,7 +2666,6 @@ const Player = (() => {
   const healthNow = () => hp.id && hp.id === cur?.id ? { play: Math.round(hp.play), wait: Math.round(hp.wait * 10) / 10, stalls: hp.stalls } : undefined;
   function beat(stopped = false) {
     healthTick();
-    if (cur?.type === "twitch") stopped = true;   // (Encore's list of who's watching has no Twitch streams yet)
     const key = stopped ? "stop" : `${cur?.id}|${E.paused}`;
     if (!stopped && (!cur || (key === beatKey && Date.now() - beatAt < 30000))) return;
     if (stopped && beatKey === "stop") return;
@@ -2677,7 +2677,8 @@ const Player = (() => {
   // what's playing, as a phone sees it (the heartbeat, this screen's state): a movie or an episode with its version, so a
   // phone can take it over and carry it on
   function castable() {
-    if (!cur || cur.type === "twitch") return null;   // (a phone can't take a Twitch stream over)
+    if (!cur) return null;
+    if (cur.type === "twitch") return { type: "twitch", id: cur.id, title: cur.title, name: cur.name, channel: { name: cur.name }, thumb: cur.thumb || "", duration: cur.duration || 0 };
     if (cur.type !== "addon") return { id: cur.id, title: cur.title, channel: { name: cur.channel?.name || "", id: cur.channel?.id }, thumb: cur.thumb || "",
       duration: cur.duration || 0, live: !!cur.live };
     const { chapters, storyboards, channel, ...it } = cur;   // eslint-disable-line no-unused-vars
@@ -8076,6 +8077,15 @@ async function renderTwitch(tok, channel) {
   }, $("#tw-grid"));
 }
 async function renderTwitchPlay(tok, k) {
+  if (Cast.screen && !Cast.screen.chromecast && !tvMode) {   // casting to a TV: it plays there
+    view.innerHTML = loading(`Sending to ${Cast.screen.name}…`);
+    try {
+      const r = await api(`/api/tv/twitch/video/${enc(k.slice(3))}`, { timeout: 30000 });
+      await castTo(Cast.screen, twitchItem(k, r), 0);
+      if (!stale(tok)) location.replace(`#/remote/${enc(Cast.screen.id)}`);
+    } catch (e) { if (!stale(tok)) view.innerHTML = failed(e); }
+    return;
+  }
   view.innerHTML = `<div class="watch addon-watch alone"><div class="w-main"><div id="stage-slot" class="stage-slot"></div><div id="w-info">${loading()}</div></div><aside class="w-side tw-chat" hidden><h3 class="w-side-h">Chat</h3><div class="tw-chat-list" tabindex="0" aria-label="Chat"></div></aside></div>`;
   Player.place();
   let v;
@@ -8084,17 +8094,56 @@ async function renderTwitchPlay(tok, k) {
   if (stale(tok) || !v) return;
   $("#w-info").innerHTML = `<h1 class="w-title">${esc(v.title)}</h1>
     <p class="muted">${esc([v.channel?.name, v.date ? new Date(v.date * 1000).toLocaleDateString() : "", v.secs ? fmtTime(v.secs) : ""].filter(Boolean).join(" · "))}</p>
-    <div class="actions"><a class="btn" href="#/twitch">${svg("film")} Twitch</a></div>`;
+    <div class="actions"><a class="btn" href="#/twitch">${svg("film")} Twitch</a>${tvMode ? "" : ` <button class="btn" id="tw-cast">${svg("cast")} Play on your TV</button>`}</div>`;
+  if ($("#tw-cast")) $("#tw-cast").onclick = () => castMenu(twitchItem(k, v));
   if (v.chat) {
     const side = $(".tw-chat", view);
     side.hidden = false;
     side.closest(".watch").classList.remove("alone");
     Player.place();
-    twitchChat($(".tw-chat-list", side), k.slice(3));
+    twitchChat($(".tw-chat-list", side), k.slice(3), () => (Player.current?.id === k ? Player.engine.time || 0 : null));
   }
 }
+// TV app: a stream's chat drawn see-through over the video. Down switches it on or off (kept), and the remote stays
+// the player's (the app's chatOver; an older app has none, so Down does what it did)
+const ChatOver = (() => {
+  const KEY = "encore.twitch.over";
+  let box = null, id = null, timer = 0;
+  const wanted = () => localStorage.getItem(KEY) === "1";
+  const playing = () => { const v = Player.current; return v?.type === "twitch" && v.video?.chat ? v.id : null; };
+  function sync() {
+    const now = wanted() && !document.body.classList.contains("stage-said") ? playing() : null;
+    if (box && now !== id) { box.remove(); box = id = null; }
+    if (!box && now) {
+      id = now;
+      box = document.createElement("div");
+      box.className = "tw-over";
+      box.innerHTML = `<div class="tw-chat-list" aria-label="Chat"></div>`;
+      document.body.appendChild(box);
+      twitchChat(box.firstElementChild, now.slice(3), () => (Player.current?.id === now ? Player.engine.time || 0 : null));
+    }
+    document.documentElement.classList.toggle("tv-chat-over", !!box);
+    window.EncoreTVAndroid?.chatOver?.(!!box);
+    if (!wanted() && timer) { clearInterval(timer); timer = 0; }
+  }
+  function start() { if (!timer && wanted()) timer = setInterval(sync, 1000); sync(); }
+  return {
+    start,
+    // the app's Down (its panel just opened): for a stream with chat, the chat instead
+    down() {
+      const app = window.EncoreTVAndroid;
+      if (!app?.chatOver || !playing()) return false;
+      localStorage.setItem(KEY, wanted() ? "0" : "1");
+      app.closeOverlay?.();
+      start();
+      return true;
+    },
+  };
+})();
+// a stream as a screen is sent it (server/tv.py clean_item)
+const twitchItem = (k, v) => ({ type: "twitch", id: k, title: v.title || "", name: v.channel?.name || "", channel: { name: v.channel?.name || "" }, thumb: v.thumb || "", duration: v.secs || 0 });
 // its chat, as it was said: in step with the picture (also after a jump), 120 s at a time (server/ganymede.py)
-function twitchChat(list, vid) {
+function twitchChat(list, vid, at) {
   const SPAN = 120, KEEP = 150, got = new Map();   // (a stretch's start -> its messages; null: being read)
   let shownAt = -1, seen = new Set();
   const read = (from) => {
@@ -8107,8 +8156,9 @@ function twitchChat(list, vid) {
     : `<img class="tw-emote" src="/api/tv/twitch/emote/${enc(vid)}/${enc(p.e)}" alt="${esc(p.n)}" title="${esc(p.n)}">`).join("")}</div>`;
   const tick = () => {
     if (!list.isConnected) return clearInterval(timer);
-    if (Player.current?.id !== `tw:${vid}`) return;
-    const t = Player.engine.time || 0, from = Math.floor(t / SPAN) * SPAN;
+    const t = at();
+    if (t == null) return;
+    const from = Math.floor(t / SPAN) * SPAN;
     read(from); read(from - SPAN);
     if (t - from > SPAN - 30) read(from + SPAN);
     const end = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
@@ -10448,6 +10498,7 @@ const { Screen, Cast, screenCmd, chooseOne: choose, pickScreen, takeOver, castFi
         if (!before || Date.now() - before.at > BEFORE_KEEP) before = { ...(Player.current ? { id: Player.current.id, t: Math.floor(E.time || 0), playing: !E.paused } : {}), hash: location.hash, at: Date.now() };
         if (c.video.type === "addon") await Titles.cast(c.video, c.at || 0);   // a movie or an episode: the version picked on the phone
         else if (c.video.type === "livetv") { await Player.openChannel(c.video.id, c.video, { force: true }); location.hash = `#/play/${enc(c.video.id)}`; }
+        else if (c.video.type === "twitch") { await Player.openTwitch(c.video.id, { start: c.at || 0, force: true }); location.hash = `#/play/${enc(c.video.id)}`; }
         else if (c.video.type === "recording") { await Player.openRecording(c.video.id, { force: true, start: c.at || 0 }); location.hash = `#/play/${enc(c.video.id)}`; }
         else {
           await Player.open(c.video.id, { start: c.at || 0, queue: [c.video, ...(c.queue || [])], force: Player.current?.id === c.video.id });
@@ -10471,7 +10522,7 @@ const { Screen, Cast, screenCmd, chooseOne: choose, pickScreen, takeOver, castFi
         const b = before && Date.now() - before.at <= BEFORE_KEEP ? before : null; before = null;   // casting's over: back to what it was doing
         if (b?.id) {
           await Player.open(b.id, { start: b.t, force: true });
-          location.hash = /^(a|lt):/.test(b.id) ? `#/play/${enc(b.id)}` : `#/watch/${enc(b.id)}`;   // (a movie, an episode or a channel: its own page)
+          location.hash = /^(a|lt|tw):/.test(b.id) ? `#/play/${enc(b.id)}` : `#/watch/${enc(b.id)}`;   // (a movie, an episode or a channel: its own page)
           if (!b.playing) setTimeout(() => Player.engine.pause(), 300);
           toast("Casting ended: back to what was on");
         } else if (b) location.hash = b.hash && !/^#\/(watch|play)\//.test(b.hash) ? b.hash : "#/";
@@ -10523,7 +10574,8 @@ function castSub(v) {
   if (v.type === "addon") return v.season != null ? `${v.name || ""} · S${v.season} E${v.episode}` : v.name && v.name !== v.title ? v.name : "";
   return typeof v.channel === "string" ? v.channel : v.channel?.name || "";
 }
-async function castTo(sc, v, at, queue = v.type === "addon" || v.type === "livetv" ? [] : Queue.items) {
+async function castTo(sc, v, at, queue = v.type === "addon" || v.type === "livetv" || v.type === "twitch" ? [] : Queue.items) {
+  if (sc.chromecast && v.type === "twitch") throw new Error("Twitch streams play on TVs running Encore TV (not a Chromecast)");
   if (sc.chromecast && v.type === "livetv") throw new Error("Live TV plays on TVs running Encore TV (not a Chromecast)");
   if (sc.chromecast) {   // the page runs the list itself
     await ChromeRun.connect();
@@ -10540,6 +10592,7 @@ async function castMenu(v) {
   const sc = await pickScreen();
   if (!sc) return;
   if (v.type === "addon" && sc.chromecast) return toast("Movies and shows play on TVs running Encore TV (not a Chromecast)");
+  if (v.type === "twitch" && sc.chromecast) return toast("Twitch streams play on TVs running Encore TV (not a Chromecast)");
   try {
     if (!sc.chromecast && sc.now?.video && sc.now.video.id !== v.id) {
       const how = await choose(`${sc.name} is playing “${sc.now.video.title}”`, [
@@ -10687,6 +10740,7 @@ async function renderRemote(tok, sid) {
       <button class="ctl-btn big" id="r-fwd" aria-label="Forward 10 seconds">+10</button>
       <button class="ctl-btn big" id="r-next" aria-label="Next video">${svg("next")}</button>
     </div>
+    <div class="tw-chat" id="r-chat" hidden><h3 class="w-side-h">Chat</h3><div class="tw-chat-list" tabindex="0" aria-label="Chat"></div></div>
     <div class="remote-row">
       <button class="btn" id="r-voldn" aria-label="Volume down">${svg("volume")} −</button>
       <span id="r-vol" class="muted small"></span>
@@ -10705,7 +10759,21 @@ async function renderRemote(tok, sid) {
     <div class="remote-row"><button class="btn" id="r-sync" aria-label="Reconnect to the screen">${svg("cast")} Reconnect</button><button class="btn" id="r-here">Continue here</button></div>
     <div class="remote-row"><button class="btn" id="r-leave" aria-label="Disconnect this phone; the video keeps playing on the screen">Leave it playing</button><button class="btn danger" id="r-stop">Stop casting</button></div>
     <p id="r-lost" class="muted small" hidden></p></div>`;
-  let marksFor = null, marks = [];
+  let marksFor = null, marks = [], chatFor = null, heard = { pos: null, at: 0 };
+  // where the TV is now: moved on from its last report while it plays
+  const nowAt = () => {
+    if (st.pos !== heard.pos) heard = { pos: st.pos, at: Date.now() };
+    return (st.pos || 0) + (st.playing ? (Date.now() - heard.at) / 1000 : 0);
+  };
+  function drawChat(v) {
+    const box = $("#r-chat"), id = v.type === "twitch" ? v.id : null;
+    if (!box || id === chatFor) return;
+    chatFor = id; box.hidden = !id;
+    const list = document.createElement("div");   // (a new list: the old one's reading stops with it)
+    list.className = "tw-chat-list"; list.tabIndex = 0; list.setAttribute("aria-label", "Chat");
+    box.querySelector(".tw-chat-list").replaceWith(list);
+    if (id) twitchChat(list, id.slice(3), () => (chatFor === id ? nowAt() : null));
+  }
   // SponsorBlock on the remote's bar, in its colours (the kinds this profile skips or offers)
   async function loadMarks(id) {
     marksFor = id; marks = [];
@@ -10727,6 +10795,8 @@ async function renderRemote(tok, sid) {
   const draw = () => {
     const v = st.video || {};
     if (v.id && v.id !== marksFor) loadMarks(v.id); else drawMarks();
+    drawChat(v);
+    $("#r-prev").hidden = $("#r-next").hidden = v.type === "twitch";   // (nothing before or after a Twitch stream)
     $("#r-title").textContent = v.title || "Nothing playing yet";
     $("#r-sub").textContent = castSub(v);
     const art = $("#r-art"); if (v.thumb && art.dataset.src !== v.thumb) { art.dataset.src = v.thumb; art.src = img(v.thumb, 544); }
@@ -10770,6 +10840,7 @@ async function renderRemote(tok, sid) {
     here: async (v, at) => {
       if (!v) return;
       if (v.type === "addon") return Titles.cast(v, at);   // a movie or an episode: here, from where the TV was
+      if (v.type === "twitch") { await Player.openTwitch(v.id, { start: at, force: true }); location.hash = `#/play/${enc(v.id)}`; return; }
       if (v.type === "livetv" || /^lt:/.test(v.id)) { location.hash = `#/play/${enc(v.id)}`; return; }   // a channel: its page tunes in (casting's ended)
       await Player.open(v.id, { start: at, force: true }); location.hash = `#/watch/${enc(v.id)}?here=1`;
     } });

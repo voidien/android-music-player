@@ -361,7 +361,7 @@ class MainActivity : Activity() {
     /** One of the page's notes: over the video while the video fills the screen and the page is hidden (not in the
      *  little window: too small). Shown with the page, the page's own note is there. */
     fun showNote(msg: String, ms: Int) {
-        if (videoShown && web?.visibility == View.GONE && !inPip() && msg.isNotBlank()) note?.show(msg, ms)
+        if (videoShown && (web?.visibility == View.GONE || chatOver) && !inPip() && msg.isNotBlank()) note?.show(msg, ms)
     }
     val frameRate by lazy { FrameRate(this) }
 
@@ -692,6 +692,14 @@ class MainActivity : Activity() {
     private fun inPip() = Build.VERSION.SDK_INT >= 26 && isInPictureInPictureMode
 
     private var overlaySide = false
+    /** TV: the page draws a see-through chat over the playing video (a Twitch stream). The remote stays the player's. */
+    private var chatOver = false
+
+    fun setChatOver(on: Boolean) {
+        if (!isTV || chatOver == (on && videoShown)) return
+        chatOver = on && videoShown
+        layoutViews()
+    }
     private var fromPanel = false   // the controls were just brought back from the page's panel: they open on the buttons, not the bar
 
     /** The page's panel is on the right (36 % of the width): the video takes the rest, never covered or stretched. */
@@ -754,6 +762,7 @@ class MainActivity : Activity() {
         if (videoShown == on) return
         videoShown = on
         if (!on) tabletFull = false   // (the next video starts beside the page again)
+        if (!on) chatOver = false
         video.setControllerAutoShow(on && !overlayShown)   // (not on screen: a pause must not bring its controls up and take the focus)
         if (!on && overlayShown) {
             overlayShown = false
@@ -843,10 +852,14 @@ class MainActivity : Activity() {
         applyControlsStyle()
         if (!full) gestures.resetBrightness()
         hdrBrightness()
-        web?.visibility = if (full && !overlayShown) View.GONE else View.VISIBLE
-        if (web?.visibility != View.GONE || inPip()) note?.clear()   // (the page's own note shows with it)
+        val over = isTV && chatOver && full && !overlayShown && !inPip()
+        web?.isFocusable = !over
+        web?.isFocusableInTouchMode = !over
+        web?.visibility = if (full && !overlayShown && !over) View.GONE else View.VISIBLE
+        if (over && web?.hasFocus() == true) video.requestFocus()
+        if ((web?.visibility != View.GONE && !over) || inPip()) note?.clear()   // (the page's own note shows with it)
         // over the video, the page is see-through: only its panel shows
-        web?.setBackgroundColor(if (overlayShown) Color.TRANSPARENT else Color.parseColor("#0F0F10"))
+        web?.setBackgroundColor(if (overlayShown || over) Color.TRANSPARENT else Color.parseColor("#0F0F10"))
         val bars = WindowInsetsControllerCompat(window, root)
         if (full) {
             bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -1309,6 +1322,7 @@ class MainActivity : Activity() {
 
             override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
                 pageWantsBack = false
+                setChatOver(false)   // (a new page draws no chat yet)
                 remoteVolume = false   // (a page that had a remote open is gone: the volume keys are the phone's again)
                 val u = Uri.parse(url ?: "")
                 pageTrusted = u.scheme == origin.scheme && u.authority == origin.authority

@@ -1,5 +1,15 @@
 [
  {
+  "version": "0.3.12",
+  "date": "2026-12-27",
+  "title": "Twitch streams cast to the TV, with chat on the phone and over the TV's picture",
+  "notes": [
+   "Encore TV: a Twitch stream can be sent from a phone to a TV running Encore TV, and the phone sees one the TV is playing. The phone's remote shows its chat, in step with the TV.",
+   "Encore TV app on a TV: Down turns a see-through chat over a Twitch stream on or off. It's remembered, and the remote keeps controlling the player.",
+   "Encore TV app on a TV: holding Left or Right speeds up sooner and, on a long video, goes much further (up to 5 minutes a step). One press is still 10 seconds."
+  ]
+ },
+ {
   "version": "0.3.11",
   "date": "2026-12-27",
   "title": "A Twitch stream now has its chat beside it, and its chapters",
@@ -506,14 +516,6 @@
   "title": "The new look plays a movie or episode in the version you played last",
   "notes": [
    "The new look goes back to the version you played last, so you don't hunt for it again"
-  ]
- },
- {
-  "version": "0.2.368",
-  "date": "2026-12-16",
-  "title": "The onn's own remote moves the new look again",
-  "notes": [
-   "The onn's own remote moves the new look on the TV again"
   ]
  }
 ]

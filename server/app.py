@@ -64,7 +64,7 @@ import settings  # noqa: E402
 import tmdb  # noqa: E402
 import trakt  # noqa: E402
 
-APP_VERSION = "0.3.11"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
+APP_VERSION = "0.3.12"  # must match web/app.js and web/sw.js (tools/build_installer.py checks)
 
 # ---------------------------------------------------------------- config
 DATA_DIR = os.path.abspath(os.environ.get("DATA_DIR", "./data"))
@@ -186,10 +186,15 @@ def need_access(user, name):
         raise LookupError("not found")
 
 
+def may_twitch(user):
+    """Has this profile the Twitch tab (ganymede.py)?"""
+    return bool(ganymede.URL and user and user["is_admin"] and not store.kid_parent(user["id"]))
+
+
 def features_for(user):
     out = [f for f in FEATURES if has_feature(user, f)]
     # the Twitch tab (ganymede.py): there when the server has a GANYMEDE_URL, for admins (never a kids profile)
-    if ganymede.URL and user and user["is_admin"] and not store.kid_parent(user["id"]):
+    if may_twitch(user):
         out.append("twitch")
     return sorted(out)
 

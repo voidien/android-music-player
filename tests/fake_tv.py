@@ -122,6 +122,8 @@ BEGAN = time.time() - 3 * 3600   # (the live stream went live 3 hours before the
 def watch(vid, cookiefile=None):
     _auth_check(cookiefile)
     CALLS["watch"] += 1
+    if vid == "sssssssss11":   # (a lookup still running when the next request arrives, however slow the machine)
+        time.sleep(3)
     v = BY_ID.get(vid)
     if not v or vid == "gggggggggg1" or (_restricted(cookiefile) and vid in RESTRICTED_OUT):
         raise ProviderError("This video isn't available.")

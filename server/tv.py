@@ -1874,9 +1874,25 @@ LIVE_ID_RE = re.compile(r"^lt:\d{1,9}:[0-9a-f]{12}$")
 REC_ID_RE = re.compile(r"^rec:\d{1,9}$")
 
 
+_UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+TWITCH_ID_RE = re.compile(rf"^tw:{_UUID}$")
+TWITCH_THUMB_RE = re.compile(rf"^/api/tv/twitch/thumb/{_UUID}$")
+
+
 def clean_item(v, user=None):
     """A video, or (flag tv_addons, on for this profile) a movie or an episode, or a Live TV channel: for where you
     stopped, and what a screen is playing."""
+    if isinstance(v, dict) and isinstance(v.get("id"), str) and v["id"].startswith("tw:"):
+        # a stream from the Twitch tab (ganymede.py), for screens only: what one plays or is sent. Nothing is kept about it
+        if not app.may_twitch(user):
+            raise LookupError("not found")
+        if not TWITCH_ID_RE.match(v["id"]):
+            raise ValueError("bad stream id")
+        name = re.sub(r"\s+", " ", str(v.get("name") or (v.get("channel") or {}).get("name") or "")).strip()[:120]
+        dur, thumb = v.get("duration"), v.get("thumb")
+        return {"type": "twitch", "id": v["id"], "name": name, "title": re.sub(r"\s+", " ", str(v.get("title") or name)).strip()[:200],
+                "thumb": thumb if isinstance(thumb, str) and TWITCH_THUMB_RE.match(thumb) else "", "channel": {"name": name},
+                "duration": dur if isinstance(dur, (int, float)) and not isinstance(dur, bool) and 0 <= dur < 864000 else 0}
     if isinstance(v, dict) and isinstance(v.get("id"), str) and v["id"].startswith("a:"):
         app.need_access(user, "tv_addons")
         return clean_addon_item(v)
@@ -4233,17 +4249,20 @@ class TVRoutes(anime.AnimeRoutes, alerts.AlertsRoutes, introdb.IntroRoutes, pick
         # Server stats keep a short summary (its channel a name: for an episode, the show's)
         video = {"id": item["id"], "title": item["title"], "thumb": item.get("thumb") or "",
                  "channel": (item.get("channel") or {}).get("name") or "" if item["type"] == "video" else item.get("name") or "",
-                 **({"type": item["type"]} if item["type"] in ("addon", "livetv") else {})} if item else None
+                 **({"type": item["type"]} if item["type"] in ("addon", "livetv", "twitch") else {})} if item else None
+        if video and video.get("type") == "twitch":
+            video["thumb"] = ""   # (its picture is Encore's own address: Server stats draws YouTube's and addons')
         pos = b.get("pos") if isinstance(b.get("pos"), (int, float)) and b.get("pos") >= 0 else None
         STATS.heartbeat(self.uid, did, device_of(self.headers.get("User-Agent", "")), video, pos, b.get("playing") is True,
                         stopped=b.get("stopped") is True, health=clean_health(b.get("health")), path=self.conn_path())
         dur = b.get("dur") if isinstance(b.get("dur"), (int, float)) and not isinstance(b.get("dur"), bool) and 0 < b.get("dur") < 864000 else 0
         private = bool(item) and item["type"] == "video" and history_paused(self.user)   # (Pause watch history: a YouTube video isn't counted)
-        stats.beat(self.uid, did, None if private else item, b.get("playing") is True and b.get("stopped") is not True)   # (Stats: how long, on what)
+        twitch = bool(item) and item["type"] == "twitch"   # (nothing is kept about a Twitch stream)
+        stats.beat(self.uid, did, None if private or twitch else item, b.get("playing") is True and b.get("stopped") is not True)   # (Stats: how long, on what)
         if getattr(self, "kid", None):
             kids.beat(self.uid, did, b.get("playing") is True and b.get("stopped") is not True)   # (its adult sees how long)
         else:
-            trakt_beat(self.uid, did, item, pos, dur, b.get("playing") is True, b.get("stopped") is True)   # (Trakt's live progress)
+            trakt_beat(self.uid, did, None if twitch else item, pos, dur, b.get("playing") is True, b.get("stopped") is True)   # (Trakt's live progress)
         SCREENS.now_playing(self.uid, did, None if b.get("stopped") is True else item and {"video": item, "pos": pos, "playing": b.get("playing") is True})
         self.send_json({"ok": True})
 
@@ -4660,7 +4679,7 @@ class TVRoutes(anime.AnimeRoutes, alerts.AlertsRoutes, introdb.IntroRoutes, pick
         once a minute while playing (not more: fewer writes)."""
         body = self.read_body()
         v = clean_item(body.get("video"), self.user)
-        if v["type"] == "livetv":   # (live: nowhere to come back to)
+        if v["type"] in ("livetv", "twitch"):   # (live: nowhere to come back to; a Twitch stream: nothing kept)
             return self.send_json({"ok": True, "counted": False})
         pos, dur = body.get("pos"), body.get("dur")
         if not all(isinstance(x, (int, float)) and not isinstance(x, bool) and 0 <= x < 10 ** 6 for x in (pos, dur)):
@@ -4984,6 +5003,8 @@ class TVRoutes(anime.AnimeRoutes, alerts.AlertsRoutes, introdb.IntroRoutes, pick
         with SCREENS.lock:
             owner = (SCREENS.screens.get(sid) or {}).get("uid")
         if owner and owner != self.uid and cmd["cmd"] == "play":   # (one of its kids' TVs: what the kid may watch, there)
+            if (cmd.get("video") or {}).get("type") == "twitch" and not app.may_twitch(app.store.get_user(owner)):
+                raise PermissionError("That screen's profile hasn't got the Twitch tab")
             k = app.store.kid(owner)
             t = kids._title_of(cmd.get("video") or {})
             if k and kids.bedtime(k)["now"]:

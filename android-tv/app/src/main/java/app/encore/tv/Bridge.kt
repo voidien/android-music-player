@@ -467,6 +467,10 @@ class Bridge(private val activity: MainActivity) {
     @JavascriptInterface
     fun overlaySide(on: Boolean) = ui { activity.setOverlaySide(on) }
 
+    /** TV: the page's see-through chat over the video, on or off (only its chat shows; the remote stays the player's). */
+    @JavascriptInterface
+    fun chatOver(on: Boolean) = ui { activity.setChatOver(on) }
+
     /** TV: the page closed its panel over the video (a video picked, Up at the top, the channel opened). */
     @JavascriptInterface
     fun closeOverlay() = ui { activity.closeOverlay(fromPage = true) }

@@ -165,18 +165,10 @@ def main():
         check("bad video id", me.req("/api/tv/watch/short")[0] == 400)
 
         # getting a video ready ahead (a tile you rest on, the next video): one at a time, 10 per 10 minutes
-        # (both asked at the same moment: one after the other, the first could be done before the second arrived, which
-        # failed GitHub's run of 0.2.444's batch twice)
-        import concurrent.futures as _cf
-        import threading as _th
-        gate = _th.Barrier(2)
-
-        def _ask(_):
-            gate.wait(10)
-            return me.j("/api/tv/prefetch/vvvvvvvvvv2", method="POST", body={})["ok"]
-        with _cf.ThreadPoolExecutor(2) as ex:
-            oks = sorted(ex.map(_ask, range(2)))
-        check("prefetch: started, and not twice at once", oks == [False, True])
+        # (a video whose lookup takes 3 s, so the second ask certainly arrives while the first is running: asked
+        # together, a fast lookup could still be done before the second was read, which failed GitHub's runs twice)
+        oks = [me.j("/api/tv/prefetch/sssssssss11", method="POST", body={})["ok"] for _ in range(2)]
+        check("prefetch: started, and not twice at once", oks == [True, False])
         for _ in range(50):
             if me.j("/api/tv/prefetch/vvvvvvvvvv1", method="POST", body={})["ok"]:
                 break

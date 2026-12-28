@@ -283,6 +283,28 @@ def test_twitch_tab():
             assert box.req(path)[0] == 403, path
         assert len(Fake.asked) == before
 
+        # --- on a screen: an admin's phone sends a stream and hears what plays; nothing about it is kept
+        item = {"type": "twitch", "id": f"tw:{MP4}", "title": "One", "name": "Jerma", "thumb": one["thumb"], "duration": 3723}
+        got = []
+        poll = threading.Thread(target=lambda: got.append(admin.j("/api/tv/screens/televisiontv/poll?name=TV")), daemon=True)
+        poll.start()
+        for _ in range(100):
+            if any(x["id"] == "televisiontv" for x in admin.j("/api/tv/screens")["screens"]):
+                break
+            time.sleep(0.05)
+        admin.j("/api/tv/screens/televisiontv/command", method="POST", body={"cmd": "play", "video": item, "at": 90, "queue": []})
+        poll.join(timeout=40)
+        sent = got[0]["commands"][0]
+        assert sent["at"] == 90 and sent["video"] == {**item, "channel": {"name": "Jerma"}}, sent
+        admin.j("/api/tv/playing", method="POST", body={"device": "televisiontv", "video": item, "pos": 95, "dur": 3723, "playing": True})
+        now = [x for x in admin.j("/api/tv/screens")["screens"] if x["id"] == "televisiontv"][0]["now"]
+        assert now["video"]["id"] == f"tw:{MP4}" and now["pos"] == 95, now
+        assert admin.j("/api/tv/positions", method="POST", body={"video": item, "pos": 95, "dur": 3723})["counted"] is False
+        assert f"tw:{MP4}" not in admin.j("/api/tv/positions")["positions"]
+        bad = {"cmd": "play", "video": {**item, "id": "tw:../x"}}
+        assert admin.req("/api/tv/screens/televisiontv/command", "POST", body=bad)[0] == 400
+        assert sam.req("/api/tv/screens/televisiontv/command", "POST", body={"cmd": "play", "video": item})[0] >= 400
+
         # --- Ganymede failing: plain words, none of its own
         Fake.down = True
         for path in ("/api/tv/twitch/channels", "/api/tv/twitch/videos", chans[0]["thumb"]):

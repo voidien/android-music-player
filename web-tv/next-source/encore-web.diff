@@ -8142,7 +8142,7 @@ index dbcefdfdb..5c7fe20b5 100644
      >
        {upcoming.data?.Items?.map((item) => (
 diff --git a/packages/web/src/app/item/_components/actions.tsx b/packages/web/src/app/item/_components/actions.tsx
-index 6c07c2327..4a2d2fd3c 100644
+index 6c07c2327..b165f4ad8 100644
 --- a/packages/web/src/app/item/_components/actions.tsx
 +++ b/packages/web/src/app/item/_components/actions.tsx
 @@ -1,3 +1,4 @@
@@ -8174,7 +8174,7 @@ index 6c07c2327..4a2d2fd3c 100644
  export const QuickShown = React.createContext<string[] | null>(null);
  
  /** What the phone row fills its three places from, in this order. */
-@@ -63,17 +67,25 @@ function useOffered(item: BaseItemDto, target?: BaseItemDto) {
+@@ -63,17 +67,24 @@ function useOffered(item: BaseItemDto, target?: BaseItemDto) {
    const type = item.Type;
    return {
      trailer: !!trailersOf(item).length,
@@ -8201,12 +8201,11 @@ index 6c07c2327..4a2d2fd3c 100644
 +    // (Encore TV: its own screens, as today's Cast to a screen; AIOStreams' devices aren't Encore's)
 +    'play-on':
 +      !!target &&
-+      !target.Id?.startsWith('twitch:') &&
 +      (__ENCORE__ || !!devices.data?.length),
      drop: canDrop && type === 'Series',
    } satisfies Record<(typeof QUICK)[number], boolean>;
  }
-@@ -205,7 +217,9 @@ export function SecondaryActions({
+@@ -205,7 +216,9 @@ export function SecondaryActions({
                  icon={<BiCast />}
                  aria-label={t`Play on another device`}
                  onClick={() =>
@@ -8217,7 +8216,7 @@ index 6c07c2327..4a2d2fd3c 100644
                  }
                />
              }
-@@ -241,6 +255,8 @@ export function SecondaryActions({
+@@ -241,6 +254,8 @@ export function SecondaryActions({
          dropped={item.UserData?.Likes === false}
          caption={caption}
        />
@@ -8226,7 +8225,7 @@ index 6c07c2327..4a2d2fd3c 100644
        {offered.rating && (
          <Captioned ui={caption} name="rating" label={t`Rate`}>
            <RatingButton item={item} />
-@@ -282,7 +298,7 @@ const ItemToggles = React.memo(function ItemToggles({
+@@ -282,7 +297,7 @@ const ItemToggles = React.memo(function ItemToggles({
    const canDrop = useFeature('dropped');
    return (
      <>
@@ -8235,7 +8234,7 @@ index 6c07c2327..4a2d2fd3c 100644
          <Captioned ui={caption} name="watched" label={t`Watched`}>
            <Tooltip
              trigger={
-@@ -303,7 +319,7 @@ const ItemToggles = React.memo(function ItemToggles({
+@@ -303,7 +318,7 @@ const ItemToggles = React.memo(function ItemToggles({
            </Tooltip>
          </Captioned>
        )}
@@ -8244,7 +8243,7 @@ index 6c07c2327..4a2d2fd3c 100644
          <Captioned ui={caption} name="favourite" label={t`Favourite`}>
            <Tooltip
              trigger={
-@@ -314,7 +330,7 @@ const ItemToggles = React.memo(function ItemToggles({
+@@ -314,7 +329,7 @@ const ItemToggles = React.memo(function ItemToggles({
                  intent={favorite ? 'alert-subtle' : 'gray-subtle'}
                  className="rounded-full"
                  icon={favorite ? <BiSolidHeart /> : <BiHeart />}
@@ -8253,7 +8252,7 @@ index 6c07c2327..4a2d2fd3c 100644
                  loading={setFavorite.isPending}
                  onClick={() =>
                    setFavorite.mutate({ itemId, favorite: !favorite })
-@@ -322,7 +338,7 @@ const ItemToggles = React.memo(function ItemToggles({
+@@ -322,7 +337,7 @@ const ItemToggles = React.memo(function ItemToggles({
                />
              }
            >
@@ -14738,7 +14737,7 @@ index 280a95ff9..fea39bf3c 100644
      </PageBody>
    );
 diff --git a/packages/web/src/app/player/page.tsx b/packages/web/src/app/player/page.tsx
-index 27204632f..82995c2bf 100644
+index 27204632f..dcb3800a6 100644
 --- a/packages/web/src/app/player/page.tsx
 +++ b/packages/web/src/app/player/page.tsx
 @@ -15,8 +15,18 @@ import {
@@ -14748,7 +14747,7 @@ index 27204632f..82995c2bf 100644
 +import { encoreNextVersions, isNotReadyClip } from '@/lib/encore/playback';
 +import { rememberAudio } from '@/lib/encore/sound';
 +import { AppWatchPage, appVideoAbove } from '@/features/player/app-watch-page';
-+import { TwitchChat } from '@/features/player/twitch-chat';
++import { TwitchChat, TwitchOver } from '@/features/player/twitch-chat';
  import { useSession } from '@/lib/jellyfin/session';
  import { useItem } from '@/lib/jellyfin/queries';
 +import { AppActions } from '@/features/player/app-actions';
@@ -15255,7 +15254,7 @@ index 27204632f..82995c2bf 100644
                    quality={
                      convertible
                        ? {
-@@ -1151,6 +1435,13 @@ function Player({
+@@ -1151,6 +1435,20 @@ function Player({
                    live={!!source.IsInfiniteStream}
                  />
                )}
@@ -15266,10 +15265,17 @@ index 27204632f..82995c2bf 100644
 +                  at={() => player.playhead.positionMs / 1000}
 +                />
 +              )}
++              {/* (a TV's app player covers the page: the chat over its video, Down) */}
++              {__ENCORE__ && !mini && item.Id?.startsWith('twitch:') && (
++                <TwitchOver
++                  itemId={item.Id}
++                  at={() => player.playhead.positionMs / 1000}
++                />
++              )}
                {inParty && <PartyLayer />}
                {next.element}
              </>
-@@ -1193,6 +1484,9 @@ export function PlayerSurface({
+@@ -1193,6 +1491,9 @@ export function PlayerSurface({
  }: PlayerSurfaceProps) {
    const [subtitleStyle] = useSetting(settings.subtitle.style);
    const [fit] = useSetting(settings.video.fit);
@@ -15279,7 +15285,7 @@ index 27204632f..82995c2bf 100644
    const live = !!source.IsInfiniteStream;
    const brightness = source.MediaStreams?.some(
      (s) => s.Type === 'Video' && s.VideoRange === 'HDR'
-@@ -1293,9 +1587,19 @@ export function PlayerSurface({
+@@ -1293,9 +1594,19 @@ export function PlayerSurface({
                    data-ui="video"
                    className={cn(
                      'h-full w-full bg-black transition-opacity duration-700 ease-out',
@@ -29449,10 +29455,10 @@ index 000000000..d32064755
 +}
 diff --git a/packages/web/src/features/player/app-watch-page.tsx b/packages/web/src/features/player/app-watch-page.tsx
 new file mode 100644
-index 000000000..2d172e604
+index 000000000..04f8cc898
 --- /dev/null
 +++ b/packages/web/src/features/player/app-watch-page.tsx
-@@ -0,0 +1,317 @@
+@@ -0,0 +1,323 @@
 +/*
 + * Encore TV: what plays in the Encore TV app on a phone or a tablet (0.2.287, the owner's note on 0.2.284: "two play
 + * buttons and two bars, no comments or description"). The app draws the video and its own controls above the page (or
@@ -29461,7 +29467,7 @@ index 000000000..2d172e604
 + * Turned sideways, the app's video fills the screen.
 + */
 +import React from 'react';
-+import { TwitchChat } from './twitch-chat';
++import { TwitchChat, TwitchOver } from './twitch-chat';
 +import { t } from '@lingui/core/macro';
 +import { Trans } from '@lingui/react/macro';
 +import {
@@ -29724,7 +29730,7 @@ index 000000000..2d172e604
 +                  <Trans>Pick a version</Trans>
 +                </Button>
 +              )}
-+              {!/^(recording|twitch):/.test(item.Id ?? '') && (
++              {!/^recording:/.test(item.Id ?? '') && (
 +                <Button
 +                  data-name="app-watch-cast"
 +                  intent="gray-subtle"
@@ -29739,10 +29745,16 @@ index 000000000..2d172e604
 +            </div>
 +          )}
 +          {item.Id?.startsWith('twitch:') && (
-+            <TwitchChat
-+              itemId={item.Id}
-+              at={() => (appPlayhead()?.posMs ?? 0) / 1000}
-+            />
++            <>
++              <TwitchChat
++                itemId={item.Id}
++                at={() => (appPlayhead()?.posMs ?? 0) / 1000}
++              />
++              <TwitchOver
++                itemId={item.Id}
++                at={() => (appPlayhead()?.posMs ?? 0) / 1000}
++              />
++            </>
 +          )}
 +          {!video && sourceId && (
 +            <VersionPlaying itemId={item.Id ?? ''} sourceId={sourceId} />
@@ -31531,10 +31543,10 @@ index e3bb77f6a..97b47563b 100644
      segments,
 diff --git a/packages/web/src/features/player/twitch-chat.tsx b/packages/web/src/features/player/twitch-chat.tsx
 new file mode 100644
-index 000000000..61aef8c57
+index 000000000..d98d0c005
 --- /dev/null
 +++ b/packages/web/src/features/player/twitch-chat.tsx
-@@ -0,0 +1,178 @@
+@@ -0,0 +1,253 @@
 +/*
 + * Encore TV: a Twitch stream's chat as it was said, in step with the picture, also after a jump (today's `twitchChat`).
 + * Read 120 s at a time from Encore (server/ganymede.py), which hands the emotes and badges on too.
@@ -31543,7 +31555,9 @@ index 000000000..61aef8c57
 +import { t } from '@lingui/core/macro';
 +import { Trans } from '@lingui/react/macro';
 +import { cn } from '@aiostreams/ui/core/styling';
++import { createPortal } from 'react-dom';
 +import { twitchChat, type TwitchMessage } from '@/lib/encore/twitch';
++import { setAppDown, type EncoreAppBridge } from '@/lib/encore/app-engine';
 +
 +const SPAN = 120;
 +const KEEP = 150;
@@ -31711,6 +31725,79 @@ index 000000000..61aef8c57
 +        </div>
 +      )}
 +    </div>
++  );
++}
++
++const OVER = 'encore.twitch.over';
++
++/* Everything of the page is out of sight while the chat is over the video. */
++const OVER_CSS = `
++html.tv-chat-over, html.tv-chat-over body { background: transparent !important; }
++html.tv-chat-over body > :not([data-ui="twitch-over"]) { visibility: hidden !important; }
++`;
++
++/** The TV app: the chat drawn see-through over the video. Down switches it on or off (kept); the remote stays the
++ * player's (the app's `chatOver`; an older app has none). */
++export function TwitchOver({ itemId, at }: { itemId: string; at: () => number }) {
++  const app = (window as { EncoreTVAndroid?: EncoreAppBridge & { isTV?(): boolean } })
++    .EncoreTVAndroid;
++  const can = !!app?.chatOver && !!app.isTV?.();
++  const [on, setOn] = React.useState(() => {
++    try {
++      return localStorage.getItem(OVER) === '1';
++    } catch {
++      return false;
++    }
++  });
++  React.useEffect(() => {
++    if (!can) return;
++    setAppDown(() =>
++      setOn((was) => {
++        try {
++          localStorage.setItem(OVER, was ? '0' : '1');
++        } catch {
++          /* none here */
++        }
++        return !was;
++      })
++    );
++    return () => setAppDown(null);
++  }, [can]);
++  if (!can || !on) return null;
++  return <Over video={itemId.slice('twitch:'.length)} at={at} />;
++}
++
++function Over({ video, at }: { video: string; at: () => number }) {
++  const messages = useChat(video, at, true);
++  React.useEffect(() => {
++    const app = (window as { EncoreTVAndroid?: EncoreAppBridge }).EncoreTVAndroid;
++    document.documentElement.classList.add('tv-chat-over');
++    app?.chatOver?.(true);
++    // (again: the app drops it when its video closes)
++    const every = setInterval(() => app?.chatOver?.(true), 1000);
++    return () => {
++      clearInterval(every);
++      document.documentElement.classList.remove('tv-chat-over');
++      app?.chatOver?.(false);
++    };
++  }, []);
++  return createPortal(
++    <div
++      data-ui="twitch-over"
++      className="fixed bottom-[18vh] right-[1.5vw] top-[8vh] z-[1000] flex w-[28vw] flex-col justify-end text-sm text-white [text-shadow:0_1px_2px_#000]"
++    >
++      <style>{OVER_CSS}</style>
++      {!!messages.length && (
++        <div className="flex max-h-full flex-col justify-end overflow-hidden break-words rounded-lg bg-black/45 px-2 py-1">
++          {messages.slice(-40).map((m, i) => (
++            <div key={`${m.t}:${m.name}:${i}`} className="shrink-0">
++              <Line video={video} message={m} />
++            </div>
++          ))}
++        </div>
++      )}
++    </div>,
++    document.body
 +  );
 +}
 diff --git a/packages/web/src/features/player/youtube-actions.tsx b/packages/web/src/features/player/youtube-actions.tsx
@@ -32595,10 +32682,10 @@ index 000000000..ce20a1e1a
 +}
 diff --git a/packages/web/src/features/screens/remote.tsx b/packages/web/src/features/screens/remote.tsx
 new file mode 100644
-index 000000000..bf9ddc4a8
+index 000000000..2ca147498
 --- /dev/null
 +++ b/packages/web/src/features/screens/remote.tsx
-@@ -0,0 +1,1381 @@
+@@ -0,0 +1,1393 @@
 +/*
 + * Encore TV: a screen's remote in the new look (0.2.280, the owner's N47: "a remote of the new look's own"; with N46's
 + * "I like Encore's, just change the appearance"). Today's phone remote (web-tv/app.js `renderRemote`, web-shared/
@@ -32643,6 +32730,7 @@ index 000000000..bf9ddc4a8
 +import { TextInput } from '@aiostreams/ui/text-input';
 +import { cn } from '@aiostreams/ui/core/styling';
 +import { clock } from '@/lib/format';
++import { TwitchChat } from '@/features/player/twitch-chat';
 +import { encore } from '@/lib/encore/api';
 +import { castLast } from '@/lib/encore/idle-tv';
 +import { imageUrl } from '@/lib/encore/map';
@@ -33462,6 +33550,10 @@ index 000000000..bf9ddc4a8
 +  const shown = seeking ?? position;
 +  const tracks = state.tracks;
 +  const isTitle = v?.type === 'addon';
++  // A Twitch stream: its chat here, in step with the TV; no list to go back or on in
++  const stream = v?.id?.startsWith('tw:') ? v.id.slice(3) : null;
++  const posRef = React.useRef(0);
++  posRef.current = position;
 +
 +  const pickTrack = (kind: 'audio' | 'text', value: string) => {
 +    const list = tracks?.[kind] ?? [];
@@ -33596,14 +33688,16 @@ index 000000000..bf9ddc4a8
 +        )
 +      )}
 +      <div className="flex items-center justify-center gap-2">
-+        <IconButton
-+          intent="gray-subtle"
-+          className="rounded-full"
-+          icon={<LuSkipBack />}
-+          aria-label={t`Previous`}
-+          data-name="remote-previous"
-+          onClick={() => fire({ cmd: 'previous' })}
-+        />
++        {!stream && (
++          <IconButton
++            intent="gray-subtle"
++            className="rounded-full"
++            icon={<LuSkipBack />}
++            aria-label={t`Previous`}
++            data-name="remote-previous"
++            onClick={() => fire({ cmd: 'previous' })}
++          />
++        )}
 +        <Button
 +          intent="gray-subtle"
 +          className="rounded-full"
@@ -33633,15 +33727,20 @@ index 000000000..bf9ddc4a8
 +        >
 +          +10
 +        </Button>
-+        <IconButton
-+          intent="gray-subtle"
-+          className="rounded-full"
-+          icon={<LuSkipForward />}
-+          aria-label={t`Next`}
-+          data-name="remote-next"
-+          onClick={() => fire({ cmd: 'next' })}
-+        />
++        {!stream && (
++          <IconButton
++            intent="gray-subtle"
++            className="rounded-full"
++            icon={<LuSkipForward />}
++            aria-label={t`Next`}
++            data-name="remote-next"
++            onClick={() => fire({ cmd: 'next' })}
++          />
++        )}
 +      </div>
++      {stream && (
++        <TwitchChat itemId={`twitch:${stream}`} at={() => posRef.current} />
++      )}
 +      <div className="flex items-center justify-center gap-3">
 +        <IconButton
 +          intent="gray-subtle"
@@ -38013,10 +38112,10 @@ index 000000000..e5d279d5e
 +});
 diff --git a/packages/web/src/lib/encore/app-engine.ts b/packages/web/src/lib/encore/app-engine.ts
 new file mode 100644
-index 000000000..e076ba944
+index 000000000..6bf8078c0
 --- /dev/null
 +++ b/packages/web/src/lib/encore/app-engine.ts
-@@ -0,0 +1,1087 @@
+@@ -0,0 +1,1098 @@
 +/**
 + * Encore TV: the bridge from their player to the Encore TV app's own (ExoPlayer, Android), over the calls today's page
 + * makes (`NativeEngine` in web-tv/app.js: `EncoreTVAndroid.play(json)`, `pause`, `resume`, `seek(ms)`, `stop`; what it
@@ -38070,6 +38169,8 @@ index 000000000..e076ba944
 +  setVideoMeta?(json: string): void;
 +  /** TV: the page's panel over the video on the right (the video keeps the rest), or over all of it. */
 +  overlaySide?(on: boolean): void;
++  /** TV: the page's see-through chat over the video (only that shows; the remote stays the player's). */
++  chatOver?(on: boolean): void;
 +  /** Chapters and preview pictures on the app's time bar, and its HDR switch ({id, chapters, storyboards, hdr}). */
 +  setVideoInfo?(json: string): void;
 +  /** The app's loading screen over its video until the first picture ({id, title, step, art}), or "null". */
@@ -38676,6 +38777,12 @@ index 000000000..e076ba944
 +  if (actions === mine) actions = null;
 +}
 +
++/** What a TV's Down does instead of the panel while it's set (a Twitch stream: its chat over the video). */
++let appDown: (() => void) | null = null;
++export function setAppDown(next: (() => void) | null): void {
++  appDown = next;
++}
++
 +/** A TV's overlay the app opened for one of a movie's or an episode's buttons (Caption style…, Wrong episode?): kept
 + * while the page shows that part over the video; otherwise it closes again just after (the new look has no panel for
 + * them). */
@@ -38814,6 +38921,9 @@ index 000000000..e076ba944
 +            overlayKept = false;
 +            actions?.overlayGone?.();
 +          }
++        } else if (appDown) {
++          appDown();
++          call(() => app.closeOverlay?.());
 +        } else if (actions?.panel) appPanelShow('upnext');
 +        else {
 +          // (the app's More → Wrong episode? and CC → Caption style… open it first, then say which: a moment's wait)
@@ -43439,10 +43549,10 @@ index 000000000..cccb2fb5e
 +}
 diff --git a/packages/web/src/lib/encore/playback.ts b/packages/web/src/lib/encore/playback.ts
 new file mode 100644
-index 000000000..b159a3648
+index 000000000..a22a1d305
 --- /dev/null
 +++ b/packages/web/src/lib/encore/playback.ts
-@@ -0,0 +1,1748 @@
+@@ -0,0 +1,1763 @@
 +/*
 + * Encore TV: their player on Encore's streams (step 3 of the new look). A
 + * movie's or an episode's versions come from Encore's addon routes, and the
@@ -44451,6 +44561,21 @@ index 000000000..b159a3648
 +      duration: item.RunTimeTicks
 +        ? Math.round(item.RunTimeTicks / TICKS_PER_SECOND)
 +        : undefined,
++    };
++  // A Twitch stream Ganymede archived: as today's player sends it (`tw:…`; nothing of it is kept)
++  const tw = /^twitch:(.+)$/.exec(item.Id ?? '');
++  if (tw)
++    return {
++      type: 'twitch' as const,
++      id: `tw:${tw[1]}`,
++      title: item.Name || undefined,
++      name: item.ChannelName || undefined,
++      channel: { name: item.ChannelName || '' },
++      live: false,
++      duration: item.RunTimeTicks
++        ? Math.round(item.RunTimeTicks / TICKS_PER_SECOND)
++        : undefined,
++      thumb: item.ImageTags?.Primary || undefined,
 +    };
 +  // A YouTube video: as today's player keeps it (its id, title, channel; tv.clean_video)
 +  const yt = youtubeOf(item.Id ?? '');
@@ -47368,10 +47493,10 @@ index 000000000..d2f205939
 +export type ItemPage = { Items: BaseItemDto[]; TotalRecordCount: number };
 diff --git a/packages/web/src/lib/encore/screen.ts b/packages/web/src/lib/encore/screen.ts
 new file mode 100644
-index 000000000..e6825506e
+index 000000000..02196d0ab
 --- /dev/null
 +++ b/packages/web/src/lib/encore/screen.ts
-@@ -0,0 +1,735 @@
+@@ -0,0 +1,736 @@
 +/*
 + * Encore TV: this device as a screen your phones can play on and drive, as today's page is one (web-shared/screens.js
 + * `Screen`, Encore TV's config in web-tv/app.js). A TV running the new look wasn't one: Cast to a screen on a phone
@@ -47528,6 +47653,7 @@ index 000000000..e6825506e
 +  if (v.type === 'livetv' || v.id.startsWith('lt:')) return `channel:${v.id}`;
 +  const rec = /^rec:(\d{1,9})$/.exec(v.id);
 +  if (v.type === 'recording' || rec) return rec ? `recording:${rec[1]}` : null;
++  if (v.id.startsWith('tw:')) return `twitch:${v.id.slice(3)}`;
 +  if (/^[A-Za-z0-9_-]{11}$/.test(v.id)) return `video:${v.id}`;
 +  return null;
 +}
@@ -49474,14 +49600,14 @@ index 000000000..e6509c891
 +}
 diff --git a/packages/web/src/lib/encore/twitch.ts b/packages/web/src/lib/encore/twitch.ts
 new file mode 100644
-index 000000000..c938a31f6
+index 000000000..8c272bab6
 --- /dev/null
 +++ b/packages/web/src/lib/encore/twitch.ts
 @@ -0,0 +1,116 @@
 +/*
 + * Encore TV's Twitch tab (admins, on a server with a Ganymede: server/ganymede.py): the channels it records and their
 + * archived streams. Everything, pictures and video, comes through Encore. A stream plays as a video of its own
-+ * (`twitch:<uuid>`): nothing is kept about it (no place, no watched mark, no casting).
++ * (`twitch:<uuid>`): nothing is kept about it (no place, no watched mark, casting to Encore's screens).
 + */
 +import { t } from '@lingui/core/macro';
 +import { useQuery } from '@tanstack/react-query';

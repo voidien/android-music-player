@@ -1924,7 +1924,7 @@ Design and numbers: docs/encore-tv-plan.md §H.
 
 A Twitch tab for admins: the channels a Ganymede server records (github.com/Zibbp/ganymede) and their finished
 streams, newest first, each playing in Encore's player. Not for other profiles or kids profiles (enforced on every
-route). No watch progress, chat replay or casting yet.
+route). No watch progress (nothing about a stream is kept).
 
 **Setting it up.** Ganymede's web service (named `ganymede`, port 4000) and Encore share a private Docker network:
 `docker network create --internal encore-ganymede`, join Ganymede to it, then in Encore's `.env`:
@@ -1940,4 +1940,6 @@ own error text never reaches anyone. Today's page: Library → Twitch (`#/twitch
 look: Twitch in the side rail, and in the You menu on a phone (the fork's `app/twitch/page.tsx`,
 `lib/encore/twitch.ts`, items `twitch:<id>`). Tests: `tests/test_ganymede.py`.
 
-Chat and chapters (0.3.11): a stream's chapters (Ganymede's category changes) are on the seek bar; its chat shows beside the picture, in step with it (`GET /api/tv/twitch/chat/<id>?from=`, 120 s at a time). Emotes and badges come out of Ganymede's own records, through Encore. No chat over the TV app's own player.
+Chat and chapters (0.3.11): a stream's chapters (Ganymede's category changes) are on the seek bar; its chat shows beside the picture, in step with it (`GET /api/tv/twitch/chat/<id>?from=`, 120 s at a time). Emotes and badges come out of Ganymede's own records, through Encore. 
+
+Casting and the TV (0.3.12): a stream casts to a TV running Encore TV (not a Chromecast), and only to a profile that has the tab; the phone's remote shows its chat in step with the TV. On the TV app, Down switches the chat on or off over the video, see-through; it's remembered, and the remote stays the player's (`Bridge.chatOver`: the page is drawn over the video, showing only the chat, without taking focus). Holding Left or Right on a long video speeds up further (up to a hundredth of its length a step, at most 5 min).

@@ -1277,3 +1277,10 @@ body:not([data-layout="tv"]) :is(.menu-item, .menu-more, .sugg li button, .ctl-b
 .tw-msg { padding: 1px 4px; }
 .tw-badge { height: 16px; width: 16px; margin-right: 3px; vertical-align: -3px; }
 .tw-emote { height: 28px; max-width: 112px; vertical-align: middle; }
+#r-chat .tw-chat-list { height: 34vh; padding: 4px 8px; border-radius: 10px; background: rgba(127, 127, 127, .12); text-align: left; }
+/* TV app: the chat alone over the video, see-through (ChatOver); everything else of the page is out of sight */
+html.tv-chat-over, html.tv-chat-over body { background: transparent !important; }
+html.tv-chat-over body > :not(.tw-over) { visibility: hidden !important; }
+.tw-over { position: fixed; right: 1.5vw; top: 8vh; bottom: 18vh; width: 28vw; z-index: 1000; display: flex; flex-direction: column; justify-content: flex-end; }
+.tw-over .tw-chat-list { height: auto; max-height: 100%; overflow: hidden; padding: 4px 8px; border-radius: 10px; background: rgba(0, 0, 0, .45); color: #fff; text-shadow: 0 1px 2px #000; }
+.tw-over .tw-chat-list:empty { display: none; }
